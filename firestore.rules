@@ -12,6 +12,31 @@ service cloud.firestore {
         request.auth.uid in data[key];
     }
 
+    function isTeamAdminData(team) {
+      return signedIn() && team != null && (
+        (team.keys().hasAny(['createdBy']) && request.auth.uid == team.createdBy) ||
+        (team.keys().hasAny(['creatorId']) && request.auth.uid == team.creatorId) ||
+        (team.keys().hasAny(['captainId']) && request.auth.uid == team.captainId) ||
+        (team.keys().hasAny(['viceCaptainId']) && request.auth.uid == team.viceCaptainId) ||
+        userIn(team, 'adminIds')
+      );
+    }
+
+    function isTeamAdmin(teamId) {
+      return isTeamAdminData(get(/databases/$(database)/documents/teams/$(teamId)).data);
+    }
+
+    function isTournamentAdminData(t) {
+      return signedIn() && t != null && (
+        (t.keys().hasAny(['organizerId']) && request.auth.uid == t.organizerId) ||
+        userIn(t, 'adminIds')
+      );
+    }
+
+    function isTournamentAdmin(tournamentId) {
+      return isTournamentAdminData(get(/databases/$(database)/documents/tournaments/$(tournamentId)).data);
+    }
+
     // Users can be read by anyone (to search for players), but only write their own profile
     match /users/{userId} {
       allow read: if true;
@@ -111,20 +136,40 @@ service cloud.firestore {
     // Teams collection
     match /teams/{teamId} {
       allow read: if true;
-      allow create: if request.auth != null && request.auth.uid == request.resource.data.creatorId;
-      allow update, delete: if request.auth != null && (
-        request.auth.uid == resource.data.creatorId ||
-        request.auth.uid == resource.data.captainId ||
-        request.auth.uid == resource.data.viceCaptainId ||
-        userIn(resource.data, 'adminIds')
+      allow create: if signedIn() && (
+        (request.resource.data.keys().hasAny(['createdBy']) && request.auth.uid == request.resource.data.createdBy) ||
+        (request.resource.data.keys().hasAny(['creatorId']) && request.auth.uid == request.resource.data.creatorId) ||
+        (request.resource.data.keys().hasAny(['captainId']) && request.auth.uid == request.resource.data.captainId)
       );
+      allow update, delete: if isTeamAdminData(resource.data);
     }
 
-     // Join requests collection (for team invite link feature)
+     // Join requests collection (for team invite link / QR feature)
      match /joinRequests/{requestId} {
-       allow read: if false; // No direct client reads - use backend API
-       allow create: if request.auth != null; // Any authenticated user can create requests
-       allow update, delete: if false; // No client-side updates - use backend API
+       allow read: if signedIn() && (
+         request.auth.uid == resource.data.playerId ||
+         isTeamAdmin(resource.data.teamId)
+       );
+       allow create: if signedIn() && request.auth.uid == request.resource.data.playerId;
+       allow update: if isTeamAdmin(resource.data.teamId);
+       allow delete: if signedIn() && (
+         request.auth.uid == resource.data.playerId ||
+         isTeamAdmin(resource.data.teamId)
+       );
+     }
+
+     // Tournament team registration requests
+     match /tournament_join_requests/{requestId} {
+       allow read: if signedIn() && (
+         request.auth.uid == resource.data.requestedByUserId ||
+         isTournamentAdmin(resource.data.tournamentId)
+       );
+       allow create: if signedIn() && request.auth.uid == request.resource.data.requestedByUserId;
+       allow update: if isTournamentAdmin(resource.data.tournamentId);
+       allow delete: if signedIn() && (
+         request.auth.uid == resource.data.requestedByUserId ||
+         isTournamentAdmin(resource.data.tournamentId)
+       );
      }
 
     // Chats collection
@@ -159,7 +204,8 @@ service cloud.firestore {
       allow read: if true;
       allow create: if request.auth != null && 
         request.auth.uid == request.resource.data.organizerId;
-      allow update, delete: if request.auth != null && 
+      allow update: if isTournamentAdminData(resource.data);
+      allow delete: if request.auth != null && 
         request.auth.uid == resource.data.organizerId;
       // Views updates must be handled securely via the backend
     }

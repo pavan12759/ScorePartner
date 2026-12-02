@@ -1,4 +1,4 @@
-enum DeepLinkType { match, tournament, teamInvite, tournamentInvite }
+enum DeepLinkType { match, team, tournament, teamInvite, tournamentInvite }
 
 class DeepLinkTarget {
   final DeepLinkType type;
@@ -10,6 +10,25 @@ class DeepLinkTarget {
     required this.id,
     this.inviteToken = '',
   });
+}
+
+/// Extracts a team SPT ID (or raw ID) from either a plain ID (`SPT12345678`)
+/// or a team QR URL (`https://.../team/SPT12345678`).
+String extractTeamSptId(String raw) {
+  final trimmed = raw.trim();
+  if (trimmed.isEmpty) return '';
+  final uri = Uri.tryParse(trimmed);
+  if (uri != null && (uri.hasScheme || trimmed.contains('/'))) {
+    final target = parseDeepLinkUri(uri);
+    if (target != null && target.type == DeepLinkType.team) {
+      return target.id.toUpperCase();
+    }
+    final segments = uri.pathSegments.where((s) => s.isNotEmpty).toList();
+    if (segments.isNotEmpty) {
+      return segments.last.toUpperCase();
+    }
+  }
+  return trimmed.toUpperCase();
 }
 
 /// Parses path-style (`/match/<id>`) or hash-style (`/#/match/<id>`) URLs.
@@ -25,6 +44,9 @@ DeepLinkTarget? parseDeepLinkUri(Uri uri) {
   final segments = effectiveUri.pathSegments.where((s) => s.isNotEmpty).toList();
   if (segments.length >= 2 && segments[0] == 'match') {
     return DeepLinkTarget(type: DeepLinkType.match, id: segments[1]);
+  }
+  if (segments.length >= 2 && segments[0] == 'team') {
+    return DeepLinkTarget(type: DeepLinkType.team, id: segments[1]);
   }
   if (segments.length >= 2 && segments[0] == 'tournament') {
     return DeepLinkTarget(type: DeepLinkType.tournament, id: segments[1]);

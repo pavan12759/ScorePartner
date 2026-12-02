@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:qr_flutter/qr_flutter.dart';
+import '../../../../core/constants/app_constants.dart';
 import '../../../../data/models/team_model.dart';
 import '../../../../core/utils/image_utils.dart';
 import 'team_poster_theme.dart';
@@ -919,7 +920,7 @@ class TeamPosterCard extends StatelessWidget {
                     borderRadius: BorderRadius.circular(6.r),
                   ),
                   child: QrImageView(
-                    data: team.spTId,
+                    data: AppConstants.teamUrl(team.spTId),
                     version: QrVersions.auto,
                     size: 34.w,
                     padding: EdgeInsets.zero,

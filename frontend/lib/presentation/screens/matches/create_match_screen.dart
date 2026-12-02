@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:provider/provider.dart';
 import 'package:scorepatner/core/theme/app_theme.dart';
+import 'package:scorepatner/core/utils/deep_link_parser.dart';
 
 import '../../../../data/models/match_model.dart';
 import '../../../../data/models/team_model.dart';
@@ -779,7 +780,7 @@ class _CreateMatchScreenState extends State<CreateMatchScreen> {
                     );
                     
                     if (scannedCode != null && mounted) {
-                      sptIdController.text = scannedCode;
+                      sptIdController.text = extractTeamSptId(scannedCode.toString());
                       _lookupTeam(teamNumber);
                     }
                   },

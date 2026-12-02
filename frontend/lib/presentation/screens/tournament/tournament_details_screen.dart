@@ -4,6 +4,7 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:provider/provider.dart';
 import '../../../core/constants/app_constants.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/utils/deep_link_parser.dart';
 import '../../../data/models/team_model.dart';
 import '../../widgets/cinematic_poster_creator_dialog.dart';
 import '../../widgets/cinematic_poster_card.dart';
@@ -37,7 +38,6 @@ import '../../../data/models/user_model.dart';
 import '../../widgets/player_avatar_widget.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:flutter/services.dart';
-import '../../../recalculate_stats_script.dart';
 
 /// Enhanced Tournament Details Screen with Fixtures, Points Table, Stats, MVP
 class TournamentDetailsScreen extends StatefulWidget {
@@ -76,12 +76,9 @@ class _TournamentDetailsScreenState extends State<TournamentDetailsScreen>
   }
   
   Future<void> _runMigrationAndReload() async {
-    await runRecalculationScript();
-    
-    // Fetch fresh tournament data after migration
+    // Fetch fresh tournament data without scanning the whole database on every open
     final updatedTournament = await FirebaseDataService.instance.getTournamentById(widget.tournament.id);
     if (updatedTournament != null && mounted) {
-      debugPrint('Reloading UI with fresh tournament data. Economy stats: ${updatedTournament.bestEconomy.length}');
       setState(() {
         _tournament = updatedTournament;
       });
@@ -3893,7 +3890,8 @@ ${AppConstants.tournamentUrl(t.id)}
                             );
 
                             if (barcode != null && barcode.isNotEmpty) {
-                              teamIdController.text = barcode;
+                              final normalizedCode = extractTeamSptId(barcode);
+                              teamIdController.text = normalizedCode;
                               // Auto-trigger search
                               setModalState(() {
                                 isSearching = true;
@@ -3901,7 +3899,7 @@ ${AppConstants.tournamentUrl(t.id)}
                                 foundTeam = null;
                               });
 
-                              final team = await FirebaseDataService.instance.getTeamBySptId(barcode);
+                              final team = await FirebaseDataService.instance.getTeamBySptId(normalizedCode);
 
                               setModalState(() {
                                 isSearching = false;
@@ -4043,9 +4041,55 @@ ${AppConstants.tournamentUrl(t.id)}
                       if (mounted) {
                         Navigator.of(context).pop(); // close loading
                         if (link != null) {
-                          Share.share(
-                            'Register your team for our tournament "${_tournament.name}" on ScorePartner!\n\nClick the link below:\n$link',
-                            subject: 'Register for ${_tournament.name}',
+                          await Clipboard.setData(ClipboardData(text: link));
+                          if (!mounted) return;
+                          showDialog(
+                            context: context,
+                            builder: (dialogCtx) => AlertDialog(
+                              title: const Text('Tournament Invite Link'),
+                              content: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  const Text('Link copied! Share it with team captains to register:'),
+                                  SizedBox(height: 10.h),
+                                  SelectableText(
+                                    link,
+                                    style: TextStyle(
+                                      fontSize: 12.sp,
+                                      color: AppTheme.primaryOrange,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              actions: [
+                                TextButton(
+                                  onPressed: () {
+                                    Clipboard.setData(ClipboardData(text: link));
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      const SnackBar(content: Text('Invite link copied!')),
+                                    );
+                                  },
+                                  child: const Text('Copy'),
+                                ),
+                                ElevatedButton.icon(
+                                  onPressed: () {
+                                    Navigator.pop(dialogCtx);
+                                    Share.share(
+                                      'Register your team for our tournament "${_tournament.name}" on ScorePartner!\n\nClick the link below:\n$link',
+                                      subject: 'Register for ${_tournament.name}',
+                                    );
+                                  },
+                                  icon: const Icon(Icons.share, size: 16),
+                                  label: const Text('Share'),
+                                  style: ElevatedButton.styleFrom(
+                                    backgroundColor: AppTheme.primaryOrange,
+                                    foregroundColor: Colors.white,
+                                  ),
+                                ),
+                              ],
+                            ),
                           );
                         } else {
                           ScaffoldMessenger.of(context).showSnackBar(

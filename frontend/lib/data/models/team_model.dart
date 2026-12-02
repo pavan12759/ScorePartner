@@ -9,6 +9,8 @@ class TeamModel {
   final String captainName;
   final String viceCaptainId;
   final String viceCaptainName;
+  final String createdBy;
+  final List<String> adminIds;
   final String logoUrl;
   final List<TeamPlayer> players;
   final DateTime createdAt;
@@ -29,6 +31,8 @@ class TeamModel {
     required this.captainName,
     this.viceCaptainId = '',
     this.viceCaptainName = '',
+    this.createdBy = '',
+    this.adminIds = const [],
 
     this.logoUrl = '',
     required this.players,
@@ -73,6 +77,8 @@ class TeamModel {
       captainName: data['captainName'] ?? '',
       viceCaptainId: data['viceCaptainId'] ?? '',
       viceCaptainName: data['viceCaptainName'] ?? '',
+      createdBy: data['createdBy'] ?? data['creatorId'] ?? '',
+      adminIds: List<String>.from(data['adminIds'] ?? []),
 
       logoUrl: data['logoUrl'] ?? '',
       players: (data['players'] as List<dynamic>?)
@@ -97,6 +103,8 @@ class TeamModel {
       'captainName': captainName,
       'viceCaptainId': viceCaptainId,
       'viceCaptainName': viceCaptainName,
+      if (createdBy.isNotEmpty) 'createdBy': createdBy,
+      if (adminIds.isNotEmpty) 'adminIds': adminIds,
 
       'logoUrl': logoUrl,
       'players': players.map((p) => p.toMap()).toList(),
@@ -118,6 +126,8 @@ class TeamModel {
     String? captainName,
     String? viceCaptainId,
     String? viceCaptainName,
+    String? createdBy,
+    List<String>? adminIds,
     String? logoUrl,
     List<TeamPlayer>? players,
     DateTime? createdAt,
@@ -136,6 +146,8 @@ class TeamModel {
       captainName: captainName ?? this.captainName,
       viceCaptainId: viceCaptainId ?? this.viceCaptainId,
       viceCaptainName: viceCaptainName ?? this.viceCaptainName,
+      createdBy: createdBy ?? this.createdBy,
+      adminIds: adminIds ?? this.adminIds,
 
       logoUrl: logoUrl ?? this.logoUrl,
       players: players ?? this.players,

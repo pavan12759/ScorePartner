@@ -20,6 +20,7 @@ import 'notification_service.dart';
 import 'match_stats_calculator.dart';
 import 'test_match_engine.dart';
 import '../../core/constants/app_constants.dart';
+import '../../core/utils/deep_link_parser.dart';
 import '../../core/utils/location_utils.dart';
 
 /// Firebase Data Service - Connects to Firestore for all data operations
@@ -1075,7 +1076,7 @@ class FirebaseDataService {
       final docRef = await _db.collection(teamsCollection).add(teamData);
       debugPrint('✅ Team created: ${team.name} (ID: ${docRef.id})');
       
-      return team.copyWith(id: docRef.id);
+      return team.copyWith(id: docRef.id, createdBy: creatorId);
     } catch (e) {
       debugPrint('❌ Error creating team: $e');
       return null;
@@ -1223,7 +1224,8 @@ class FirebaseDataService {
   /// Get team by SPT ID
   Future<TeamModel?> getTeamBySptId(String sptId) async {
     try {
-      final normalizedId = sptId.toUpperCase();
+      final normalizedId = extractTeamSptId(sptId);
+      if (normalizedId.isEmpty) return null;
       final snapshot = await _db
           .collection(teamsCollection)
           .where('spTId', isEqualTo: normalizedId)
@@ -3824,13 +3826,19 @@ class FirebaseDataService {
       final docRef = await _db.collection(joinRequestsCollection).add(request.toMap());
       debugPrint('✅ Join request created: ${docRef.id} for team ${request.teamId}');
 
-      // Notify team admin (captain)
-      if (team.captainId.isNotEmpty) {
+      // Notify all team managers (captain, vice-captain, creator, admins)
+      final recipientIds = <String>{
+        if (team.captainId.isNotEmpty) team.captainId,
+        if (team.viceCaptainId.isNotEmpty) team.viceCaptainId,
+        if (team.createdBy.isNotEmpty) team.createdBy,
+        ...team.adminIds.where((id) => id.isNotEmpty),
+      };
+      for (final recipientId in recipientIds) {
         await createNotification(
-          userId: team.captainId,
+          userId: recipientId,
           notification: NotificationModel(
             id: '',
-            userId: team.captainId,
+            userId: recipientId,
             type: NotificationType.teamJoinRequest,
             title: 'New Join Request',
             body: '${request.playerName} wants to join ${team.name}',
@@ -3856,13 +3864,14 @@ class FirebaseDataService {
     return _db
         .collection(joinRequestsCollection)
         .where('teamId', isEqualTo: teamId)
-        .where('status', isEqualTo: 'pending')
-        .orderBy('requestedAt', descending: true)
         .snapshots()
         .map((snapshot) {
-      return snapshot.docs
+      final pending = snapshot.docs
           .map((doc) => JoinRequestModel.fromMap(doc.data(), doc.id))
+          .where((req) => req.status == JoinRequestStatus.pending)
           .toList();
+      pending.sort((a, b) => b.requestedAt.compareTo(a.requestedAt));
+      return pending;
     });
   }
 
@@ -4002,9 +4011,17 @@ class FirebaseDataService {
       }
 
       // Check expiry if exists
-      if (data['inviteExpiry'] != null) {
-        final expiry = (data['inviteExpiry'] as Timestamp).toDate();
-        if (DateTime.now().isAfter(expiry)) {
+      final rawExpiry = data['inviteExpiry'];
+      if (rawExpiry != null) {
+        DateTime? expiry;
+        if (rawExpiry is Timestamp) {
+          expiry = rawExpiry.toDate();
+        } else if (rawExpiry is DateTime) {
+          expiry = rawExpiry;
+        } else if (rawExpiry is String) {
+          expiry = DateTime.tryParse(rawExpiry);
+        }
+        if (expiry != null && DateTime.now().isAfter(expiry)) {
           return null;
         }
       }
@@ -4078,10 +4095,13 @@ class FirebaseDataService {
     try {
       final snapshot = await _db.collection(tournamentJoinRequestsCollection)
           .where('tournamentId', isEqualTo: tournamentId)
-          .orderBy('requestedAt', descending: true)
           .get();
 
-      return snapshot.docs.map((doc) => TournamentJoinRequestModel.fromMap(doc.data(), doc.id)).toList();
+      final requests = snapshot.docs
+          .map((doc) => TournamentJoinRequestModel.fromMap(doc.data(), doc.id))
+          .toList();
+      requests.sort((a, b) => b.requestedAt.compareTo(a.requestedAt));
+      return requests;
     } catch (e) {
       debugPrint('❌ Error getting tournament join requests: $e');
       return [];

@@ -1,12 +1,15 @@
 import 'dart:typed_data';
 import 'dart:async';
 import 'package:scorepatner/core/theme/app_theme.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
+import '../../../../core/constants/app_constants.dart';
 import '../../../../core/theme/app_theme.dart';
+import '../../../../data/models/join_request_model.dart';
 import '../../../../data/models/team_model.dart';
 import '../../../../data/models/user_model.dart';
 import '../../../../data/services/firebase_data_service.dart';
@@ -16,6 +19,7 @@ import '../../widgets/team_logo_widget.dart';
 import '../../widgets/player_avatar_widget.dart';
 import '../../widgets/cricket_logo_generator.dart';
 import '../../widgets/invite_link_share_sheet.dart';
+import '../auth/login_screen.dart';
 import '../profile/player_profile_screen.dart';
 import 'dart:io';
 import 'package:flutter/services.dart';
@@ -61,25 +65,34 @@ class _TeamDetailsScreenState extends State<TeamDetailsScreen> {
 
       if (image == null) throw Exception('Capture failed');
 
+      final teamKey = team.spTId.isNotEmpty ? team.spTId : team.id;
+      final teamLink = AppConstants.teamUrl(teamKey);
       final safeName = team.name.replaceAll(RegExp(r'[^\w\s]'), '').replaceAll(' ', '_');
       final fileName = 'team_${safeName}_qr.png';
       final caption = '🏏 Join my cricket team *${team.name}* on ScorePartner!\n\n'
-          'Scan this QR code or enter Team ID: *${team.spTId}* to send a join request.\n\n'
-          'Download ScorePartner: The Cricket Scoring App 🏆';
+          'Scan this QR code or open: $teamLink\n'
+          'Team ID: *${team.spTId}*\n\n'
+          'ScorePartner: The Cricket Scoring App 🏆';
 
-      final directory = await getTemporaryDirectory();
-      final filePath = '${directory.path}/$fileName';
-      final file = File(filePath);
-      await file.writeAsBytes(image);
+      if (kIsWeb) {
+        final xFile = XFile.fromData(image, name: fileName, mimeType: 'image/png');
+        await Share.shareXFiles([xFile], text: caption);
+      } else {
+        final directory = await getTemporaryDirectory();
+        final filePath = '${directory.path}/$fileName';
+        final file = File(filePath);
+        await file.writeAsBytes(image);
 
-      await Share.shareXFiles([XFile(filePath)], text: caption);
+        await Share.shareXFiles([XFile(filePath)], text: caption);
+      }
     } catch (e) {
       debugPrint('❌ Error sharing QR code: $e');
       if (mounted) {
+        final teamKey = team.spTId.isNotEmpty ? team.spTId : team.id;
         Share.share(
           '🏏 Join my cricket team *${team.name}* on ScorePartner!\n'
-          'Team ID: ${team.spTId}\n\n'
-          'Search for this ID in ScorePartner to join our squad!',
+          'Team ID: ${team.spTId}\n'
+          'Open team: ${AppConstants.teamUrl(teamKey)}',
         );
       }
     } finally {
@@ -87,14 +100,15 @@ class _TeamDetailsScreenState extends State<TeamDetailsScreen> {
     }
   }
 
-  /// Check if current user is the team admin (creator)
+  /// Check if current user is the team admin (creator/captain/adminIds)
   bool _isAdmin(TeamModel team) {
     try {
       final authProvider = Provider.of<AuthProvider>(context, listen: false);
       final uid = authProvider.user?.uid;
       if (uid == null) return false;
-      // Admin = team creator. We check captainId as fallback for old teams without createdBy.
-      return uid == team.captainId;
+      return uid == team.createdBy ||
+          uid == team.captainId ||
+          team.adminIds.contains(uid);
     } catch (_) {
       return false;
     }
@@ -914,6 +928,7 @@ class _TeamDetailsScreenState extends State<TeamDetailsScreen> {
                           _buildStatBadge('Win %', '${team.winPercentage.toStringAsFixed(0)}%'),
                         ],
                       ),
+                      _buildJoinTeamAction(team),
                     ],
                   ),
                 ),
@@ -1178,7 +1193,9 @@ class _TeamDetailsScreenState extends State<TeamDetailsScreen> {
                                   alignment: Alignment.center,
                                   children: [
                                     QrImageView(
-                                      data: team.spTId,
+                                      data: AppConstants.teamUrl(
+                                        team.spTId.isNotEmpty ? team.spTId : team.id,
+                                      ),
                                       version: QrVersions.auto,
                                       size: 200.0.sp,
                                       padding: EdgeInsets.zero,
@@ -1336,6 +1353,96 @@ class _TeamDetailsScreenState extends State<TeamDetailsScreen> {
           ),
         );
       },
+    );
+  }
+
+  bool _isRequestingJoin = false;
+  bool _hasRequestedJoin = false;
+
+  Widget _buildJoinTeamAction(TeamModel team) {
+    final currentUser = Provider.of<AuthProvider>(context).user;
+    if (_canManage(team)) return const SizedBox.shrink();
+    final isMember = currentUser != null &&
+        team.players.any(
+          (p) =>
+              p.userId == currentUser.uid ||
+              (currentUser.spPId.isNotEmpty && p.spPId == currentUser.spPId),
+        );
+    if (isMember) return const SizedBox.shrink();
+
+    return Padding(
+      padding: EdgeInsets.only(top: 16.h),
+      child: SizedBox(
+        width: double.infinity,
+        child: ElevatedButton.icon(
+          onPressed: (_isRequestingJoin || _hasRequestedJoin)
+              ? null
+              : () async {
+                  if (currentUser == null) {
+                    await Navigator.push(
+                      context,
+                      MaterialPageRoute(builder: (_) => const LoginScreen()),
+                    );
+                    return;
+                  }
+                  setState(() => _isRequestingJoin = true);
+                  final req = JoinRequestModel(
+                    id: '',
+                    teamId: team.id,
+                    teamName: team.name,
+                    playerId: currentUser.uid,
+                    playerName: currentUser.name,
+                    playerPhotoUrl: currentUser.profileImageUrl,
+                    playerSpPId: currentUser.spPId,
+                    playerRole: currentUser.role,
+                    battingStyle: currentUser.battingStyle,
+                    bowlingStyle: currentUser.bowlingStyle,
+                    playerCity: currentUser.location,
+                    requestedAt: DateTime.now(),
+                  );
+                  final error = await _dataService.createJoinRequest(req);
+                  if (!mounted) return;
+                  setState(() {
+                    _isRequestingJoin = false;
+                    if (error == null ||
+                        error.contains('pending request')) {
+                      _hasRequestedJoin = true;
+                    }
+                  });
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text(
+                        error ?? 'Join request sent to ${team.name} admins!',
+                      ),
+                      backgroundColor:
+                          error == null ? Colors.green : Colors.orange,
+                    ),
+                  );
+                },
+          icon: Icon(
+            _hasRequestedJoin ? Icons.hourglass_top : Icons.group_add,
+            size: 18.sp,
+          ),
+          label: Text(
+            _hasRequestedJoin
+                ? 'Join Request Pending'
+                : currentUser == null
+                    ? 'Login to Join Team'
+                    : _isRequestingJoin
+                        ? 'Sending Request...'
+                        : 'Request to Join Team',
+            style: const TextStyle(fontWeight: FontWeight.bold),
+          ),
+          style: ElevatedButton.styleFrom(
+            backgroundColor: AppTheme.primaryOrange,
+            foregroundColor: Colors.white,
+            padding: EdgeInsets.symmetric(vertical: 12.h),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12.r),
+            ),
+          ),
+        ),
+      ),
     );
   }
 

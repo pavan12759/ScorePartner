@@ -6,6 +6,7 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:provider/provider.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:image_picker/image_picker.dart';
+import '../../../core/constants/app_constants.dart';
 import '../../../data/models/team_model.dart';
 import '../../../data/models/user_model.dart';
 import '../../../data/services/firebase_data_service.dart';
@@ -432,7 +433,9 @@ class _CreateTeamScreenState extends State<CreateTeamScreen> {
                   child: FittedBox(
                     fit: BoxFit.contain,
                     child: QrImageView(
-                      data: team.spTId,
+                      data: AppConstants.teamUrl(
+                        team.spTId.isNotEmpty ? team.spTId : team.id,
+                      ),
                       version: QrVersions.auto,
                       size: 200.0,
                       foregroundColor: const Color(0xFFFF6B35),

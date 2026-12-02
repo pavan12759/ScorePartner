@@ -3,6 +3,7 @@ import 'package:scorepatner/core/theme/app_theme.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:provider/provider.dart';
 import 'package:qr_flutter/qr_flutter.dart';
+import '../../../core/constants/app_constants.dart';
 import '../../../data/models/team_model.dart';
 import '../../../data/services/firebase_data_service.dart';
 import '../../providers/auth_provider.dart';
@@ -686,7 +687,9 @@ class _MyTeamsScreenState extends State<MyTeamsScreen> {
                   alignment: Alignment.center,
                   children: [
                     QrImageView(
-                      data: team.spTId,
+                      data: AppConstants.teamUrl(
+                        team.spTId.isNotEmpty ? team.spTId : team.id,
+                      ),
                       version: QrVersions.auto,
                       size: 200.0.sp,
                       padding: EdgeInsets.zero,
@@ -745,10 +748,13 @@ class _MyTeamsScreenState extends State<MyTeamsScreen> {
                     flex: 2,
                     child: ElevatedButton.icon(
                       onPressed: () {
+                        final teamLink = AppConstants.teamUrl(
+                          team.spTId.isNotEmpty ? team.spTId : team.id,
+                        );
                         Share.share(
                           '🏏 Join my cricket team *${team.name}* on ScorePartner!\n'
                           'Team ID: ${team.spTId}\n\n'
-                          'Search for this ID in ScorePartner to join our squad!',
+                          'Open team: $teamLink',
                         );
                       },
                       icon: const Icon(Icons.share_rounded, size: 18),

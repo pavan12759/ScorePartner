@@ -3,6 +3,7 @@ import 'package:scorepatner/core/theme/app_theme.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:provider/provider.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/utils/deep_link_parser.dart';
 import '../../../data/models/team_model.dart';
 import '../../../data/services/firebase_data_service.dart';
 import '../../providers/auth_provider.dart';
@@ -699,7 +700,7 @@ class _CreateTournamentScreenState extends State<CreateTournamentScreen> {
                   );
                   
                   if (scannedCode != null && mounted) {
-                    _sptIdController.text = scannedCode;
+                    _sptIdController.text = extractTeamSptId(scannedCode.toString());
                     _searchTeamBySptId();
                   }
                 },

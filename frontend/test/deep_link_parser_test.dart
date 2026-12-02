@@ -3,7 +3,7 @@ import 'package:scorepatner/core/constants/app_constants.dart';
 import 'package:scorepatner/core/utils/deep_link_parser.dart';
 
 void main() {
-  test('parses match deep links for both path and hash URLs', () {
+  test('parses match and team deep links for both path and hash URLs', () {
     final pathTarget = parseDeepLinkUri(
       Uri.parse('https://scorepartner.in/match/intu2z2EDXjLnRzBRgqq'),
     );
@@ -15,6 +15,20 @@ void main() {
     );
     expect(hashTarget?.type, DeepLinkType.match);
     expect(hashTarget?.id, 'intu2z2EDXjLnRzBRgqq');
+
+    final teamTarget = parseDeepLinkUri(
+      Uri.parse('https://score-partner.vercel.app/team/SPT12345678'),
+    );
+    expect(teamTarget?.type, DeepLinkType.team);
+    expect(teamTarget?.id, 'SPT12345678');
+  });
+
+  test('extracts SPT ID from both raw IDs and team QR URLs', () {
+    expect(extractTeamSptId('spt12345678'), 'SPT12345678');
+    expect(
+      extractTeamSptId('https://scorepartner-frontend.vercel.app/team/SPT12345678'),
+      'SPT12345678',
+    );
   });
 
   test('parses tournament and invite deep links', () {
@@ -37,6 +51,10 @@ void main() {
     expect(
       AppConstants.matchUrl('intu2z2EDXjLnRzBRgqq'),
       '${AppConstants.webBaseUrl}/match/intu2z2EDXjLnRzBRgqq',
+    );
+    expect(
+      AppConstants.teamUrl('SPT12345678'),
+      '${AppConstants.webBaseUrl}/team/SPT12345678',
     );
   });
 }

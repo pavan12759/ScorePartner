@@ -9,6 +9,7 @@ import 'dart:async';
 import 'firebase_options.dart';
 import 'core/theme/app_theme.dart';
 import 'core/utils/deep_link_parser.dart';
+import 'data/models/team_model.dart';
 import 'presentation/providers/auth_provider.dart';
 import 'presentation/screens/main/main_navigation.dart';
 import 'data/services/notification_service.dart';
@@ -18,6 +19,7 @@ import 'presentation/screens/matches/match_detail_screen.dart';
 import 'presentation/providers/theme_provider.dart';
 import 'presentation/providers/floating_bubble_provider.dart';
 import 'presentation/screens/splash/splash_screen.dart';
+import 'presentation/screens/teams/team_details_screen.dart';
 import 'presentation/screens/teams/team_invitation_screen.dart';
 import 'presentation/screens/tournament/tournament_invitation_screen.dart';
 
@@ -105,6 +107,8 @@ class _ScorePartnerAppState extends State<ScorePartnerApp> {
     switch (target.type) {
       case DeepLinkType.match:
         return MatchDetailScreen(matchId: target.id);
+      case DeepLinkType.team:
+        return _TeamDeepLinkLoader(teamKey: target.id);
       case DeepLinkType.tournament:
         return _TournamentDeepLinkLoader(tournamentId: target.id);
       case DeepLinkType.teamInvite:
@@ -292,6 +296,46 @@ class _ScorePartnerAppState extends State<ScorePartnerApp> {
         );
       },
     );
+      },
+    );
+  }
+}
+
+class _TeamDeepLinkLoader extends StatelessWidget {
+  final String teamKey;
+
+  const _TeamDeepLinkLoader({required this.teamKey});
+
+  Future<TeamModel?> _resolveTeam() async {
+    final normalized = teamKey.trim();
+    if (normalized.isEmpty) return null;
+    if (normalized.toUpperCase().startsWith('SPT')) {
+      final bySpt = await FirebaseDataService.instance.getTeamBySptId(normalized);
+      if (bySpt != null) return bySpt;
+    }
+    return await FirebaseDataService.instance.getTeamById(normalized);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<TeamModel?>(
+      future: _resolveTeam(),
+      builder: (context, snapshot) {
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return const Scaffold(
+            body: Center(
+              child: CircularProgressIndicator(color: Color(0xFFFF8D48)),
+            ),
+          );
+        }
+        final team = snapshot.data;
+        if (team == null) {
+          return Scaffold(
+            appBar: AppBar(title: const Text('Team')),
+            body: const Center(child: Text('Team not found')),
+          );
+        }
+        return TeamDetailsScreen(team: team);
       },
     );
   }

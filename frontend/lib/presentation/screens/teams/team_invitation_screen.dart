@@ -8,6 +8,7 @@ import '../../../data/models/join_request_model.dart';
 import '../../../data/services/firebase_data_service.dart';
 import '../../providers/auth_provider.dart';
 import '../../widgets/team_logo_widget.dart';
+import '../auth/login_screen.dart';
 
 /// Screen shown when a player opens a team invite link
 /// Validates the token, displays team info, and allows requesting to join
@@ -35,11 +36,43 @@ class _TeamInvitationScreenState extends State<TeamInvitationScreen> {
   String? _successMessage;
   bool _alreadyMember = false;
   bool _alreadyRequested = false;
+  String? _checkedUid;
 
   @override
   void initState() {
     super.initState();
     _validateAndLoad();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final uid = Provider.of<AuthProvider>(context).user?.uid;
+    if (uid != null && uid != _checkedUid && _team != null) {
+      _checkUserStatus(_team!, uid);
+    }
+  }
+
+  Future<void> _checkUserStatus(TeamModel team, String uid) async {
+    _checkedUid = uid;
+    final currentUser = Provider.of<AuthProvider>(context, listen: false).user;
+    if (currentUser == null) return;
+    final isMember = team.players.any(
+      (p) =>
+          p.userId == currentUser.uid ||
+          (currentUser.spPId.isNotEmpty && p.spPId == currentUser.spPId),
+    );
+    if (isMember) {
+      if (mounted) setState(() => _alreadyMember = true);
+      return;
+    }
+    final existingRequest = await _dataService.getPlayerPendingRequestForTeam(
+      currentUser.uid,
+      team.id,
+    );
+    if (existingRequest != null && mounted) {
+      setState(() => _alreadyRequested = true);
+    }
   }
 
   Future<void> _validateAndLoad() async {
@@ -419,13 +452,12 @@ class _TeamInvitationScreenState extends State<TeamInvitationScreen> {
               width: double.infinity,
               child: ElevatedButton.icon(
                 onPressed: !isLoggedIn
-                    ? () {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(
-                            content: Text('Please login first to join the team'),
-                            backgroundColor: Colors.orange,
-                          ),
+                    ? () async {
+                        await Navigator.push(
+                          context,
+                          MaterialPageRoute(builder: (_) => const LoginScreen()),
                         );
+                        if (mounted) _validateAndLoad();
                       }
                     : _isSubmitting
                         ? null

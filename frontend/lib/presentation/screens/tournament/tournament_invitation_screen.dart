@@ -8,6 +8,7 @@ import '../../../data/models/team_model.dart';
 import '../../../data/services/firebase_data_service.dart';
 import '../../providers/auth_provider.dart';
 import '../../widgets/tournament/select_team_bottom_sheet.dart'; // Added
+import '../auth/login_screen.dart';
 
 /// Screen shown when a player opens a tournament invite link
 /// Validates the token, displays tournament info, and allows team selection for registration
@@ -265,12 +266,10 @@ class _TournamentInvitationScreenState extends State<TournamentInvitationScreen>
             width: double.infinity,
             child: ElevatedButton.icon(
               onPressed: !isLoggedIn
-                  ? () {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(
-                          content: Text('Please login first to register a team'),
-                          backgroundColor: Colors.orange,
-                        ),
+                  ? () async {
+                      await Navigator.push(
+                        context,
+                        MaterialPageRoute(builder: (_) => const LoginScreen()),
                       );
                     }
                   : t.registeredTeamIds.length >= t.maxTeams
