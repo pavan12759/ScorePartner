@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
+import '../../../core/constants/app_constants.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../data/models/team_model.dart';
 import '../../../data/services/firebase_data_service.dart';
@@ -36,7 +37,7 @@ class _InviteLinkShareSheetState extends State<InviteLinkShareSheet> {
     if (team.inviteLinkEnabled && team.inviteToken.isNotEmpty) {
       // Check if not expired
       if (team.inviteExpiry == null || DateTime.now().isBefore(team.inviteExpiry!)) {
-        _inviteLink = 'https://scorepartner.in/join/team/${team.id}?invite=${team.inviteToken}';
+        _inviteLink = AppConstants.teamInviteUrl(team.id, team.inviteToken);
         _linkEnabled = true;
         _expiry = team.inviteExpiry;
       }

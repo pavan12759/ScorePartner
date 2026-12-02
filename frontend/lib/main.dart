@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:provider/provider.dart';
@@ -7,6 +8,7 @@ import 'package:app_links/app_links.dart';
 import 'dart:async';
 import 'firebase_options.dart';
 import 'core/theme/app_theme.dart';
+import 'core/utils/deep_link_parser.dart';
 import 'presentation/providers/auth_provider.dart';
 import 'presentation/screens/main/main_navigation.dart';
 import 'data/services/notification_service.dart';
@@ -55,8 +57,8 @@ class _ScorePartnerAppState extends State<ScorePartnerApp> {
   final GlobalKey<NavigatorState> _navigatorKey = GlobalKey<NavigatorState>();
   late AppLinks _appLinks;
   StreamSubscription<Uri>? _linkSubscription;
+  String? _lastHandledLink;
 
-  @override
   @override
   void initState() {
     super.initState();
@@ -75,6 +77,10 @@ class _ScorePartnerAppState extends State<ScorePartnerApp> {
   }
 
   Future<void> _initDeepLinks() async {
+    // Web initial routes are handled directly by MaterialApp.onGenerateInitialRoutes;
+    // skipping app_links on web avoids duplicate pushes from app_links_web.
+    if (kIsWeb) return;
+
     _appLinks = AppLinks();
 
     // Check initial link if app was cold started from a link
@@ -95,99 +101,71 @@ class _ScorePartnerAppState extends State<ScorePartnerApp> {
     });
   }
 
-  Future<void> _handleDeepLink(Uri uri) async {
-    debugPrint('Received deep link: $uri');
-    final pathSegments = uri.pathSegments;
-
-    // Check if link matches: scorepartner.in/tournament/<tournamentId>
-    if (pathSegments.length >= 2 && pathSegments[0] == 'tournament') {
-      final tournamentId = pathSegments[1];
-      debugPrint('Navigating to tournament ID: $tournamentId');
-      
-      // We need to wait for Auth initialization before redirecting
-      // The push approach relies on the navigatorKey
-      
-      try {
-        final tournament = await FirebaseDataService.instance.getTournamentById(tournamentId);
-        if (tournament != null && mounted) {
-          // Add a small delay for navigator to be ready if it's app launch
-          await Future.delayed(const Duration(milliseconds: 500));
-          
-          _navigatorKey.currentState?.push(
-            MaterialPageRoute(
-              builder: (_) => TournamentDetailsScreen(tournament: tournament),
-            ),
-          );
-        }
-      } catch (e) {
-        debugPrint('Error handling deep link tournament fetch: $e');
-      }
-    } else if (pathSegments.length >= 2 && pathSegments[0] == 'match') {
-      final matchId = pathSegments[1];
-      debugPrint('Navigating to match ID: $matchId');
-      
-      try {
-        if (mounted) {
-          await Future.delayed(const Duration(milliseconds: 500));
-          
-          _navigatorKey.currentState?.push(
-            MaterialPageRoute(
-              builder: (_) => MatchDetailScreen(matchId: matchId),
-            ),
-          );
-        }
-      } catch (e) {
-        debugPrint('Error handling deep link match route: $e');
-      }
-    } else if (pathSegments.length >= 3 && pathSegments[0] == 'join' && pathSegments[1] == 'team') {
-      // Team invite link: scorepartner.in/join/team/{teamId}?invite={token}
-      final teamId = pathSegments[2];
-      final inviteToken = uri.queryParameters['invite'] ?? '';
-      debugPrint('Navigating to team invitation: teamId=$teamId, token=$inviteToken');
-
-      if (inviteToken.isNotEmpty) {
-        try {
-          if (mounted) {
-            await Future.delayed(const Duration(milliseconds: 500));
-
-            _navigatorKey.currentState?.push(
-              MaterialPageRoute(
-                builder: (_) => TeamInvitationScreen(
-                  teamId: teamId,
-                  inviteToken: inviteToken,
-                ),
-              ),
-            );
-          }
-        } catch (e) {
-          debugPrint('Error handling team invite deep link: $e');
-        }
-      }
-    } else if (pathSegments.length >= 3 && pathSegments[0] == 'join' && pathSegments[1] == 'tournament') {
-      // Tournament invite link: scorepartner.in/join/tournament/{tournamentId}?invite={token}
-      final tournamentId = pathSegments[2];
-      final inviteToken = uri.queryParameters['invite'] ?? '';
-      debugPrint('Navigating to tournament invitation: tournamentId=$tournamentId, token=$inviteToken');
-
-      if (inviteToken.isNotEmpty) {
-        try {
-          if (mounted) {
-            await Future.delayed(const Duration(milliseconds: 500));
-
-            _navigatorKey.currentState?.push(
-              MaterialPageRoute(
-                builder: (_) => TournamentInvitationScreen(
-                  tournamentId: tournamentId,
-                  inviteToken: inviteToken,
-                ),
-              ),
-            );
-          }
-        } catch (e) {
-          debugPrint('Error handling tournament invite deep link: $e');
-        }
-      }
+  Widget _buildDeepLinkScreen(DeepLinkTarget target) {
+    switch (target.type) {
+      case DeepLinkType.match:
+        return MatchDetailScreen(matchId: target.id);
+      case DeepLinkType.tournament:
+        return _TournamentDeepLinkLoader(tournamentId: target.id);
+      case DeepLinkType.teamInvite:
+        return TeamInvitationScreen(
+          teamId: target.id,
+          inviteToken: target.inviteToken,
+        );
+      case DeepLinkType.tournamentInvite:
+        return TournamentInvitationScreen(
+          tournamentId: target.id,
+          inviteToken: target.inviteToken,
+        );
     }
+  }
+
+  void _handleDeepLink(Uri uri) {
+    debugPrint('Received deep link: $uri');
+    final key = uri.toString();
+    if (_lastHandledLink == key) return;
+    _lastHandledLink = key;
+
+    final target = parseDeepLinkUri(uri);
+    if (target == null || !mounted) return;
+    final screen = _buildDeepLinkScreen(target);
+
+    final nav = _navigatorKey.currentState;
+    if (nav != null) {
+      nav.push(MaterialPageRoute(builder: (_) => screen));
+    } else {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          _navigatorKey.currentState?.push(
+            MaterialPageRoute(builder: (_) => screen),
+          );
+        }
+      });
+    }
+  }
+
+  Widget _buildRootHome() {
+    return SplashScreen(
+      child: Consumer<AuthProvider>(
+        builder: (context, auth, _) {
+          // Show loading while auth is initializing
+          if (!auth.isAuthInitialized) {
+            return const Scaffold(
+              body: Center(
+                child: CircularProgressIndicator(
+                  color: Color(0xFFFF8D48),
+                ),
+              ),
+            );
+          }
+
+          // Always show MainNavigation so Home, Search, and Matches
+          // are accessible without login. Profile tab will show
+          // LoginScreen for unauthenticated users.
+          return const MainNavigation();
+        },
+      ),
+    );
   }
 
   @override
@@ -273,27 +251,40 @@ class _ScorePartnerAppState extends State<ScorePartnerApp> {
                     child: widget ?? const SizedBox.shrink(),
                   );
                 },
-                home: SplashScreen(
-                  child: Consumer<AuthProvider>(
-                    builder: (context, auth, _) {
-                      // Show loading while auth is initializing
-                      if (!auth.isAuthInitialized) {
-                        return const Scaffold(
-                          body: Center(
-                            child: CircularProgressIndicator(
-                              color: Color(0xFFFF8D48),
-                            ),
-                          ),
-                        );
-                      }
-
-                      // Always show MainNavigation so Home, Search, and Matches
-                      // are accessible without login. Profile tab will show
-                      // LoginScreen for unauthenticated users.
-                      return const MainNavigation();
-                    },
-                  ),
-                ),
+                onGenerateInitialRoutes: (String initialRouteName) {
+                  final routes = <Route<dynamic>>[
+                    MaterialPageRoute(
+                      settings: const RouteSettings(name: '/'),
+                      builder: (_) => _buildRootHome(),
+                    ),
+                  ];
+                  final Uri? initialUri = kIsWeb &&
+                          (initialRouteName.isEmpty || initialRouteName == '/')
+                      ? Uri.base
+                      : Uri.tryParse(initialRouteName);
+                  if (initialUri != null) {
+                    final target = parseDeepLinkUri(initialUri);
+                    if (target != null) {
+                      routes.add(
+                        MaterialPageRoute(
+                          settings: RouteSettings(name: initialRouteName),
+                          builder: (_) => _buildDeepLinkScreen(target),
+                        ),
+                      );
+                    }
+                  }
+                  return routes;
+                },
+                onGenerateRoute: (RouteSettings settings) {
+                  final uri = Uri.tryParse(settings.name ?? '/');
+                  final target = uri != null ? parseDeepLinkUri(uri) : null;
+                  return MaterialPageRoute(
+                    settings: settings,
+                    builder: (_) => target != null
+                        ? _buildDeepLinkScreen(target)
+                        : _buildRootHome(),
+                  );
+                },
                 debugShowCheckedModeBanner: false,
               );
             },
@@ -301,6 +292,36 @@ class _ScorePartnerAppState extends State<ScorePartnerApp> {
         );
       },
     );
+      },
+    );
+  }
+}
+
+class _TournamentDeepLinkLoader extends StatelessWidget {
+  final String tournamentId;
+
+  const _TournamentDeepLinkLoader({required this.tournamentId});
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder(
+      future: FirebaseDataService.instance.getTournamentById(tournamentId),
+      builder: (context, snapshot) {
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return const Scaffold(
+            body: Center(
+              child: CircularProgressIndicator(color: Color(0xFFFF8D48)),
+            ),
+          );
+        }
+        final tournament = snapshot.data;
+        if (tournament == null) {
+          return Scaffold(
+            appBar: AppBar(title: const Text('Tournament')),
+            body: const Center(child: Text('Tournament not found')),
+          );
+        }
+        return TournamentDetailsScreen(tournament: tournament);
       },
     );
   }

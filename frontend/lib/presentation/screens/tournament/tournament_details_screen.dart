@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:provider/provider.dart';
+import '../../../core/constants/app_constants.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../data/models/team_model.dart';
 import '../../widgets/cinematic_poster_creator_dialog.dart';
@@ -187,7 +188,7 @@ class _TournamentDetailsScreenState extends State<TournamentDetailsScreen>
 👥 Teams: ${t.registeredTeamIds.length}/${t.maxTeams}
 
 Click here to join or view:
-https://scorepartner.in/tournament/${t.id}
+${AppConstants.tournamentUrl(t.id)}
 ''';
 
     Share.share(shareText, subject: 'Join ${t.name} on ScorePartner');
@@ -506,7 +507,7 @@ https://scorepartner.in/tournament/${t.id}
                 child: FittedBox(
                   fit: BoxFit.contain,
                   child: QrImageView(
-                    data: 'https://scorepartner.in/tournament/${_tournament.id}',
+                    data: AppConstants.tournamentUrl(_tournament.id),
                     version: QrVersions.auto,
                     size: 200.sp,
                   ),
@@ -583,7 +584,7 @@ https://scorepartner.in/tournament/${t.id}
                         onSelected: (value) async {
                           switch (value) {
                             case 'copy_link':
-                              final link = 'https://scorepartner.in/tournament/${_tournament.id}';
+                              final link = AppConstants.tournamentUrl(_tournament.id);
                               await Clipboard.setData(ClipboardData(text: link));
                               if (mounted) {
                                 ScaffoldMessenger.of(context).showSnackBar(

@@ -7,6 +7,7 @@ import 'package:scorepatner/data/models/match_model.dart';
 import 'package:scorepatner/data/services/firebase_data_service.dart';
 import 'package:scorepatner/data/services/test_match_engine.dart';
 import 'package:scorepatner/data/services/tts_commentary_service.dart';
+import 'package:scorepatner/core/constants/app_constants.dart';
 import 'package:scorepatner/core/theme/app_theme.dart';
 import 'package:scorepatner/presentation/screens/matches/tabs/live_tab.dart';
 import 'package:scorepatner/presentation/screens/matches/tabs/scorecard_tab.dart';
@@ -111,11 +112,28 @@ class _MatchDetailScreenState extends State<MatchDetailScreen>
             return Center(child: Text('Error: ${snapshot.error}'));
           }
 
-          if (!snapshot.hasData) {
+          if (snapshot.connectionState == ConnectionState.waiting) {
             return const Center(child: CircularProgressIndicator());
           }
 
-          final match = snapshot.data!;
+          final match = snapshot.data;
+          if (match == null) {
+            return Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(Icons.sports_cricket, size: 48, color: Colors.grey),
+                  const SizedBox(height: 12),
+                  const Text('Match not found'),
+                  const SizedBox(height: 12),
+                  ElevatedButton(
+                    onPressed: () => Navigator.maybePop(context),
+                    child: const Text('Go Back'),
+                  ),
+                ],
+              ),
+            );
+          }
           final currentUser = FirebaseAuth.instance.currentUser;
           final isAdmin =
               currentUser != null &&
@@ -139,7 +157,7 @@ class _MatchDetailScreenState extends State<MatchDetailScreen>
                       backgroundColor: ThemeHelper.of(context).appBarBg,
                       leading: IconButton(
                         icon: Icon(Icons.arrow_back, color: ThemeHelper.of(context).textPrimary),
-                        onPressed: () => Navigator.pop(context),
+                        onPressed: () => Navigator.maybePop(context),
                       ),
                       actions: [
                         // Watch Live Broadcast Button
@@ -208,7 +226,7 @@ class _MatchDetailScreenState extends State<MatchDetailScreen>
                           icon: Icon(Icons.share, color: ThemeHelper.of(context).textPrimary, size: 22),
                           onPressed: () {
                             final String shareText =
-                                'Check out this match on ScorePartner: ${match.team1Name} vs ${match.team2Name}!\n\nLive Score: https://scorepartner.in/match/${match.id}';
+                                'Check out this match on ScorePartner: ${match.team1Name} vs ${match.team2Name}!\n\nLive Score: ${AppConstants.matchUrl(match.id)}';
                             Share.share(shareText);
                           },
                         ),

@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:qr_flutter/qr_flutter.dart';
+import 'package:scorepatner/core/constants/app_constants.dart';
 import 'package:scorepatner/data/models/match_summary_poster_data.dart';
 import 'package:scorepatner/presentation/widgets/team_logo_widget.dart';
 import 'package:intl/intl.dart';
@@ -908,7 +909,7 @@ class MatchSummaryPosterCard extends StatelessWidget {
               borderRadius: BorderRadius.circular(8),
             ),
             child: QrImageView(
-              data: 'https://scorepartner.in/match/$matchId',
+              data: AppConstants.matchUrl(matchId),
               version: QrVersions.auto,
               size: 60,
               backgroundColor: Colors.white,

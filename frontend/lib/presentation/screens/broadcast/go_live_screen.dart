@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import '../../../data/models/match_model.dart';
 import '../../../data/services/firebase_data_service.dart';
+import '../../../core/constants/app_constants.dart';
 import '../../../core/theme/app_theme.dart';
 
 class GoLiveScreen extends StatefulWidget {
@@ -132,8 +133,7 @@ class _GoLiveScreenState extends State<GoLiveScreen> {
 
   void _copyOverlayUrl() {
     if (_selectedMatchId == null) return;
-    // Replace this with the actual production domain later
-    final url = 'https://scorepartner.in/live/$_selectedMatchId/overlay?theme=$_selectedTheme';
+    final url = AppConstants.overlayUrl(_selectedMatchId!, _selectedTheme);
     Clipboard.setData(ClipboardData(text: url));
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(content: Text('OBS Overlay URL copied to clipboard!')),

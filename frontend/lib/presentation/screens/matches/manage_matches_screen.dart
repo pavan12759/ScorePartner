@@ -3,6 +3,7 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:scorepatner/data/models/match_model.dart';
 import 'package:scorepatner/data/services/firebase_data_service.dart';
+import 'package:scorepatner/core/constants/app_constants.dart';
 import 'package:scorepatner/core/theme/app_theme.dart';
 import 'package:scorepatner/presentation/screens/matches/create_match_screen.dart';
 import 'package:scorepatner/presentation/screens/matches/live_scoring_screen.dart';
@@ -487,7 +488,7 @@ class _ManageMatchesScreenState extends State<ManageMatchesScreen> {
                       padding: EdgeInsets.zero,
                       constraints: BoxConstraints(),
                       onPressed: () {
-                        Share.share('Check out this match on ScorePartner: ${match.team1Name} vs ${match.team2Name}!\n\nMatch Link: https://scorepartner.in/match/${match.id}');
+                        Share.share('Check out this match on ScorePartner: ${match.team1Name} vs ${match.team2Name}!\n\nMatch Link: ${AppConstants.matchUrl(match.id)}');
                       },
                     ),
                   ],

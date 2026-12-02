@@ -19,6 +19,7 @@ import 'api_service.dart';
 import 'notification_service.dart';
 import 'match_stats_calculator.dart';
 import 'test_match_engine.dart';
+import '../../core/constants/app_constants.dart';
 import '../../core/utils/location_utils.dart';
 
 /// Firebase Data Service - Connects to Firestore for all data operations
@@ -3729,7 +3730,7 @@ class FirebaseDataService {
       final token = tokenDoc.id;
 
       final expiry = DateTime.now().add(const Duration(days: 7));
-      final link = 'https://scorepartner.in/join/team/$teamId?invite=$token';
+      final link = AppConstants.teamInviteUrl(teamId, token);
 
       await _db.collection(teamsCollection).doc(teamId).update({
         'inviteToken': token,
@@ -4171,8 +4172,7 @@ class FirebaseDataService {
       });
       
       // 3. Return the link (using same logic as team invite link but with different path)
-      // scorepartner.in/join/tournament/{tournamentId}?invite={token}
-      return 'https://scorepartner.in/join/tournament/$tournamentId?invite=$token';
+      return AppConstants.tournamentInviteUrl(tournamentId, token);
     } catch (e) {
       debugPrint('❌ Error generating tournament invite link: $e');
       return null;

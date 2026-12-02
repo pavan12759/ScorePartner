@@ -13,6 +13,7 @@ import '../broadcast/go_live_screen.dart';
 import '../../widgets/state/scorepartner_skeleton.dart';
 import '../../widgets/state/scorepartner_empty_state.dart';
 import '../../widgets/state/scorepartner_error_state.dart';
+import 'package:scorepatner/core/constants/app_constants.dart';
 import 'package:scorepatner/core/theme/app_theme.dart';
 
 class LiveScoringScreen extends StatelessWidget {
@@ -93,7 +94,7 @@ class LiveScoringScreen extends StatelessWidget {
                           icon: Icon(Icons.share, color: Colors.white),
                           tooltip: 'Share Match',
                           onPressed: () {
-                            Share.share('Check out this live match on ScorePartner: ${match.team1Name} vs ${match.team2Name}!\n\nLive Score: https://scorepartner.in/match/${match.id}');
+                            Share.share('Check out this live match on ScorePartner: ${match.team1Name} vs ${match.team2Name}!\n\nLive Score: ${AppConstants.matchUrl(match.id)}');
                           },
                         ),
                       ],
@@ -104,7 +105,7 @@ class LiveScoringScreen extends StatelessWidget {
                     icon: Icon(Icons.share, color: Colors.white),
                     tooltip: 'Share Match',
                     onPressed: () {
-                      Share.share('Check out this live match on ScorePartner: ${match.team1Name} vs ${match.team2Name}!\n\nLive Score: https://scorepartner.in/match/${match.id}');
+                      Share.share('Check out this live match on ScorePartner: ${match.team1Name} vs ${match.team2Name}!\n\nLive Score: ${AppConstants.matchUrl(match.id)}');
                     },
                   );
                 },

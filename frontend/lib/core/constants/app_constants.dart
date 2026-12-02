@@ -1,7 +1,39 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
+
 class AppConstants {
   // App Info
   static const String appName = 'ScorePartner';
   static const String appVersion = '1.0.0';
+
+  // Web & Deep-Link Base URL
+  // Uses current browser origin on Web (so vercel.app & custom domains both work)
+  // and falls back to scorepartner.in (or --dart-define=WEB_BASE_URL=...) on native apps.
+  static String get webBaseUrl {
+    const configured = String.fromEnvironment('WEB_BASE_URL', defaultValue: '');
+    if (configured.isNotEmpty) {
+      return configured.replaceFirst(RegExp(r'/+$'), '');
+    }
+    if (kIsWeb) return Uri.base.origin;
+    return 'https://scorepartner.in';
+  }
+
+  static String get overlayBaseUrl {
+    const apiBase = String.fromEnvironment('API_BASE_URL', defaultValue: '');
+    if (apiBase.isNotEmpty) {
+      return apiBase.replaceFirst(RegExp(r'/api/?$'), '');
+    }
+    return webBaseUrl;
+  }
+
+  static String matchUrl(String matchId) => '$webBaseUrl/match/$matchId';
+  static String tournamentUrl(String tournamentId) =>
+      '$webBaseUrl/tournament/$tournamentId';
+  static String teamInviteUrl(String teamId, String token) =>
+      '$webBaseUrl/join/team/$teamId?invite=$token';
+  static String tournamentInviteUrl(String tournamentId, String token) =>
+      '$webBaseUrl/join/tournament/$tournamentId?invite=$token';
+  static String overlayUrl(String matchId, String theme) =>
+      '$overlayBaseUrl/live/$matchId/overlay?theme=$theme';
 
   // App Download Links (Web "Get App" prompt)
   // shortcut: APK and iOS App Store URLs are empty until hosted/published; update these constants when live.
