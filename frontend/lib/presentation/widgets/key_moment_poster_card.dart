@@ -15,6 +15,7 @@ import '../../core/theme/app_theme.dart';
 import '../../data/models/achievement_model.dart';
 import '../../data/models/match_model.dart';
 import '../../data/services/firebase_data_service.dart';
+import '../../data/services/test_match_engine.dart';
 import 'mvp_calculator_widget.dart';
 import 'player_avatar_widget.dart';
 
@@ -228,11 +229,18 @@ class KeyMomentPosterModel {
     final fixture = '${match.team1Name} vs ${match.team2Name}';
     final ground = match.ground.isNotEmpty ? match.ground : 'Match Arena';
 
+    final isTest = match.matchFormat == 'Test';
     // Match score texts
-    final t1Score = '${match.team1Score.runs}/${match.team1Score.wickets} (${match.team1Score.oversDisplay} ov)';
-    final t2Score = '${match.team2Score.runs}/${match.team2Score.wickets} (${match.team2Score.oversDisplay} ov)';
+    final t1Score = isTest
+        ? TestMatchEngine.groupedTeamScoreDisplay(match, 'team1')
+        : '${match.team1Score.runs}/${match.team1Score.wickets} (${match.team1Score.oversDisplay} ov)';
+    final t2Score = isTest
+        ? TestMatchEngine.groupedTeamScoreDisplay(match, 'team2')
+        : '${match.team2Score.runs}/${match.team2Score.wickets} (${match.team2Score.oversDisplay} ov)';
     String resultText = '';
-    if (match.result != null && match.result!.winner.isNotEmpty) {
+    if (isTest) {
+      resultText = TestMatchEngine.formatMatchResult(match);
+    } else if (match.result != null && match.result!.winner.isNotEmpty) {
       if (match.result!.margin.isNotEmpty) {
         resultText = '${match.result!.winner} won ${match.result!.margin}';
       } else {
@@ -246,6 +254,16 @@ class KeyMomentPosterModel {
 
     // Helper to find player's team name
     String getTeamName(String playerId, String defaultTeam) {
+      if (isTest) {
+        for (final inn in TestMatchEngine.resolveInnings(match)) {
+          if (inn.score.batters.any((b) => b.playerId == playerId || b.playerName == playerId)) {
+            return inn.teamName;
+          }
+          if (inn.bowlers.any((b) => b.playerId == playerId || b.playerName == playerId)) {
+            return inn.teamKey == 'team1' ? match.team2Name : match.team1Name;
+          }
+        }
+      }
       if (match.team1Score.batters.any((b) => b.playerId == playerId || b.playerName == playerId) ||
           match.team1Score.bowlers.any((b) => b.playerId == playerId || b.playerName == playerId)) {
         return match.team1Name;
@@ -330,7 +348,9 @@ class KeyMomentPosterModel {
     }
 
     // 2. BEST BATTER
-    final allBatters = [...match.team1Score.batters, ...match.team2Score.batters];
+    final allBatters = isTest
+        ? TestMatchEngine.topBatters(match).map((a) => a.toCombinedBatterStats()).toList()
+        : [...match.team1Score.batters, ...match.team2Score.batters];
     allBatters.sort((a, b) => b.runs.compareTo(a.runs));
     if (allBatters.isNotEmpty && allBatters.first.runs > 0) {
       final batter = allBatters.first;
@@ -390,7 +410,9 @@ class KeyMomentPosterModel {
     }
 
     // 3. BEST BOWLER
-    final allBowlers = [...match.team1Score.bowlers, ...match.team2Score.bowlers];
+    final allBowlers = isTest
+        ? TestMatchEngine.topBowlers(match).map((a) => a.toCombinedBowlerStats()).toList()
+        : [...match.team1Score.bowlers, ...match.team2Score.bowlers];
     allBowlers.sort((a, b) {
       final comp = b.wickets.compareTo(a.wickets);
       if (comp != 0) return comp;
@@ -1611,27 +1633,38 @@ class _KeyMomentPosterDialogState extends State<KeyMomentPosterDialog> {
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        Row(
-                          children: [
-                            Icon(Icons.sports_cricket, color: theme.primary, size: 16.sp),
-                            SizedBox(width: 4.w),
-                            Text(
-                              'SCOREPARTNER',
-                              style: TextStyle(
-                                color: Colors.white,
-                                fontSize: 11.sp,
-                                fontWeight: FontWeight.w900,
-                                letterSpacing: 1.5,
+                        Expanded(
+                          child: Row(
+                            children: [
+                              Icon(Icons.sports_cricket, color: theme.primary, size: 16.sp),
+                              SizedBox(width: 4.w),
+                              Flexible(
+                                child: Text(
+                                  'SCOREPARTNER',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 11.sp,
+                                    fontWeight: FontWeight.w900,
+                                    letterSpacing: 1.5,
+                                  ),
+                                ),
                               ),
-                            ),
-                          ],
+                            ],
+                          ),
                         ),
-                        Text(
-                          poster.matchDate,
-                          style: TextStyle(
-                            color: Colors.white60,
-                            fontSize: 10.sp,
-                            fontWeight: FontWeight.bold,
+                        SizedBox(width: 8.w),
+                        Flexible(
+                          child: Text(
+                            poster.matchDate,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: Colors.white60,
+                              fontSize: 10.sp,
+                              fontWeight: FontWeight.bold,
+                            ),
                           ),
                         ),
                       ],

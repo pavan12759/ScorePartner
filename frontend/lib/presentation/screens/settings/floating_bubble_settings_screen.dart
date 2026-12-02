@@ -195,12 +195,16 @@ class FloatingBubbleSettingsScreen extends StatelessWidget {
                           size: 20.sp,
                         ),
                         SizedBox(width: 8.w),
-                        Text(
-                          'Bubble is currently active',
-                          style: TextStyle(
-                            fontSize: 13.sp,
-                            color: Colors.green.shade700,
-                            fontWeight: FontWeight.w500,
+                        Expanded(
+                          child: Text(
+                            'Bubble is currently active',
+                            style: TextStyle(
+                              fontSize: 13.sp,
+                              color: Colors.green.shade700,
+                              fontWeight: FontWeight.w500,
+                            ),
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
                           ),
                         ),
                       ],
@@ -261,35 +265,38 @@ class FloatingBubbleSettingsScreen extends StatelessWidget {
     required bool value,
     required ValueChanged<bool>? onChanged,
   }) {
-    return Container(
-      margin: EdgeInsets.only(bottom: 4.h),
-      decoration: BoxDecoration(
+    return Padding(
+      padding: EdgeInsets.only(bottom: 4.h),
+      child: Material(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(12.r),
-        border: Border.all(color: Colors.grey.shade200),
-      ),
-      child: SwitchListTile(
-        secondary: Icon(icon, color: AppTheme.primaryOrange, size: 22.sp),
-        title: Text(
-          title,
-          style: TextStyle(
-            fontSize: 14.sp,
-            fontWeight: FontWeight.w500,
-            color: onChanged != null ? Colors.black87 : Colors.grey.shade400,
-          ),
-        ),
-        subtitle: Text(
-          subtitle,
-          style: TextStyle(
-            fontSize: 11.sp,
-            color: Colors.grey.shade500,
-          ),
-        ),
-        value: value,
-        onChanged: onChanged,
-        activeColor: AppTheme.primaryOrange,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(12.r),
+          side: BorderSide(color: Colors.grey.shade200),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: SwitchListTile(
+          secondary: Icon(icon, color: AppTheme.primaryOrange, size: 22.sp),
+          title: Text(
+            title,
+            style: TextStyle(
+              fontSize: 14.sp,
+              fontWeight: FontWeight.w500,
+              color: onChanged != null ? Colors.black87 : Colors.grey.shade400,
+            ),
+          ),
+          subtitle: Text(
+            subtitle,
+            style: TextStyle(
+              fontSize: 11.sp,
+              color: Colors.grey.shade500,
+            ),
+          ),
+          value: value,
+          onChanged: onChanged,
+          activeColor: AppTheme.primaryOrange,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12.r),
+          ),
         ),
       ),
     );
@@ -420,14 +427,18 @@ class FloatingBubbleSettingsScreen extends StatelessWidget {
             children: [
               Icon(Icons.opacity, color: AppTheme.primaryOrange, size: 22.sp),
               SizedBox(width: 12.w),
-              Text(
-                'Transparency',
-                style: TextStyle(
-                  fontSize: 14.sp,
-                  fontWeight: FontWeight.w500,
+              Expanded(
+                child: Text(
+                  'Transparency',
+                  style: TextStyle(
+                    fontSize: 14.sp,
+                    fontWeight: FontWeight.w500,
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                 ),
               ),
-              const Spacer(),
+              SizedBox(width: 8.w),
               Text(
                 '${(provider.transparency * 100).round()}%',
                 style: TextStyle(

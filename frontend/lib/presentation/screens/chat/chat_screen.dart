@@ -199,14 +199,16 @@ class _ChatScreenState extends State<ChatScreen> {
     showModalBottomSheet(
       context: context,
       backgroundColor: Colors.white,
+      isScrollControlled: true,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
       builder: (context) {
         return SafeArea(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
 
               ListTile(
                 leading: Icon(Icons.copy_rounded, color: Colors.grey),
@@ -249,6 +251,7 @@ class _ChatScreenState extends State<ChatScreen> {
                   },
                 ),
             ],
+            ),
           ),
         );
       },
@@ -364,14 +367,16 @@ class _ChatScreenState extends State<ChatScreen> {
   void _showChatOptions() {
     showModalBottomSheet(
       context: context,
+      isScrollControlled: true,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24.r)),
       ),
       builder: (context) {
         return SafeArea(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
               Padding(
                 padding: EdgeInsets.symmetric(vertical: 16.h),
                 child: Text(
@@ -410,7 +415,8 @@ class _ChatScreenState extends State<ChatScreen> {
                   _confirmClearChat();
                 },
               ),
-            ],
+              ],
+            ),
           ),
         );
       },

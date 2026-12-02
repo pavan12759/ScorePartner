@@ -80,20 +80,26 @@ class AINewsCard extends StatelessWidget {
                 SizedBox(height: 8.h),
                 Row(
                   children: [
-                    Container(
-                      padding: EdgeInsets.symmetric(horizontal: 6.w, vertical: 2.h),
-                      decoration: BoxDecoration(
-                        color: Colors.blue.withOpacity(0.1),
-                        borderRadius: BorderRadius.circular(4.r),
-                      ),
-                      child: Text(
-                        'Source: $source',
-                        style: TextStyle(fontSize: 10.sp, color: Colors.blue.shade600, fontWeight: FontWeight.w500),
+                    Flexible(
+                      child: Container(
+                        padding: EdgeInsets.symmetric(horizontal: 6.w, vertical: 2.h),
+                        decoration: BoxDecoration(
+                          color: Colors.blue.withOpacity(0.1),
+                          borderRadius: BorderRadius.circular(4.r),
+                        ),
+                        child: Text(
+                          'Source: $source',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontSize: 10.sp, color: Colors.blue.shade600, fontWeight: FontWeight.w500),
+                        ),
                       ),
                     ),
                     const Spacer(),
-                    if (timeAgo.isNotEmpty)
+                    if (timeAgo.isNotEmpty) ...[
+                      SizedBox(width: 8.w),
                       Text(timeAgo, style: TextStyle(fontSize: 10.sp, color: Colors.grey)),
+                    ],
                   ],
                 ),
               ],

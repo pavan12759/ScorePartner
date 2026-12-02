@@ -3,6 +3,7 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:scorepatner/core/theme/app_theme.dart';
 import 'package:scorepatner/data/models/match_model.dart';
 import 'package:scorepatner/data/services/firebase_data_service.dart';
+import 'package:scorepatner/data/services/test_match_engine.dart';
 import 'package:scorepatner/presentation/screens/tournament/tournament_details_screen.dart';
 import 'package:scorepatner/presentation/screens/ground/ground_profile_screen.dart';
 import '../../../widgets/head_to_head_widget.dart';
@@ -26,8 +27,42 @@ class InfoTab extends StatelessWidget {
             _buildVenueRow(context, 'Venue', match.ground),
             _buildInfoRow(context, 'Location', match.location),
             _buildInfoRow(context, 'Toss', _getTossResult()),
+            if (match.matchFormat == 'Test') ...[
+              _buildInfoRow(
+                context,
+                'Format',
+                'Test (${match.matchDurationDays} Days${match.reserveDays > 0 ? ' + Reserve Day' : ''})',
+              ),
+              _buildInfoRow(context, 'Play Status', TestMatchEngine.daySessionLabel(match)),
+              _buildInfoRow(context, 'Follow-On Rule', '${match.followOnThreshold} runs lead'),
+              if (match.followOnDecided || match.followOnDecisionPending)
+                _buildInfoRow(
+                  context,
+                  'Follow-On',
+                  match.followOnEnforced
+                      ? 'Enforced'
+                      : (match.followOnDecisionPending ? 'Decision Pending' : 'Declined'),
+                ),
+            ] else
+              _buildInfoRow(context, 'Format', '${match.matchFormat} (${match.oversPerSide} Overs)'),
             _buildInfoRow(context, 'Umpire', 'TBA'),
           ]),
+
+          if (match.matchFormat == 'Test' && TestMatchEngine.resolveInnings(match).isNotEmpty) ...[
+            SizedBox(height: 16.h),
+            _buildInfoCard(context, 'Innings Summary', [
+              ...TestMatchEngine.resolveInnings(match).map((inn) => _buildInfoRow(
+                    context,
+                    inn.ordinalLabel,
+                    '${inn.teamName}${inn.isFollowOn ? ' (f/o)' : ''}: ${inn.scoreWithDeclared} (${inn.score.oversDisplay} ov)',
+                  )),
+              _buildInfoRow(
+                context,
+                'Position',
+                TestMatchEngine.computeSituation(match).headline,
+              ),
+            ]),
+          ],
           
           SizedBox(height: 16.h),
 

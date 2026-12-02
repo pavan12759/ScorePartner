@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:scorepatner/core/theme/app_theme.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/utils/app_responsive.dart';
 
 /// Tournament Setup Screen with TabBar
 /// Inspired by Cricbuzz and Crix UI
@@ -1152,11 +1153,12 @@ class _TeamsTab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final responsive = AppResponsive.of(context);
     return GridView.builder(
       padding: EdgeInsets.all(12.w),
-      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: 2,
-        childAspectRatio: 0.85,
+      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+        crossAxisCount: responsive.isDesktop ? 4 : (responsive.isTablet ? 3 : 2),
+        mainAxisExtent: responsive.hasVeryLargeText ? 265.h : (responsive.hasLargeText ? 235.h : 210.h),
         crossAxisSpacing: 12,
         mainAxisSpacing: 12,
       ),
@@ -1184,7 +1186,7 @@ class _TeamsTab extends StatelessWidget {
             // Team Header
             Container(
               width: double.infinity,
-              padding: EdgeInsets.all(16.w),
+              padding: EdgeInsets.all(12.w),
               decoration: BoxDecoration(
                 color: (team['color'] as Color).withOpacity(0.1),
                 borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
@@ -1192,8 +1194,8 @@ class _TeamsTab extends StatelessWidget {
               child: Column(
                 children: [
                   Container(
-                    width: 60.w,
-                    height: 60.h,
+                    width: 54.w,
+                    height: 54.h,
                     decoration: BoxDecoration(
                       color: team['color'],
                       shape: BoxShape.circle,
@@ -1206,13 +1208,16 @@ class _TeamsTab extends StatelessWidget {
                       ],
                     ),
                     child: Center(
-                      child: Text(team['logo'], style: TextStyle(fontSize: 28.sp)),
+                      child: Text(team['logo'], style: TextStyle(fontSize: 26.sp)),
                     ),
                   ),
-                  SizedBox(height: 12.h),
+                  SizedBox(height: 8.h),
                   Text(
                     team['name'],
-                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16.sp),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15.sp),
                   ),
                 ],
               ),
@@ -1221,7 +1226,7 @@ class _TeamsTab extends StatelessWidget {
             // Team Info
             Expanded(
               child: Padding(
-                padding: EdgeInsets.all(12.w),
+                padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 8.h),
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
@@ -1230,27 +1235,35 @@ class _TeamsTab extends StatelessWidget {
                       children: [
                         Icon(Icons.person, size: 14.sp, color: ThemeHelper.of(context).textSecondary),
                         SizedBox(width: 4.w),
-                        Text(
-                          'Captain: ${team['captain']}',
-                          style: TextStyle(fontSize: 11.sp, color: ThemeHelper.of(context).textSecondary),
+                        Flexible(
+                          child: Text(
+                            'Captain: ${team['captain']}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(fontSize: 11.sp, color: ThemeHelper.of(context).textSecondary),
+                          ),
                         ),
                       ],
                     ),
-                    SizedBox(height: 6.h),
+                    SizedBox(height: 4.h),
                     Row(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
                         Icon(Icons.groups, size: 14.sp, color: ThemeHelper.of(context).textSecondary),
                         SizedBox(width: 4.w),
-                        Text(
-                          '${(team['players'] as List).length} Players',
-                          style: TextStyle(fontSize: 11.sp, color: ThemeHelper.of(context).textSecondary),
+                        Flexible(
+                          child: Text(
+                            '${(team['players'] as List).length} Players',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(fontSize: 11.sp, color: ThemeHelper.of(context).textSecondary),
+                          ),
                         ),
                       ],
                     ),
-                    SizedBox(height: 10.h),
+                    SizedBox(height: 8.h),
                     Container(
-                      padding: EdgeInsets.symmetric(horizontal: 12.w, vertical: 6.h),
+                      padding: EdgeInsets.symmetric(horizontal: 12.w, vertical: 5.h),
                       decoration: BoxDecoration(
                         color: team['color'],
                         borderRadius: BorderRadius.circular(20.r),
@@ -1275,83 +1288,84 @@ class _TeamsTab extends StatelessWidget {
       context: context,
       backgroundColor: Colors.transparent,
       isScrollControlled: true,
-      builder: (context) => Container(
-        height: MediaQuery.of(context).size.height * 0.6,
-        decoration: BoxDecoration(
-          color: ThemeHelper.of(context).cardBg,
-          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-        ),
-        child: Column(
-          children: [
-            // Handle
-            Container(
-              margin: EdgeInsets.only(top: 12.h),
-              width: 40.w,
-              height: 4.h,
-              decoration: BoxDecoration(
-                color: ThemeHelper.of(context).dividerColor!,
-                borderRadius: BorderRadius.circular(2.r),
+      builder: (context) => Material(
+        color: ThemeHelper.of(context).cardBg,
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+        clipBehavior: Clip.antiAlias,
+        child: SizedBox(
+          height: MediaQuery.of(context).size.height * 0.6,
+          child: Column(
+            children: [
+              // Handle
+              Container(
+                margin: EdgeInsets.only(top: 12.h),
+                width: 40.w,
+                height: 4.h,
+                decoration: BoxDecoration(
+                  color: ThemeHelper.of(context).dividerColor!,
+                  borderRadius: BorderRadius.circular(2.r),
+                ),
               ),
-            ),
-            // Header
-            Container(
-              padding: EdgeInsets.all(20.w),
-              child: Row(
-                children: [
-                  Container(
-                    width: 50.w,
-                    height: 50.h,
-                    decoration: BoxDecoration(
-                      color: team['color'],
-                      shape: BoxShape.circle,
+              // Header
+              Container(
+                padding: EdgeInsets.all(20.w),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 50.w,
+                      height: 50.h,
+                      decoration: BoxDecoration(
+                        color: team['color'],
+                        shape: BoxShape.circle,
+                      ),
+                      child: Center(child: Text(team['logo'], style: TextStyle(fontSize: 24.sp))),
                     ),
-                    child: Center(child: Text(team['logo'], style: TextStyle(fontSize: 24.sp))),
-                  ),
-                  SizedBox(width: 16.w),
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(team['name'], style: TextStyle(fontSize: 20.sp, fontWeight: FontWeight.bold)),
-                      Text('Squad • ${(team['players'] as List).length} Players', style: TextStyle(color: ThemeHelper.of(context).textSecondary)),
-                    ],
-                  ),
-                ],
+                    SizedBox(width: 16.w),
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(team['name'], style: TextStyle(fontSize: 20.sp, fontWeight: FontWeight.bold)),
+                        Text('Squad • ${(team['players'] as List).length} Players', style: TextStyle(color: ThemeHelper.of(context).textSecondary)),
+                      ],
+                    ),
+                  ],
+                ),
               ),
-            ),
-            Divider(height: 1.h),
-            // Players List
-            Expanded(
-              child: ListView.builder(
-                padding: EdgeInsets.symmetric(horizontal: 20.w, vertical: 10.h),
-                itemCount: (team['players'] as List).length,
-                itemBuilder: (context, index) {
-                  final player = (team['players'] as List)[index];
-                  final isCaptain = player.toString().contains('(C)');
-                  return ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    leading: CircleAvatar(
-                      backgroundColor: ThemeHelper.of(context).dividerColor!,
-                      child: Text('${index + 1}', style: TextStyle(color: ThemeHelper.of(context).textSecondary, fontSize: 12.sp)),
-                    ),
-                    title: Text(
-                      player.toString().replaceAll(' (C)', ''),
-                      style: TextStyle(fontWeight: isCaptain ? FontWeight.bold : FontWeight.normal),
-                    ),
-                    trailing: isCaptain
-                        ? Container(
-                            padding: EdgeInsets.symmetric(horizontal: 8.w, vertical: 4.h),
-                            decoration: BoxDecoration(
-                              color: team['color'],
-                              borderRadius: BorderRadius.circular(4.r),
-                            ),
-                            child: Text('CAPTAIN', style: TextStyle(color: ThemeHelper.of(context).cardBg, fontSize: 10.sp, fontWeight: FontWeight.bold)),
-                          )
-                        : null,
-                  );
-                },
+              Divider(height: 1.h),
+              // Players List
+              Expanded(
+                child: ListView.builder(
+                  padding: EdgeInsets.symmetric(horizontal: 20.w, vertical: 10.h),
+                  itemCount: (team['players'] as List).length,
+                  itemBuilder: (context, index) {
+                    final player = (team['players'] as List)[index];
+                    final isCaptain = player.toString().contains('(C)');
+                    return ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: CircleAvatar(
+                        backgroundColor: ThemeHelper.of(context).dividerColor!,
+                        child: Text('${index + 1}', style: TextStyle(color: ThemeHelper.of(context).textSecondary, fontSize: 12.sp)),
+                      ),
+                      title: Text(
+                        player.toString().replaceAll(' (C)', ''),
+                        style: TextStyle(fontWeight: isCaptain ? FontWeight.bold : FontWeight.normal),
+                      ),
+                      trailing: isCaptain
+                          ? Container(
+                              padding: EdgeInsets.symmetric(horizontal: 8.w, vertical: 4.h),
+                              decoration: BoxDecoration(
+                                color: team['color'],
+                                borderRadius: BorderRadius.circular(4.r),
+                              ),
+                              child: Text('CAPTAIN', style: TextStyle(color: ThemeHelper.of(context).cardBg, fontSize: 10.sp, fontWeight: FontWeight.bold)),
+                            )
+                          : null,
+                    );
+                  },
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );

@@ -181,20 +181,52 @@ class _PhoneAuthScreenState extends State<PhoneAuthScreen>
     });
   }
 
+  String? _normalizeIndianMobile(String raw) {
+    var digits = raw.replaceAll(RegExp(r'\D'), '');
+    if (digits.startsWith('91') && digits.length == 12) {
+      digits = digits.substring(2);
+    } else if (digits.startsWith('0') && digits.length == 11) {
+      digits = digits.substring(1);
+    }
+    return digits.length == 10 ? digits : null;
+  }
+
+  void _navigateAfterAuth(AuthProvider authProvider) {
+    if (!mounted) return;
+    if (authProvider.isFirstTimeUser) {
+      Navigator.of(context).pushAndRemoveUntil(
+        MaterialPageRoute(builder: (context) => const UserOnboardingScreen()),
+        (route) => false,
+      );
+    } else {
+      Navigator.of(context).pushAndRemoveUntil(
+        MaterialPageRoute(builder: (context) => const MainNavigation()),
+        (route) => false,
+      );
+    }
+  }
+
   void _sendOtp() async {
-    final phone = _phoneController.text.trim();
-    if (phone.isEmpty || phone.length < 10) {
+    final digits = _normalizeIndianMobile(_phoneController.text);
+    if (digits == null) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Please enter a valid phone number')),
+        const SnackBar(content: Text('Please enter a valid 10-digit phone number')),
       );
       return;
     }
 
-    final fullNumber = '$_countryCode$phone';
+    final fullNumber = '$_countryCode$digits';
     final authProvider = Provider.of<AuthProvider>(context, listen: false);
+    final wasAuthenticated = authProvider.isAuthenticated;
 
     try {
       await authProvider.signInWithPhone(fullNumber, (verificationId) {
+        if (!mounted) return;
+        // Android Google Play Services can auto-verify without showing an OTP prompt.
+        if (!wasAuthenticated && authProvider.isAuthenticated) {
+          _navigateAfterAuth(authProvider);
+          return;
+        }
         setState(() {
           _verificationId = verificationId;
           _isOtpSent = true;
@@ -205,9 +237,14 @@ class _PhoneAuthScreenState extends State<PhoneAuthScreen>
         _startResendTimer();
       });
     } catch (e) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text('Error: ${e.toString()}')));
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            e.toString().replaceFirst('Exception: ', '').replaceFirst('ApiException: ', ''),
+          ),
+        ),
+      );
     }
   }
 
@@ -234,21 +271,7 @@ class _PhoneAuthScreenState extends State<PhoneAuthScreen>
 
         // Wait for the success morph animation to play
         await Future.delayed(const Duration(milliseconds: 1200));
-        if (!mounted) return;
-
-        if (authProvider.isFirstTimeUser) {
-          Navigator.of(context).pushAndRemoveUntil(
-            MaterialPageRoute(
-                builder: (context) => const UserOnboardingScreen()),
-            (route) => false,
-          );
-        } else {
-          Navigator.of(context).pushAndRemoveUntil(
-            MaterialPageRoute(
-                builder: (context) => const MainNavigation()),
-            (route) => false,
-          );
-        }
+        _navigateAfterAuth(authProvider);
       }
     } catch (e) {
       if (!mounted) return;
@@ -650,7 +673,9 @@ class _PhoneAuthScreenState extends State<PhoneAuthScreen>
                                           BorderRadius.circular(8.r),
                                     ),
                                     child: Text(
-                                      '$_countryCode ${_phoneController.text.replaceRange(0, _phoneController.text.length - 4, '•' * (_phoneController.text.length - 4))}',
+                                      _verificationId.length >= 4
+                                          ? '$_countryCode ${'•' * 6}${_verificationId.substring(_verificationId.length - 4)}'
+                                          : _verificationId,
                                       style: TextStyle(
                                         fontWeight: FontWeight.w700,
                                         fontSize: 14.sp,

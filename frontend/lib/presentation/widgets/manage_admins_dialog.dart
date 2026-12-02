@@ -217,36 +217,39 @@ class _ManageAdminsDialogState extends State<ManageAdminsDialog> {
             // Search Results
             if (_searchResults.isNotEmpty) ...[
               SizedBox(height: 8.h),
-              Container(
-                constraints: BoxConstraints(maxHeight: 120),
-                decoration: BoxDecoration(
-                  color: Colors.grey[50],
+              Material(
+                color: Colors.grey[50],
+                shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(8.r),
-                  border: Border.all(color: Colors.grey[200]!),
+                  side: BorderSide(color: Colors.grey[200]!),
                 ),
-                child: ListView.builder(
-                  shrinkWrap: true,
-                  itemCount: _searchResults.length,
-                  itemBuilder: (context, index) {
-                    final user = _searchResults[index];
-                    return ListTile(
-                      dense: true,
-                      leading: CircleAvatar(
-                        backgroundColor: AppTheme.primaryOrange.withOpacity(0.1),
-                        child: Icon(
-                          Icons.person_rounded,
-                          color: AppTheme.primaryOrange,
-                          size: 20.sp,
+                clipBehavior: Clip.antiAlias,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxHeight: 120),
+                  child: ListView.builder(
+                    shrinkWrap: true,
+                    itemCount: _searchResults.length,
+                    itemBuilder: (context, index) {
+                      final user = _searchResults[index];
+                      return ListTile(
+                        dense: true,
+                        leading: CircleAvatar(
+                          backgroundColor: AppTheme.primaryOrange.withOpacity(0.1),
+                          child: Icon(
+                            Icons.person_rounded,
+                            color: AppTheme.primaryOrange,
+                            size: 20.sp,
+                          ),
                         ),
-                      ),
-                      title: Text(user.name),
-                      subtitle: Text(user.spPId, style: TextStyle(fontSize: 11.sp)),
-                      trailing: IconButton(
-                        icon: Icon(Icons.add_circle, color: Colors.green),
-                        onPressed: () => _addAdmin(user),
-                      ),
-                    );
-                  },
+                        title: Text(user.name),
+                        subtitle: Text(user.spPId, style: TextStyle(fontSize: 11.sp)),
+                        trailing: IconButton(
+                          icon: Icon(Icons.add_circle, color: Colors.green),
+                          onPressed: () => _addAdmin(user),
+                        ),
+                      );
+                    },
+                  ),
                 ),
               ),
             ],

@@ -1,5 +1,4 @@
 import 'package:firebase_messaging/firebase_messaging.dart';
-import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'firebase_data_service.dart';
 import '../../core/theme/app_theme.dart';
@@ -7,7 +6,6 @@ import '../../presentation/screens/profile/player_profile_screen.dart';
 import '../../presentation/screens/matches/match_detail_screen.dart';
 import '../../presentation/screens/teams/join_requests_screen.dart';
 import '../../presentation/screens/teams/team_details_screen.dart';
-import '../models/team_model.dart';
 
 class NotificationService {
   static final NotificationService _instance = NotificationService._internal();
@@ -52,7 +50,7 @@ class NotificationService {
 
       if (message.notification != null) {
         debugPrint('Message also contained a notification: ${message.notification}');
-        
+
         // Show local snackbar for foreground notification
         if (context.mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
@@ -83,7 +81,7 @@ class NotificationService {
       debugPrint('A new onMessageOpenedApp event was published!');
       _handleNotificationTap(context, message);
     });
-    
+
     // Check if app was opened from terminated state via notification
     RemoteMessage? initialMessage = await FirebaseMessaging.instance.getInitialMessage();
     if (initialMessage != null) {
@@ -105,17 +103,21 @@ class NotificationService {
   }
 
   /// Called when user logs in to attach their FCM token to their account
+  /// Uses _initialized flag to prevent re-initialization on every auth state change
   Future<void> setupForUser(String uid) async {
+    // Prevent re-initialization if already set up for this session
+    if (_initialized && _currentUserUid == uid) return;
     _currentUserUid = uid;
-    
+    _initialized = true;
+
     try {
       // Check permissions first to avoid the permission-blocked exception
       NotificationSettings settings = await _fcm.getNotificationSettings();
-      if (settings.authorizationStatus == AuthorizationStatus.authorized || 
+      if (settings.authorizationStatus == AuthorizationStatus.authorized ||
           settings.authorizationStatus == AuthorizationStatus.provisional) {
         // Only fetch token if permission is granted
         String? token = await _fcm.getToken();
-        
+
         if (token != null) {
           debugPrint('FCM Token: $token');
           await _saveTokenToFirestore(uid, token);
@@ -149,7 +151,7 @@ class NotificationService {
 
   void _handleNotificationTap(BuildContext context, RemoteMessage message) async {
      final data = message.data;
-     
+
      if (data['type'] == 'matchStart' || data['type'] == 'achievement') {
         final matchId = data['matchId'] ?? data['match_id'];
         if (matchId != null) {
@@ -171,14 +173,14 @@ class NotificationService {
               child: CircularProgressIndicator(color: AppTheme.primaryOrange),
             ),
           );
-          
+
           try {
             final userModel = await FirebaseDataService.instance.getUserById(followerId);
-            
+
             if (context.mounted) {
               Navigator.pop(context); // Hide loading indicator
             }
-            
+
             if (userModel != null && context.mounted) {
                Navigator.push(
                  context,
@@ -195,7 +197,7 @@ class NotificationService {
             if (context.mounted) Navigator.pop(context);
           }
         }
-      } else if (data['type'] == 'teamJoinRequest') {
+     } else if (data['type'] == 'teamJoinRequest') {
         // Admin taps on a join request notification → go to join requests screen
         final teamId = data['teamId'];
         if (teamId != null && context.mounted) {
@@ -214,7 +216,7 @@ class NotificationService {
             }
           } catch (_) {}
         }
-      } else if (data['type'] == 'teamJoinAccepted' || data['type'] == 'teamJoinRejected') {
+     } else if (data['type'] == 'teamJoinAccepted' || data['type'] == 'teamJoinRejected') {
         // Player taps on accepted/rejected notification → go to team details
         final teamId = data['teamId'];
         if (teamId != null && context.mounted) {
@@ -230,6 +232,6 @@ class NotificationService {
             }
           } catch (_) {}
         }
-      }
-   }
+     }
+  }
 }

@@ -81,9 +81,10 @@ class _SuperOverTieDialogState extends State<SuperOverTieDialog>
             ),
           ],
         ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
             // ─── Header ───
             _buildHeader(soNumber),
 
@@ -118,6 +119,7 @@ class _SuperOverTieDialogState extends State<SuperOverTieDialog>
               ),
             ),
           ],
+          ),
         ),
       ),
     );

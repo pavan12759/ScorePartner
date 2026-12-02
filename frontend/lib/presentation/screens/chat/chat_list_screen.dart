@@ -297,6 +297,8 @@ class _ChatListScreenState extends State<ChatListScreen> {
                           })(),
                           title: Text(
                             otherUser.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
                             style: TextStyle(
                               fontWeight: FontWeight.bold, 
                               fontSize: 16.sp,

@@ -88,9 +88,11 @@ class _ManageAccessDialogState extends State<ManageAccessDialog> {
       title: const Text('Manage Match Access'),
       content: SizedBox(
         width: double.maxFinite,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.65),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
             TextField(
               controller: _searchController,
               decoration: InputDecoration(
@@ -123,8 +125,12 @@ class _ManageAccessDialogState extends State<ManageAccessDialog> {
                     // Assuming UserModel has name and email/id
                     return ListTile(
                       leading: CircleAvatar(child: Text(user.name.isNotEmpty ? user.name[0].toUpperCase() : '?')),
-                      title: Text(user.name),
-                      subtitle: Text('${user.email.isNotEmpty ? user.email : 'No email'}${user.spPId.isNotEmpty ? ' • ID: ${user.spPId}' : ''}'),
+                      title: Text(user.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+                      subtitle: Text(
+                        '${user.email.isNotEmpty ? user.email : 'No email'}${user.spPId.isNotEmpty ? ' • ID: ${user.spPId}' : ''}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
                       trailing: PopupMenuButton<String>(
                         onSelected: (type) => _addAccess(user.uid, type),
                         itemBuilder: (context) => [
@@ -149,6 +155,7 @@ class _ManageAccessDialogState extends State<ManageAccessDialog> {
                 child: Text('No users found'),
               ),
           ],
+          ),
         ),
       ),
       actions: [

@@ -1,4 +1,4 @@
-﻿import 'package:flutter/material.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../data/models/match_model.dart';
@@ -80,7 +80,7 @@ class _PlayerSelectionScreenState extends State<PlayerSelectionScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: Text('${widget.teamName} Playing XI'),
+        title: Text('${widget.teamName} Playing XI', overflow: TextOverflow.ellipsis),
         backgroundColor: AppTheme.primaryOrange,
         foregroundColor: Colors.white,
         actions: [
@@ -120,9 +120,13 @@ class _PlayerSelectionScreenState extends State<PlayerSelectionScreen> {
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Text(
-                    'Players: ${_controllers.length}/11',
-                    style: TextStyle(fontSize: 16.sp, fontWeight: FontWeight.bold),
+                  Flexible(
+                    child: Text(
+                      'Players: ${_controllers.length}/11',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 16.sp, fontWeight: FontWeight.bold),
+                    ),
                   ),
                   if (_controllers.length < 11)
                     TextButton.icon(

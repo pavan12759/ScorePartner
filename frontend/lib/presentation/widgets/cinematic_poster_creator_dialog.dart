@@ -349,7 +349,7 @@ class _CinematicPosterCreatorDialogState extends State<CinematicPosterCreatorDia
       } else if (photoStr.startsWith('data:')) {
         final base64Str = photoStr.split(',').last;
         imageProvider = MemoryImage(base64Decode(base64Str));
-      } else {
+      } else if (!kIsWeb) {
         imageProvider = FileImage(File(photoStr));
       }
     }

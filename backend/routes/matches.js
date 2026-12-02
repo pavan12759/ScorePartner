@@ -301,52 +301,90 @@ router.put('/:id/complete', auth, async (req, res) => {
 });
 
 /**
+ * Extract per-player stats from a match, aggregating across all innings for Test matches.
+ */
+function extractMatchPlayerStats(match) {
+    const playersToUpdate = new Map();
+    const momName = match.result?.manOfTheMatch || match.result?.manOfMatch || '';
+
+    const ensurePlayer = (playerId, playerName) => {
+        if (!playersToUpdate.has(playerId)) {
+            playersToUpdate.set(playerId, {
+                batting: { runs: 0, balls: 0, bestInningsScore: 0 },
+                bowling: { wickets: 0, runs: 0, balls: 0, bestWickets: 0, bestRuns: 0 },
+                isMOM: Boolean(momName && momName === playerName)
+            });
+        }
+        return playersToUpdate.get(playerId);
+    };
+
+    const allBatters = [];
+    const allBowlers = [];
+
+    if (match.matchFormat === 'Test' && Array.isArray(match.testInnings) && match.testInnings.length > 0) {
+        match.testInnings.forEach(inn => {
+            allBatters.push(...(inn?.score?.batters || []));
+            allBowlers.push(...(inn?.bowlers || []));
+        });
+    } else if (match.matchFormat === 'Test') {
+        allBatters.push(
+            ...(match.team1FirstInningsScore?.batters || []),
+            ...(match.team2FirstInningsScore?.batters || []),
+            ...(match.team1Score?.batters || []),
+            ...(match.team2Score?.batters || [])
+        );
+        allBowlers.push(
+            ...(match.team1FirstInningsScore?.bowlers || []),
+            ...(match.team2FirstInningsScore?.bowlers || []),
+            ...(match.team1Score?.bowlers || []),
+            ...(match.team2Score?.bowlers || [])
+        );
+    } else {
+        allBatters.push(
+            ...(match.team1Score?.batters || []),
+            ...(match.team2Score?.batters || [])
+        );
+        allBowlers.push(
+            ...(match.team1Score?.bowlers || []),
+            ...(match.team2Score?.bowlers || [])
+        );
+    }
+
+    allBatters.forEach(b => {
+        if (!b.playerId || !b.playerName || b.playerId.startsWith('p_')) return;
+        const stats = ensurePlayer(b.playerId, b.playerName);
+        const innRuns = b.runs || 0;
+        stats.batting.runs += innRuns;
+        stats.batting.balls += b.balls || 0;
+        stats.batting.bestInningsScore = Math.max(stats.batting.bestInningsScore, innRuns);
+    });
+
+    allBowlers.forEach(b => {
+        if (!b.playerId || !b.playerName || b.playerId.startsWith('p_')) return;
+        const stats = ensurePlayer(b.playerId, b.playerName);
+        const innWkts = b.wickets || 0;
+        const innRuns = b.runs || 0;
+        stats.bowling.wickets += innWkts;
+        stats.bowling.runs += innRuns;
+        stats.bowling.balls += ((Number(b.overs) || 0) * 6) + (Number(b.balls) || 0);
+        if (
+            innWkts > stats.bowling.bestWickets ||
+            (innWkts === stats.bowling.bestWickets && innRuns < stats.bowling.bestRuns && innWkts > 0)
+        ) {
+            stats.bowling.bestWickets = innWkts;
+            stats.bowling.bestRuns = innRuns;
+        }
+    });
+
+    return playersToUpdate;
+}
+
+/**
  * Helper to update player stats when match completes
  */
 async function updatePlayerStats(match) {
     const ballType = match.matchType && match.matchType.toLowerCase().includes('tennis') ? 'tennis' : 'leather';
-    const playersToUpdate = new Map();
-
-    // Process Batters
-    const allBatters = [
-        ...(match.team1Score?.batters || []),
-        ...(match.team2Score?.batters || [])
-    ];
-    allBatters.forEach(b => {
-        if (!b.playerId || !b.playerName || b.playerId.startsWith('p_')) return;
-
-        if (!playersToUpdate.has(b.playerId)) {
-            playersToUpdate.set(b.playerId, {
-                batting: { runs: 0, balls: 0 },
-                bowling: { wickets: 0, runs: 0, balls: 0 },
-                isMOM: match.result?.manOfTheMatch === b.playerName
-            });
-        }
-        const stats = playersToUpdate.get(b.playerId);
-        stats.batting.runs += b.runs || 0;
-        stats.batting.balls += b.balls || 0;
-    });
-
-    // Process Bowlers
-    const allBowlers = [
-        ...(match.team1Score?.bowlers || []),
-        ...(match.team2Score?.bowlers || [])
-    ];
-    allBowlers.forEach(b => {
-        if (!b.playerId || !b.playerName || b.playerId.startsWith('p_')) return;
-
-        if (!playersToUpdate.has(b.playerId)) {
-            playersToUpdate.set(b.playerId, {
-                batting: { runs: 0, balls: 0 },
-                bowling: { wickets: 0, runs: 0, balls: 0 },
-                isMOM: match.result?.manOfTheMatch === b.playerName
-            });
-        }
-        const stats = playersToUpdate.get(b.playerId);
-        stats.bowling.wickets += b.wickets || 0;
-        stats.bowling.runs += b.runs || 0;
-        stats.bowling.balls += b.balls || 0;
-    });
+    const playersToUpdate = extractMatchPlayerStats(match);
 
     const updateField = ballType === 'tennis' ? 'tennisBallStats' : 'leatherBallStats';
 
@@ -368,16 +406,16 @@ async function updatePlayerStats(match) {
                 runs: (currentStats.runs || 0) + matchStats.batting.runs,
                 wickets: (currentStats.wickets || 0) + matchStats.bowling.wickets,
                 manOfMatches: (currentStats.manOfMatches || 0) + (matchStats.isMOM ? 1 : 0),
-                bestScore: Math.max(currentStats.bestScore || 0, matchStats.batting.runs),
+                bestScore: Math.max(currentStats.bestScore || 0, matchStats.batting.bestInningsScore),
             };
 
-            // Handle best bowling (parse "W/R")
             const [bestW, bestR] = (currentStats.bestBowling || '0/0').split('/').map(num => parseInt(num) || 0);
-            if (matchStats.bowling.wickets > bestW || (matchStats.bowling.wickets === bestW && matchStats.bowling.runs < bestR)) {
-                newStats.bestBowling = `${matchStats.bowling.wickets}/${matchStats.bowling.runs}`;
+            const matchBestW = matchStats.bowling.bestWickets;
+            const matchBestR = matchStats.bowling.bestRuns;
+            if (matchBestW > bestW || (matchBestW === bestW && matchBestR < bestR)) {
+                newStats.bestBowling = `${matchBestW}/${matchBestR}`;
             }
 
-            // Recalculate Strike Rate and Economy for profile
             const totalBallsBatted = (currentStats.totalBallsBatted || 0) + matchStats.batting.balls;
             newStats.totalBallsBatted = totalBallsBatted;
             newStats.strikeRate = totalBallsBatted > 0 ? (newStats.runs / totalBallsBatted) * 100 : 0;
@@ -394,6 +432,8 @@ async function updatePlayerStats(match) {
         }
     }
 }
+
+router.extractMatchPlayerStats = extractMatchPlayerStats;
 
 // @route   DELETE /api/matches/:id
 // @desc    Delete match

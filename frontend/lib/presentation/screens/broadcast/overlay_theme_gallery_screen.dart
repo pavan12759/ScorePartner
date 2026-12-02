@@ -384,14 +384,19 @@ class _OverlayThemeGalleryScreenState extends State<OverlayThemeGalleryScreen> {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text(
-                'Team A',
-                style: TextStyle(
-                  color: theme.teamNameColor,
-                  fontSize: 9.sp,
-                  fontWeight: theme.teamNameFontWeight,
+              Expanded(
+                child: Text(
+                  'Team A',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: theme.teamNameColor,
+                    fontSize: 9.sp,
+                    fontWeight: theme.teamNameFontWeight,
+                  ),
                 ),
               ),
+              SizedBox(width: 4.w),
               Text(
                 '186/4',
                 style: TextStyle(
@@ -409,14 +414,19 @@ class _OverlayThemeGalleryScreenState extends State<OverlayThemeGalleryScreen> {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text(
-                'Team B',
-                style: TextStyle(
-                  color: theme.teamNameColor.withValues(alpha: 0.6),
-                  fontSize: 9.sp,
-                  fontWeight: FontWeight.w500,
+              Expanded(
+                child: Text(
+                  'Team B',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: theme.teamNameColor.withValues(alpha: 0.6),
+                    fontSize: 9.sp,
+                    fontWeight: FontWeight.w500,
+                  ),
                 ),
               ),
+              SizedBox(width: 4.w),
               Text(
                 '142/7',
                 style: TextStyle(

@@ -1,4 +1,4 @@
-﻿import 'package:flutter/material.dart';
+import 'package:flutter/material.dart';
 import 'package:scorepatner/core/theme/app_theme.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:firebase_auth/firebase_auth.dart' show FirebaseAuth;
@@ -6,7 +6,7 @@ import 'package:provider/provider.dart';
 import '../../providers/auth_provider.dart';
 import '../../../data/services/firebase_data_service.dart';
 import '../../../data/models/match_model.dart';
-import '../../../core/theme/app_theme.dart';
+import '../../../core/utils/app_responsive.dart';
 
 class ProfileScreen extends StatelessWidget {
   const ProfileScreen({super.key});
@@ -325,8 +325,9 @@ class ProfileScreen extends StatelessWidget {
             }
 
             final matches = snapshot.data!;
+            final responsive = AppResponsive.of(context);
             return SizedBox(
-              height: 140.h, // Height for horizontal cards
+              height: responsive.hasVeryLargeText ? 185.h : (responsive.hasLargeText ? 165.h : 145.h), // Height for horizontal cards
               child: ListView.separated(
                 scrollDirection: Axis.horizontal,
                 itemCount: matches.length > 5 ? 5 : matches.length,
@@ -358,7 +359,8 @@ class ProfileScreen extends StatelessWidget {
                         Row(
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
-                            Expanded(child: Text(match.team1Name, style: TextStyle(fontWeight: FontWeight.bold))),
+                            Expanded(child: Text(match.team1Name, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: FontWeight.bold))),
+                            SizedBox(width: 8.w),
                             Text('${match.team1Score.runs}/${match.team1Score.wickets}', style: TextStyle(fontWeight: FontWeight.bold)),
                           ],
                         ),
@@ -366,16 +368,19 @@ class ProfileScreen extends StatelessWidget {
                         Row(
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
-                            Expanded(child: Text(match.team2Name, style: TextStyle(fontWeight: FontWeight.bold))),
+                            Expanded(child: Text(match.team2Name, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: FontWeight.bold))),
+                            SizedBox(width: 8.w),
                             Text('${match.team2Score.runs}/${match.team2Score.wickets}', style: TextStyle(fontWeight: FontWeight.bold)),
                           ],
                         ),
                         SizedBox(height: 8.h),
                         if (match.status == 'completed' && match.result != null)
-                          Text(match.result!.winner == 'Match Tied' ? 'Tie' : '${match.result!.winner} won', 
+                          Text(match.result!.winner == 'Match Tied' ? 'Tie' : '${match.result!.winner} won',
+                             maxLines: 1, overflow: TextOverflow.ellipsis,
                              style: TextStyle(fontSize: 10.sp, color: AppTheme.primaryOrange, fontWeight: FontWeight.bold))
                         else
-                          Text(match.status.toUpperCase(), 
+                          Text(match.status.toUpperCase(),
+                              maxLines: 1, overflow: TextOverflow.ellipsis,
                               style: TextStyle(fontSize: 10.sp, color: match.status == 'live' ? AppTheme.primaryOrange : Colors.blue)),
                       ],
                     ),

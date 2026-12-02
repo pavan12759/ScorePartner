@@ -1,5 +1,6 @@
 import '../models/match_model.dart';
 import '../models/match_performance.dart';
+import 'test_match_engine.dart';
 
 class MatchStatsCalculator {
   /// Extracts performance data for all players involved in the match
@@ -10,17 +11,36 @@ class MatchStatsCalculator {
     final String manualMomName = (match.result?.manOfMatch ?? '').trim().toLowerCase();
 
     // Determine winner team ID
-    final String? winnerTeamId = match.result?.winner != null && match.result!.winner != 'Match Tied'
-        ? (match.result!.winner == match.team1Name ? match.team1Id : match.team2Id)
+    final String? winnerTeamId = match.result?.winner != null &&
+            match.result!.winner != 'Match Tied' &&
+            match.result!.winner != 'Match Drawn' &&
+            match.result!.winner != 'No Result'
+        ? (match.winnerTeamId ??
+            (match.result!.winner == match.team1Name
+                ? match.team1Id
+                : (match.result!.winner == match.team2Name ? match.team2Id : null)))
         : null;
 
     // Collect team1 player IDs and team2 player IDs for winner assignment
     final Set<String> team1PlayerIds = {};
     final Set<String> team2PlayerIds = {};
-    for (var b in match.team1Score.batters) { team1PlayerIds.add(b.playerId); }
-    for (var b in match.team1Score.bowlers) { team1PlayerIds.add(b.playerId); }
-    for (var b in match.team2Score.batters) { team2PlayerIds.add(b.playerId); }
-    for (var b in match.team2Score.bowlers) { team2PlayerIds.add(b.playerId); }
+    if (match.matchFormat == 'Test') {
+      for (final inn in TestMatchEngine.resolveInnings(match)) {
+        final batSet = inn.teamKey == 'team1' ? team1PlayerIds : team2PlayerIds;
+        final bowlSet = inn.teamKey == 'team1' ? team2PlayerIds : team1PlayerIds;
+        for (final b in inn.score.batters) {
+          batSet.add(b.playerId);
+        }
+        for (final bw in inn.bowlers) {
+          bowlSet.add(bw.playerId);
+        }
+      }
+    } else {
+      for (var b in match.team1Score.batters) { team1PlayerIds.add(b.playerId); }
+      for (var b in match.team1Score.bowlers) { team1PlayerIds.add(b.playerId); }
+      for (var b in match.team2Score.batters) { team2PlayerIds.add(b.playerId); }
+      for (var b in match.team2Score.bowlers) { team2PlayerIds.add(b.playerId); }
+    }
 
     bool isPlayerWinner(String playerId) {
       if (winnerTeamId == null) return false;
@@ -41,32 +61,47 @@ class MatchStatsCalculator {
       ));
     }
 
-    // Process Team 1 Batters
-    for (var b in match.team1Score.batters) {
-      if (b.playerId.isEmpty || b.playerId.startsWith('p_')) continue; 
-      final p = getPerf(b.playerId, b.playerName);
-      performances[b.playerId] = _updateWithBatting(p, b);
-    }
+    if (match.matchFormat == 'Test') {
+      for (final inn in TestMatchEngine.resolveInnings(match)) {
+        for (final b in inn.score.batters) {
+          if (b.playerId.isEmpty || b.playerId.startsWith('p_')) continue;
+          final p = getPerf(b.playerId, b.playerName);
+          performances[b.playerId] = _updateWithBatting(p, b);
+        }
+        for (final bw in inn.bowlers) {
+          if (bw.playerId.isEmpty || bw.playerId.startsWith('p_')) continue;
+          final p = getPerf(bw.playerId, bw.playerName);
+          performances[bw.playerId] = _updateWithBowling(p, bw);
+        }
+      }
+    } else {
+      // Process Team 1 Batters
+      for (var b in match.team1Score.batters) {
+        if (b.playerId.isEmpty || b.playerId.startsWith('p_')) continue;
+        final p = getPerf(b.playerId, b.playerName);
+        performances[b.playerId] = _updateWithBatting(p, b);
+      }
 
-    // Process Team 1 Bowlers
-    for (var b in match.team1Score.bowlers) {
-      if (b.playerId.isEmpty) continue;
-      final p = getPerf(b.playerId, b.playerName);
-      performances[b.playerId] = _updateWithBowling(p, b);
-    }
+      // Process Team 1 Bowlers
+      for (var b in match.team1Score.bowlers) {
+        if (b.playerId.isEmpty) continue;
+        final p = getPerf(b.playerId, b.playerName);
+        performances[b.playerId] = _updateWithBowling(p, b);
+      }
 
-    // Process Team 2 Batters
-    for (var b in match.team2Score.batters) {
-      if (b.playerId.isEmpty) continue;
-      final p = getPerf(b.playerId, b.playerName);
-      performances[b.playerId] = _updateWithBatting(p, b);
-    }
+      // Process Team 2 Batters
+      for (var b in match.team2Score.batters) {
+        if (b.playerId.isEmpty) continue;
+        final p = getPerf(b.playerId, b.playerName);
+        performances[b.playerId] = _updateWithBatting(p, b);
+      }
 
-    // Process Team 2 Bowlers
-    for (var b in match.team2Score.bowlers) {
-      if (b.playerId.isEmpty) continue;
-      final p = getPerf(b.playerId, b.playerName);
-      performances[b.playerId] = _updateWithBowling(p, b);
+      // Process Team 2 Bowlers
+      for (var b in match.team2Score.bowlers) {
+        if (b.playerId.isEmpty) continue;
+        final p = getPerf(b.playerId, b.playerName);
+        performances[b.playerId] = _updateWithBowling(p, b);
+      }
     }
 
     // ── Extract Fielding Stats from ball-by-ball ──
@@ -75,6 +110,7 @@ class MatchStatsCalculator {
     final Map<String, int> stumpingCounts = {};
 
     for (var ball in match.ballByBall) {
+      if (ball.isSystemEvent || ball.battingTeam == 'SYSTEM') continue;
       if (ball.wicket != null) {
         final fielderId = ball.wicket!.fielderId;
         final wicketType = (ball.wicket!.type ?? '').toLowerCase();

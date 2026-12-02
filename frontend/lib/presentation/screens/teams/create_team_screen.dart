@@ -80,11 +80,12 @@ class _CreateTeamScreenState extends State<CreateTeamScreen> {
   void _showLogoPicker() {
     showModalBottomSheet(
       context: context,
+      isScrollControlled: true,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
       builder: (context) => SafeArea(
-        child: Padding(
+        child: SingleChildScrollView(
           padding: EdgeInsets.all(20.w),
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -405,52 +406,60 @@ class _CreateTeamScreenState extends State<CreateTeamScreen> {
       barrierDismissible: false,
       builder: (context) => Dialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16.r)),
-        child: Container(
-          width: 320.w,
-          padding: EdgeInsets.all(24.w),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text('Team Created! 🎉', textAlign: TextAlign.center, style: TextStyle(fontSize: 20.sp, fontWeight: FontWeight.bold)),
-              SizedBox(height: 16.h),
-              TeamLogoWidget(
-                teamName: team.name,
-                logoUrl: team.logoUrl,
-                size: 80.sp,
-              ),
-              SizedBox(height: 16.h),
-              Text('Team ID: ${team.spTId}', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18.sp, color: Color(0xFFFF6B35))),
-              SizedBox(height: 20.h),
-              SizedBox(
-                width: 200.w,
-                height: 200.h,
-                child: QrImageView(
-                  data: team.spTId,
-                  version: QrVersions.auto,
-                  size: 200.0.sp,
-                  foregroundColor: const Color(0xFFFF6B35),
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxWidth: 320.w),
+          child: SingleChildScrollView(
+            padding: EdgeInsets.all(24.w),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text('Team Created! 🎉', textAlign: TextAlign.center, style: TextStyle(fontSize: 20.sp, fontWeight: FontWeight.bold)),
+                SizedBox(height: 16.h),
+                TeamLogoWidget(
+                  teamName: team.name,
+                  logoUrl: team.logoUrl,
+                  size: 80.sp,
                 ),
-              ),
-              SizedBox(height: 10.h),
-              Text('Scan to Join Team', style: TextStyle(color: ThemeHelper.of(context).textSecondary)),
-              SizedBox(height: 20.h),
-              SizedBox(
-                width: double.infinity,
-                child: ElevatedButton(
-                  onPressed: () {
-                    Navigator.pop(context); // Close dialog
-                    Navigator.pop(context, team); // Return to previous screen
-                  },
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFFFF6B35),
-                    foregroundColor: Colors.white,
-                    padding: EdgeInsets.symmetric(vertical: 14.h),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12.r)),
+                SizedBox(height: 16.h),
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text('Team ID: ${team.spTId}', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18.sp, color: Color(0xFFFF6B35))),
+                ),
+                SizedBox(height: 20.h),
+                SizedBox(
+                  width: 200.w,
+                  height: 200.h,
+                  child: FittedBox(
+                    fit: BoxFit.contain,
+                    child: QrImageView(
+                      data: team.spTId,
+                      version: QrVersions.auto,
+                      size: 200.0,
+                      foregroundColor: const Color(0xFFFF6B35),
+                    ),
                   ),
-                  child: const Text('Done', style: TextStyle(fontWeight: FontWeight.bold)),
                 ),
-              ),
-            ],
+                SizedBox(height: 10.h),
+                Text('Scan to Join Team', style: TextStyle(color: ThemeHelper.of(context).textSecondary)),
+                SizedBox(height: 20.h),
+                SizedBox(
+                  width: double.infinity,
+                  child: ElevatedButton(
+                    onPressed: () {
+                      Navigator.pop(context); // Close dialog
+                      Navigator.pop(context, team); // Return to previous screen
+                    },
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: const Color(0xFFFF6B35),
+                      foregroundColor: Colors.white,
+                      padding: EdgeInsets.symmetric(vertical: 14.h),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12.r)),
+                    ),
+                    child: const Text('Done', style: TextStyle(fontWeight: FontWeight.bold)),
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -642,11 +651,10 @@ class _CreateTeamScreenState extends State<CreateTeamScreen> {
 
               // Players List
               if (_players.isNotEmpty) ...[
-                Container(
-                  decoration: BoxDecoration(
-                    color: ThemeHelper.of(context).cardBg,
-                    borderRadius: BorderRadius.circular(12.r),
-                  ),
+                Material(
+                  color: ThemeHelper.of(context).cardBg,
+                  borderRadius: BorderRadius.circular(12.r),
+                  clipBehavior: Clip.antiAlias,
                   child: ListView.separated(
                     shrinkWrap: true,
                     physics: NeverScrollableScrollPhysics(),
@@ -669,7 +677,14 @@ class _CreateTeamScreenState extends State<CreateTeamScreen> {
                         ),
                         title: Row(
                           children: [
-                            Text(player.name, style: TextStyle(fontWeight: FontWeight.w600)),
+                            Flexible(
+                              child: Text(
+                                player.name,
+                                style: TextStyle(fontWeight: FontWeight.w600),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
                             if (player.isCaptain) ...[
                               SizedBox(width: 8.w),
                               Container(

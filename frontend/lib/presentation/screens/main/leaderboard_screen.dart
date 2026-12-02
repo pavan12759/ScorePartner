@@ -228,11 +228,15 @@ class _LeaderboardScreenState extends State<LeaderboardScreen>
                 children: [
                   Text(
                     player['name'] as String,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                     style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16.sp),
                   ),
                   SizedBox(height: 2.h),
                   Text(
                     subtitle,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                     style: TextStyle(fontSize: 12.sp, color: ThemeHelper.of(context).textSecondary),
                   ),
                 ],

@@ -29,6 +29,9 @@ class AuthService {
 
   // Store verification ID for phone auth
   String? _verificationId;
+  String? _firebaseVerificationId;
+  int? _firebaseResendToken;
+  bool _usedFirebaseFallback = false;
 
   /// Initialize the service and listen to auth state changes
   void initialize() {
@@ -103,12 +106,18 @@ class AuthService {
     );
   }
 
-  // ==================== PHONE AUTHENTICATION (MSG91) ====================
+  // ==================== PHONE AUTHENTICATION (MSG91 + FIREBASE FALLBACK) ====================
 
-  /// Start phone number verification via MSG91 OTP (routed through backend)
+  /// Start phone number verification via backend MSG91, falling back to Firebase
+  /// Phone Auth on mobile when the backend server is not running or unreachable.
   Future<void> signInWithPhone(String phoneNumber) async {
     debugPrint('📱 Sending MSG91 OTP to $phoneNumber via backend');
+    if (_verificationId != phoneNumber) {
+      _firebaseResendToken = null;
+    }
     _verificationId = phoneNumber;
+    _usedFirebaseFallback = false;
+    _firebaseVerificationId = null;
 
     try {
       final response = await ApiService.instance.post('/auth/otp/send', {
@@ -116,14 +125,79 @@ class AuthService {
       });
 
       debugPrint('📨 MSG91 OTP response: ${response['message']}');
+    } on ApiException catch (e) {
+      // Only fall back when the server is unreachable (statusCode == null), not on 4xx/5xx API errors.
+      if (!kIsWeb && e.statusCode == null) {
+        debugPrint('⚠️ Backend unreachable (${e.message}); falling back to Firebase Phone Auth');
+        try {
+          await _signInWithFirebasePhone(phoneNumber);
+          return;
+        } catch (fbErr) {
+          throw Exception(
+            'Server is not running/reachable, and Firebase OTP failed: ${fbErr.toString().replaceAll('Exception: ', '')}',
+          );
+        }
+      }
+      debugPrint('❌ Phone OTP send failed: $e');
+      throw Exception(e.message);
     } catch (e) {
       debugPrint('❌ Phone OTP send failed: $e');
       throw Exception(e.toString().replaceAll('Exception: ', ''));
     }
   }
 
-  /// Resend phone OTP via MSG91
+  Future<void> _signInWithFirebasePhone(String phoneNumber) async {
+    final completer = Completer<void>();
+
+    await _auth.verifyPhoneNumber(
+      phoneNumber: phoneNumber,
+      timeout: const Duration(seconds: 60),
+      forceResendingToken: _firebaseResendToken,
+      verificationCompleted: (PhoneAuthCredential credential) async {
+        try {
+          final userCredential = await _auth.signInWithCredential(credential);
+          if (userCredential.user != null) {
+            _currentUser = await _loadUserProfile(userCredential.user!);
+            _authStateController.add(_currentUser);
+          }
+          _usedFirebaseFallback = false;
+          _firebaseVerificationId = null;
+          _verificationId = null;
+          if (!completer.isCompleted) completer.complete();
+        } catch (e) {
+          if (!completer.isCompleted) completer.completeError(e);
+        }
+      },
+      verificationFailed: (FirebaseAuthException e) {
+        if (!completer.isCompleted) {
+          completer.completeError(Exception(e.message ?? e.code));
+        }
+      },
+      codeSent: (String verificationId, int? resendToken) {
+        _firebaseVerificationId = verificationId;
+        _firebaseResendToken = resendToken;
+        _usedFirebaseFallback = true;
+        _verificationId = phoneNumber;
+        if (!completer.isCompleted) completer.complete();
+      },
+      codeAutoRetrievalTimeout: (String verificationId) {
+        _firebaseVerificationId = verificationId;
+      },
+    );
+
+    return completer.future.timeout(
+      const Duration(seconds: 30),
+      onTimeout: () => throw Exception('OTP request timed out. Please try again.'),
+    );
+  }
+
+  /// Resend phone OTP via MSG91 (or Firebase fallback if active)
   Future<void> resendOtp(String phoneNumber, {String retryType = 'text'}) async {
+    if (_usedFirebaseFallback && !kIsWeb) {
+      await _signInWithFirebasePhone(phoneNumber);
+      return;
+    }
+
     debugPrint('🔄 Resending MSG91 OTP to $phoneNumber via backend');
 
     try {
@@ -139,8 +213,40 @@ class AuthService {
     }
   }
 
-  /// Verify phone OTP via MSG91
+  /// Verify phone OTP via MSG91 or Firebase Phone Auth fallback
   Future<UserModel> verifyOtp(String phoneNumber, String otp) async {
+    if (_usedFirebaseFallback) {
+      if (_firebaseVerificationId == null || _firebaseVerificationId!.isEmpty) {
+        throw Exception('No verification in progress. Please request OTP first.');
+      }
+      try {
+        final credential = PhoneAuthProvider.credential(
+          verificationId: _firebaseVerificationId!,
+          smsCode: otp.trim(),
+        );
+        final userCredential = await _auth.signInWithCredential(credential);
+        if (userCredential.user == null) {
+          throw Exception('Sign in failed');
+        }
+        _currentUser = await _loadUserProfile(userCredential.user!);
+        _authStateController.add(_currentUser);
+        _usedFirebaseFallback = false;
+        _firebaseVerificationId = null;
+        _firebaseResendToken = null;
+        _verificationId = null;
+        debugPrint('✅ Phone OTP verified via Firebase fallback');
+        return _currentUser!;
+      } on FirebaseAuthException catch (e) {
+        if (e.code == 'invalid-verification-code' || e.code == 'invalid-credential') {
+          throw Exception('Invalid OTP');
+        }
+        if (e.code == 'session-expired') {
+          throw Exception('OTP expired. Please request a new code.');
+        }
+        throw Exception(e.message ?? 'Failed to verify OTP');
+      }
+    }
+
     final targetPhone = (_verificationId != null && _verificationId!.isNotEmpty)
         ? _verificationId!
         : phoneNumber;
@@ -394,19 +500,24 @@ class AuthService {
   /// Update user profile in Firestore
   Future<void> updateUserProfile(UserModel user) async {
     debugPrint('💾 Updating profile for ${user.uid}');
-    
+
     final updatedUser = user.copyWith(
       isProfileComplete: true,
       lastActiveAt: DateTime.now(),
     );
-    
-    await _firestore.collection('users').doc(user.uid).set(
-      updatedUser.toMap(),
-      SetOptions(merge: true),
-    );
-    
-    _currentUser = updatedUser;
-    _authStateController.add(_currentUser);
+
+    try {
+      await _firestore.collection('users').doc(user.uid).set(
+        updatedUser.toMap(),
+        SetOptions(merge: true),
+      );
+      _currentUser = updatedUser;
+      _authStateController.add(_currentUser);
+      debugPrint('✅ Profile saved: isProfileComplete=true');
+    } catch (e) {
+      debugPrint('❌ Failed to save profile: $e');
+      rethrow;
+    }
   }
 
   /// Get user by ID from Firestore
@@ -439,6 +550,9 @@ class AuthService {
     await _auth.signOut();
     _currentUser = null;
     _verificationId = null;
+    _firebaseVerificationId = null;
+    _firebaseResendToken = null;
+    _usedFirebaseFallback = false;
     _authStateController.add(null);
     
     debugPrint('✅ Signed out successfully');

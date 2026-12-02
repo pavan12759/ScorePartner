@@ -1,6 +1,6 @@
 import 'dart:convert';
 import 'dart:async';
-import 'package:flutter/foundation.dart' show debugPrint, kIsWeb;
+import 'package:flutter/foundation.dart' show debugPrint, kIsWeb, visibleForTesting;
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -25,22 +25,25 @@ class ApiService {
 
   static String? _workingBaseUrl;
 
+  @visibleForTesting
+  static void resetWorkingBaseUrl() => _workingBaseUrl = null;
+
   List<String> get _candidateBaseUrls {
     // If we already found a working URL, use it
     if (_workingBaseUrl != null) {
       return [_workingBaseUrl!];
     }
 
-    // On web (Chrome), only localhost works
+    // On web, use the configured URL (defaults to localhost)
     if (kIsWeb) {
-      return ['http://localhost:5000/api'];
+      return [_baseUrl];
     }
 
-    // On mobile devices, try localhost, LAN IP (physical device), and emulator
+    // On mobile devices, try localhost (adb reverse / iOS sim), LAN IP, and emulator
     final urls = <String>[_baseUrl];
     if (_baseUrl.contains('localhost')) {
-      urls.add(_baseUrl.replaceAll('localhost', '192.168.1.5')); // Physical device over Wi-Fi
-      urls.add(_baseUrl.replaceAll('localhost', '10.0.2.2'));    // Android emulator
+      urls.add(_baseUrl.replaceAll('localhost', '192.168.1.19')); // Physical device over Wi-Fi
+      urls.add(_baseUrl.replaceAll('localhost', '10.0.2.2'));     // Android emulator
     }
     return urls;
   }
@@ -97,97 +100,124 @@ class ApiService {
 
   // ==================== HTTP METHODS ====================
 
-  /// GET request
-  Future<Map<String, dynamic>> get(String endpoint) async {
+  /// Discover the first reachable candidate backend URL in parallel.
+  Future<String?> _discoverWorkingBaseUrl(List<String> candidates) {
+    final completer = Completer<String?>();
+    var remaining = candidates.length;
+    for (final baseUrl in candidates) {
+      http
+          .get(Uri.parse('$baseUrl/health'))
+          .timeout(const Duration(seconds: 3))
+          .then((res) {
+        if (!completer.isCompleted && res.statusCode < 500) {
+          completer.complete(baseUrl);
+        }
+      }).catchError((_) {
+        // Ignore individual probe errors while other candidates are pending.
+      }).whenComplete(() {
+        remaining--;
+        if (remaining == 0 && !completer.isCompleted) {
+          completer.complete(null);
+        }
+      });
+    }
+    return completer.future;
+  }
+
+  Future<Map<String, dynamic>> _send(
+    String method,
+    String endpoint,
+    Future<http.Response> Function(Uri uri, Map<String, String> headers) call, {
+    bool allowRediscover = true,
+  }) async {
     final headers = await _headersAsync;
+    final hadCachedUrl = _workingBaseUrl != null;
+    var candidates = _candidateBaseUrls;
+
+    if (!hadCachedUrl && !kIsWeb && candidates.length > 1) {
+      final discovered = await _discoverWorkingBaseUrl(candidates);
+      if (discovered == null) {
+        throw ApiException(
+          'Unable to reach server. Make sure the backend is running on the same network (or run adb reverse tcp:5000 tcp:5000).',
+        );
+      }
+      _workingBaseUrl = discovered;
+      candidates = [discovered];
+    }
+
     Object? lastError;
-    for (final baseUrl in _candidateBaseUrls) {
+    for (final baseUrl in candidates) {
       try {
-        final response = await http.get(
+        final response = await call(
           Uri.parse('$baseUrl$endpoint'),
-          headers: headers,
+          headers,
         ).timeout(const Duration(seconds: 8));
         _workingBaseUrl = baseUrl;
         return _handleResponse(response);
+      } on ApiException {
+        rethrow;
       } catch (e) {
+        if (_workingBaseUrl == baseUrl) {
+          _workingBaseUrl = null;
+        }
         lastError = e;
-        debugPrint('⚠️ GET $baseUrl$endpoint error: $e');
+        debugPrint('⚠️ $method $baseUrl$endpoint error: $e');
       }
     }
-    debugPrint('❌ GET $endpoint error: $lastError');
+
+    // Retry once with fresh candidate discovery if a cached URL went stale (e.g. network switch).
+    if (hadCachedUrl && allowRediscover) {
+      return _send(method, endpoint, call, allowRediscover: false);
+    }
+
+    debugPrint('❌ $method $endpoint error: $lastError');
     throw ApiException('Network error: $lastError');
   }
+
+  /// GET request
+  Future<Map<String, dynamic>> get(String endpoint) => _send(
+        'GET',
+        endpoint,
+        (uri, headers) => http.get(uri, headers: headers),
+      );
 
   /// POST request
-  Future<Map<String, dynamic>> post(String endpoint, Map<String, dynamic> data) async {
-    final headers = await _headersAsync;
-    Object? lastError;
-    for (final baseUrl in _candidateBaseUrls) {
-      try {
-        final response = await http.post(
-          Uri.parse('$baseUrl$endpoint'),
-          headers: headers,
-          body: jsonEncode(data),
-        ).timeout(const Duration(seconds: 8));
-        _workingBaseUrl = baseUrl;
-        return _handleResponse(response);
-      } catch (e) {
-        lastError = e;
-        debugPrint('⚠️ POST $baseUrl$endpoint error: $e');
-      }
-    }
-    debugPrint('❌ POST $endpoint error: $lastError');
-    throw ApiException('Network error: $lastError');
-  }
+  Future<Map<String, dynamic>> post(String endpoint, Map<String, dynamic> data) =>
+      _send(
+        'POST',
+        endpoint,
+        (uri, headers) => http.post(uri, headers: headers, body: jsonEncode(data)),
+      );
 
   /// PUT request
-  Future<Map<String, dynamic>> put(String endpoint, Map<String, dynamic> data) async {
-    final headers = await _headersAsync;
-    Object? lastError;
-
-    for (final baseUrl in _candidateBaseUrls) {
-      try {
-        final response = await http.put(
-          Uri.parse('$baseUrl$endpoint'),
-          headers: headers,
-          body: jsonEncode(data),
-        ).timeout(const Duration(seconds: 8));
-        _workingBaseUrl = baseUrl;
-        return _handleResponse(response);
-      } catch (e) {
-        lastError = e;
-        debugPrint('⚠️ PUT $baseUrl$endpoint error: $e');
-      }
-    }
-    debugPrint('❌ PUT $endpoint error: $lastError');
-    throw ApiException('Network error: $lastError');
-  }
+  Future<Map<String, dynamic>> put(String endpoint, Map<String, dynamic> data) =>
+      _send(
+        'PUT',
+        endpoint,
+        (uri, headers) => http.put(uri, headers: headers, body: jsonEncode(data)),
+      );
 
   /// DELETE request
-  Future<Map<String, dynamic>> delete(String endpoint) async {
-    final headers = await _headersAsync;
-    Object? lastError;
-    for (final baseUrl in _candidateBaseUrls) {
-      try {
-        final response = await http.delete(
-          Uri.parse('$baseUrl$endpoint'),
-          headers: headers,
-        ).timeout(const Duration(seconds: 8));
-        _workingBaseUrl = baseUrl;
-        return _handleResponse(response);
-      } catch (e) {
-        lastError = e;
-        debugPrint('⚠️ DELETE $baseUrl$endpoint error: $e');
-      }
-    }
-    debugPrint('❌ DELETE $endpoint error: $lastError');
-    throw ApiException('Network error: $lastError');
-  }
+  Future<Map<String, dynamic>> delete(String endpoint) => _send(
+        'DELETE',
+        endpoint,
+        (uri, headers) => http.delete(uri, headers: headers),
+      );
 
   /// Handle HTTP response
   Map<String, dynamic> _handleResponse(http.Response response) {
-    final body = jsonDecode(response.body) as Map<String, dynamic>;
-    
+    Map<String, dynamic> body;
+    try {
+      final decoded =
+          response.body.isEmpty ? <String, dynamic>{} : jsonDecode(response.body);
+      body = decoded is Map<String, dynamic> ? decoded : <String, dynamic>{};
+    } on FormatException {
+      throw ApiException(
+        'Unexpected server response (${response.statusCode})',
+        statusCode: response.statusCode,
+      );
+    }
+
     if (response.statusCode >= 200 && response.statusCode < 300) {
       return body;
     } else if (response.statusCode == 401) {

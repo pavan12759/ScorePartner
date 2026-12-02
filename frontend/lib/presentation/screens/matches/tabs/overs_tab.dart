@@ -1,11 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
-import 'package:scorepatner/data/models/match_model.dart';
 import 'package:scorepatner/core/theme/app_theme.dart';
+import 'package:scorepatner/data/models/match_model.dart';
+import 'package:scorepatner/data/services/test_match_engine.dart';
 
 class OversTab extends StatefulWidget {
   final MatchModel match;
-  
+
   const OversTab({super.key, required this.match});
 
   @override
@@ -13,34 +14,15 @@ class OversTab extends StatefulWidget {
 }
 
 class _OversTabState extends State<OversTab> {
-  late final ScrollController _scrollController1;
-  late final ScrollController _scrollController2;
-  late final ScrollController _scrollController3;
-  
-  @override
-  void initState() {
-    super.initState();
-    _scrollController1 = ScrollController();
-    _scrollController2 = ScrollController();
-    _scrollController3 = ScrollController();
-  }
-
-  @override
-  void dispose() {
-    _scrollController1.dispose();
-    _scrollController2.dispose();
-    _scrollController3.dispose();
-    super.dispose();
-  }
-
   List<BallEvent> _getRegularBalls(List<BallEvent> balls) {
     if (balls.isEmpty) return [];
-    if (!widget.match.isSuperOver) return balls; // If not a super over, all balls are regular
-    
-    List<BallEvent> regular = [];
+    if (!widget.match.isSuperOver) return balls;
+
+    final List<BallEvent> regular = [];
     int maxOverSoFar = -1;
     bool isSuperOverPhase = false;
-    for (var b in balls) {
+    for (final b in balls) {
+      if (b.isSystemEvent || b.battingTeam == 'SYSTEM') continue;
       if (!isSuperOverPhase && b.overNumber < maxOverSoFar) isSuperOverPhase = true;
       if (!isSuperOverPhase && b.overNumber > maxOverSoFar) maxOverSoFar = b.overNumber;
       if (!isSuperOverPhase) regular.add(b);
@@ -50,12 +32,13 @@ class _OversTabState extends State<OversTab> {
 
   List<BallEvent> _getSuperOverBalls(List<BallEvent> balls) {
     if (balls.isEmpty) return [];
-    if (!widget.match.isSuperOver) return []; // If not a super over match, no super over balls
-    
-    List<BallEvent> superOver = [];
+    if (!widget.match.isSuperOver) return [];
+
+    final List<BallEvent> superOver = [];
     int maxOverSoFar = -1;
     bool isSuperOverPhase = false;
-    for (var b in balls) {
+    for (final b in balls) {
+      if (b.isSystemEvent || b.battingTeam == 'SYSTEM') continue;
       if (!isSuperOverPhase && b.overNumber < maxOverSoFar) isSuperOverPhase = true;
       if (!isSuperOverPhase && b.overNumber > maxOverSoFar) maxOverSoFar = b.overNumber;
       if (isSuperOverPhase) superOver.add(b);
@@ -65,75 +48,106 @@ class _OversTabState extends State<OversTab> {
 
   @override
   Widget build(BuildContext context) {
-    // 1. Determine Innings Order using Toss
-    String? firstBattingTeamId;
-    String? secondBattingTeamId;
-    
-    // 1. Determine Innings Order using Toss
-    // Heuristic: Split balls by team
-    final team1Balls = widget.match.ballByBall.where((b) => b.battingTeam == widget.match.team1Id).toList();
-    final team2Balls = widget.match.ballByBall.where((b) => b.battingTeam == widget.match.team2Id).toList();
-    
-    // Determine which is 1st Innings
-    List<BallEvent> firstInningsBalls = [];
-    List<BallEvent> secondInningsBalls = [];
-    String firstInningsTeamName = "";
-    String secondInningsTeamName = "";
-    
-    // Logic: If Match is in 2nd innings, the current batting team is 2nd.
-    // If Match is in 1st innings, current is 1st.
-    // But we need to cater for completed matches too.
-    
-    // Robust Logic: Check who batted first based on Ball Data Timestamps or order
-    // Since list is chronological, invalid assumption? 
-    // Actually, usually ballByBall is appended. So first ball in list tells us who batted first.
-    
-    String firstBattingId = widget.match.team1Id; // default
-    if (widget.match.ballByBall.isNotEmpty) {
-      firstBattingId = widget.match.ballByBall.first.battingTeam;
-    } else {
-       // No balls yet. Use Toss if available.
-       if (widget.match.tossDecision == 'bat') {
-          // If toss winner decided to bat, they are first. 
-          // MatchModel usually has tossWinnerId.
-          // Let's assume team1 is defaults if no info.
-       }
+    final match = widget.match;
+    final th = ThemeHelper.of(context);
+
+    if (match.matchFormat == 'Test') {
+      final innings = TestMatchEngine.resolveInnings(match);
+      if (innings.isEmpty) {
+        return Center(
+          child: Text('No overs bowled yet', style: TextStyle(color: th.textSecondary)),
+        );
+      }
+
+      final activeIndex = innings
+          .indexWhere((i) => i.inningsNumber == match.currentInnings)
+          .clamp(0, innings.length - 1);
+
+      return DefaultTabController(
+        key: ValueKey('test_overs_${innings.length}_${match.followOnEnforced}'),
+        length: innings.length,
+        initialIndex: activeIndex,
+        child: Column(
+          children: [
+            Container(
+              color: th.cardBg,
+              child: TabBar(
+                isScrollable: innings.length > 2,
+                labelColor: AppTheme.primaryOrange,
+                unselectedLabelColor: th.textSecondary,
+                indicatorColor: AppTheme.primaryOrange,
+                indicatorWeight: 3,
+                labelStyle: TextStyle(fontWeight: FontWeight.bold, fontSize: 12.sp),
+                tabs: innings
+                    .map((inn) => Tab(
+                          text: TestMatchEngine.inningsLabel(inn, abbreviated: true),
+                        ))
+                    .toList(),
+              ),
+            ),
+            Expanded(
+              child: TabBarView(
+                children: innings.map((inn) {
+                  // Strictly filter balls by this exact inningsNumber (never mixes 1st & 2nd innings!)
+                  final innBalls = TestMatchEngine.ballsForInnings(match, inn.inningsNumber);
+                  return _buildOversList(
+                    innBalls,
+                    TestMatchEngine.inningsLabel(inn),
+                    isDeclared: inn.isDeclared,
+                    teamAbbrev: TestMatchEngine.teamAbbreviation(inn.teamName),
+                  );
+                }).toList(),
+              ),
+            ),
+          ],
+        ),
+      );
     }
-    
+
+    // Limited Overs + Super Over
+    final nonSystemBalls = match.ballByBall.where((b) => !b.isSystemEvent && b.battingTeam != 'SYSTEM').toList();
+    final team1Balls = nonSystemBalls.where((b) => b.battingTeam == match.team1Id).toList();
+    final team2Balls = nonSystemBalls.where((b) => b.battingTeam == match.team2Id).toList();
+
+    String firstBattingId = match.team1Id;
+    if (nonSystemBalls.isNotEmpty) {
+      firstBattingId = nonSystemBalls.first.battingTeam;
+    } else if (match.tossWinnerId != null && match.tossDecision != null) {
+      if (match.tossWinnerId == match.team1Id) {
+        firstBattingId = match.tossDecision == 'bat' ? match.team1Id : match.team2Id;
+      } else {
+        firstBattingId = match.tossDecision == 'bat' ? match.team2Id : match.team1Id;
+      }
+    }
+
     final t1Regular = _getRegularBalls(team1Balls);
     final t2Regular = _getRegularBalls(team2Balls);
     final t1Super = _getSuperOverBalls(team1Balls);
     final t2Super = _getSuperOverBalls(team2Balls);
 
-    if (firstBattingId == widget.match.team1Id) {
-      firstInningsBalls = t1Regular;
-      firstInningsTeamName = widget.match.team1Name;
-      secondInningsBalls = t2Regular;
-      secondInningsTeamName = widget.match.team2Name;
-    } else {
-      firstInningsBalls = t2Regular;
-      firstInningsTeamName = widget.match.team2Name;
-      secondInningsBalls = t1Regular;
-      secondInningsTeamName = widget.match.team1Name;
-    }
-    
-    bool hasSuperOver = widget.match.isSuperOver;
+    final bool firstIsT1 = firstBattingId == match.team1Id;
+    final firstInningsBalls = firstIsT1 ? t1Regular : t2Regular;
+    final firstInningsTeamName = firstIsT1 ? match.team1Name : match.team2Name;
+    final secondInningsBalls = firstIsT1 ? t2Regular : t1Regular;
+    final secondInningsTeamName = firstIsT1 ? match.team2Name : match.team1Name;
+
+    final bool hasSuperOver = match.isSuperOver;
 
     return DefaultTabController(
       length: hasSuperOver ? 3 : 2,
       child: Column(
         children: [
           Container(
-            color: ThemeHelper.of(context).cardBg,
+            color: th.cardBg,
             child: TabBar(
               labelColor: AppTheme.primaryOrange,
-              unselectedLabelColor: ThemeHelper.of(context).textSecondary,
+              unselectedLabelColor: th.textSecondary,
               indicatorColor: AppTheme.primaryOrange,
               indicatorWeight: 3,
               labelStyle: TextStyle(fontWeight: FontWeight.bold, fontSize: 13.sp),
               tabs: [
-                const Tab(text: '1ST INNINGS'),
-                const Tab(text: '2ND INNINGS'),
+                Tab(text: '${TestMatchEngine.teamAbbreviation(firstInningsTeamName)} – 1ST INN'),
+                Tab(text: '${TestMatchEngine.teamAbbreviation(secondInningsTeamName)} – 1ST INN'),
                 if (hasSuperOver) const Tab(text: 'SUPER OVER'),
               ],
             ),
@@ -141,9 +155,17 @@ class _OversTabState extends State<OversTab> {
           Expanded(
             child: TabBarView(
               children: [
-                _buildOversList(firstInningsBalls, firstInningsTeamName, _scrollController1),
-                _buildOversList(secondInningsBalls, secondInningsTeamName, _scrollController2),
-                if (hasSuperOver) _buildSuperOverTab(t1Super, t2Super, _scrollController3),
+                _buildOversList(
+                  firstInningsBalls,
+                  firstInningsTeamName,
+                  teamAbbrev: TestMatchEngine.teamAbbreviation(firstInningsTeamName),
+                ),
+                _buildOversList(
+                  secondInningsBalls,
+                  secondInningsTeamName,
+                  teamAbbrev: TestMatchEngine.teamAbbreviation(secondInningsTeamName),
+                ),
+                if (hasSuperOver) _buildSuperOverTab(t1Super, t2Super),
               ],
             ),
           ),
@@ -151,55 +173,102 @@ class _OversTabState extends State<OversTab> {
       ),
     );
   }
-  
-  Widget _buildSuperOverTab(List<BallEvent> t1Super, List<BallEvent> t2Super, ScrollController controller) {
+
+  Widget _buildSuperOverTab(List<BallEvent> t1Super, List<BallEvent> t2Super) {
     if (t1Super.isEmpty && t2Super.isEmpty) {
-       return Center(child: Text("No super over bowled yet", style: TextStyle(color: ThemeHelper.of(context).textSecondary)));
+      return Center(
+        child: Text(
+          'No super over bowled yet',
+          style: TextStyle(color: ThemeHelper.of(context).textSecondary),
+        ),
+      );
     }
     return SingleChildScrollView(
-      controller: controller,
       child: Column(
         children: [
           if (t1Super.isNotEmpty) ...[
             Padding(
               padding: EdgeInsets.only(top: 16.h, left: 16.w, right: 16.w),
-              child: Text("${widget.match.team1Name} Super Over", style: TextStyle(fontWeight: FontWeight.bold, color: ThemeHelper.of(context).textPrimary, fontSize: 14.sp)),
+              child: Text(
+                '${widget.match.team1Name} Super Over',
+                style: TextStyle(fontWeight: FontWeight.bold, color: ThemeHelper.of(context).textPrimary, fontSize: 14.sp),
+              ),
             ),
-            _buildOversList(t1Super, widget.match.team1Name, ScrollController(), shrinkWrap: true, isSuperOver: true),
+            _buildOversList(t1Super, widget.match.team1Name, shrinkWrap: true, isSuperOver: true),
           ],
           if (t2Super.isNotEmpty) ...[
             Padding(
               padding: EdgeInsets.only(top: 16.h, left: 16.w, right: 16.w),
-              child: Text("${widget.match.team2Name} Super Over", style: TextStyle(fontWeight: FontWeight.bold, color: ThemeHelper.of(context).textPrimary, fontSize: 14.sp)),
+              child: Text(
+                '${widget.match.team2Name} Super Over',
+                style: TextStyle(fontWeight: FontWeight.bold, color: ThemeHelper.of(context).textPrimary, fontSize: 14.sp),
+              ),
             ),
-            _buildOversList(t2Super, widget.match.team2Name, ScrollController(), shrinkWrap: true, isSuperOver: true),
-          ]
+            _buildOversList(t2Super, widget.match.team2Name, shrinkWrap: true, isSuperOver: true),
+          ],
         ],
       ),
     );
   }
-  
-  Widget _buildOversList(List<BallEvent> balls, String teamName, ScrollController controller, {bool shrinkWrap = false, bool isSuperOver = false}) {
+
+  Widget _buildOversList(
+    List<BallEvent> balls,
+    String inningsTitle, {
+    bool shrinkWrap = false,
+    bool isSuperOver = false,
+    bool isDeclared = false,
+    String teamAbbrev = '',
+  }) {
+    final th = ThemeHelper.of(context);
     if (balls.isEmpty) {
       return Center(
-        child: Text("No overs bowled yet for $teamName", style: TextStyle(color: ThemeHelper.of(context).textSecondary)),
+        child: Text('No overs bowled yet for $inningsTitle', style: TextStyle(color: th.textSecondary)),
       );
     }
 
-    // Group by Over Number
+    // Group balls by overNumber chronologically and track cumulative score at end of each over
     final Map<int, List<BallEvent>> oversMap = {};
-    for (var ball in balls) {
-      if (!oversMap.containsKey(ball.overNumber)) {
-        oversMap[ball.overNumber] = [];
-      }
-      oversMap[ball.overNumber]!.add(ball);
+    final Map<int, int> runningScoreByOver = {};
+    final Map<int, int> runningWicketsByOver = {};
+
+    int cumRuns = 0;
+    int cumWickets = 0;
+    for (final ball in balls) {
+      cumRuns += ball.totalRuns;
+      if (ball.wicket != null) cumWickets++;
+      oversMap.putIfAbsent(ball.overNumber, () => []).add(ball);
+      runningScoreByOver[ball.overNumber] = cumRuns;
+      runningWicketsByOver[ball.overNumber] = cumWickets;
     }
-    
-    // Sort overs descending (latest first)
+
     final sortedOverNumbers = oversMap.keys.toList()..sort((a, b) => b.compareTo(a));
+    final latestOver = sortedOverNumbers.isNotEmpty ? sortedOverNumbers.first : -1;
+
+    // Precompute bowler maidens per bowler up to each over
+    int bowlerMaidensUpTo(String bowlerId, int upToOver) {
+      int maidens = 0;
+      for (final entry in oversMap.entries) {
+        if (entry.key > upToOver) continue;
+        final ovBalls = entry.value;
+        int legal = 0;
+        int bowlerRuns = 0;
+        bool singleBowler = true;
+        for (final b in ovBalls) {
+          if (b.bowlerId != bowlerId) {
+            singleBowler = false;
+            break;
+          }
+          if (b.isLegalBall) legal++;
+          if (b.extraType != 'bye' && b.extraType != 'leg-bye') {
+            bowlerRuns += b.totalRuns;
+          }
+        }
+        if (singleBowler && legal >= 6 && bowlerRuns == 0) maidens++;
+      }
+      return maidens;
+    }
 
     return ListView.builder(
-      controller: shrinkWrap ? null : controller,
       physics: shrinkWrap ? const NeverScrollableScrollPhysics() : null,
       shrinkWrap: shrinkWrap,
       padding: EdgeInsets.all(16.w),
@@ -207,68 +276,90 @@ class _OversTabState extends State<OversTab> {
       itemBuilder: (context, index) {
         final overNum = sortedOverNumbers[index];
         final overBalls = oversMap[overNum]!;
-        
-        // Calculate runs in this over
+
         int runsInOver = 0;
         int wicketsInOver = 0;
-        for (var b in overBalls) {
-          runsInOver += b.runs + b.extraRuns;
+        int extrasInOver = 0;
+        final List<String> batterNames = [];
+
+        for (final b in overBalls) {
+          runsInOver += b.totalRuns;
+          extrasInOver += b.extraRuns;
           if (b.wicket != null) wicketsInOver++;
+          if (b.batsmanName.isNotEmpty && !batterNames.contains(b.batsmanName)) {
+            batterNames.add(b.batsmanName);
+          }
         }
 
-        // Calculate bowler spell up to this over
+        // Bowler spell up to this over including real maidens
         int bowlerBalls = 0;
         int bowlerRuns = 0;
         int bowlerWickets = 0;
-        String bowlerName = overBalls.isNotEmpty ? overBalls.first.bowlerName : "Bowler";
-        
-        if (overBalls.isNotEmpty) {
-           String bowlerId = overBalls.first.bowlerId;
-           for (var b in balls) {
-               if (b.bowlerId == bowlerId && b.overNumber <= overNum) {
-                   if (b.extraType != 'wide' && b.extraType != 'no-ball') bowlerBalls++;
-                   bowlerRuns += b.runs;
-                   if (b.extraType == 'wide' || b.extraType == 'no-ball') bowlerRuns += b.extraRuns;
-                   if (b.wicket != null && b.wicket?.type != 'run out') bowlerWickets++;
-               }
-           }
-        }
-        
-        String bowlerSpell = "${bowlerBalls ~/ 6}.${bowlerBalls % 6}-0-$bowlerRuns-$bowlerWickets";
+        final String bowlerName = overBalls.isNotEmpty && overBalls.first.bowlerName.isNotEmpty
+            ? overBalls.first.bowlerName
+            : 'Bowler';
+        final String bowlerId = overBalls.isNotEmpty ? overBalls.first.bowlerId : '';
+        final int bowlerMaidens = bowlerId.isNotEmpty ? bowlerMaidensUpTo(bowlerId, overNum) : 0;
 
-        // Determine Summary
-        String summaryText = "";
+        if (bowlerId.isNotEmpty) {
+          for (final b in balls) {
+            if (b.bowlerId == bowlerId && b.overNumber <= overNum) {
+              if (b.isLegalBall) bowlerBalls++;
+              if (b.extraType != 'bye' && b.extraType != 'leg-bye') {
+                bowlerRuns += b.totalRuns;
+              }
+              if (b.wicket != null && !b.wicket!.type.toLowerCase().contains('run out')) {
+                bowlerWickets++;
+              }
+            }
+          }
+        }
+
+        final String bowlerSpell = '${bowlerBalls ~/ 6}.${bowlerBalls % 6}-$bowlerMaidens-$bowlerRuns-$bowlerWickets';
+        final battersText = batterNames.isNotEmpty ? batterNames.join(' & ') : '';
+        final headingMatchup = battersText.isNotEmpty ? '$bowlerName to $battersText' : bowlerName;
+
+        final rScore = runningScoreByOver[overNum] ?? cumRuns;
+        final rWkts = runningWicketsByOver[overNum] ?? cumWickets;
+        final declSuffix = (isDeclared && overNum == latestOver) ? 'd' : '';
+        final runningScoreText = '${teamAbbrev.isNotEmpty ? '$teamAbbrev ' : ''}$rScore/$rWkts$declSuffix';
+        final overDay = overBalls.firstWhere((b) => b.dayNumber != null, orElse: () => overBalls.first).dayNumber;
+
+        String summaryText = '';
         IconData summaryIcon = Icons.info_outline;
-        Color summaryColor = ThemeHelper.of(context).textSecondary;
+        Color summaryColor = th.textSecondary;
 
         final wicketBalls = overBalls.where((b) => b.wicket != null).toList();
         if (wicketBalls.isNotEmpty) {
-            summaryText = "Wicket! ${wicketBalls.last.batsmanName.isNotEmpty ? wicketBalls.last.batsmanName : 'Batsman'} dismissed.";
-            summaryIcon = Icons.person_remove_outlined;
-            summaryColor = const Color(0xFFC62828);
+          summaryText = 'Wicket! ${wicketBalls.last.batsmanName.isNotEmpty ? wicketBalls.last.batsmanName : 'Batter'} dismissed.';
+          summaryIcon = Icons.person_remove_outlined;
+          summaryColor = const Color(0xFFC62828);
+        } else if (runsInOver == 0 && overBalls.where((b) => b.isLegalBall).length >= 6) {
+          summaryText = 'Maiden over by $bowlerName.';
+          summaryIcon = Icons.lock_outline;
+          summaryColor = Colors.teal;
         } else if (runsInOver >= 10) {
-            summaryText = "Expensive over for the bowling side.";
-            summaryIcon = Icons.trending_up;
-            summaryColor = Colors.green;
-        } else if (runsInOver <= 4) {
-            summaryText = "Excellent tight over by the bowler.";
-            summaryIcon = Icons.trending_down;
-            summaryColor = Colors.blue;
+          summaryText = 'Big over ($runsInOver runs${wicketsInOver > 0 ? ', $wicketsInOver wkt' : ''}).';
+          summaryIcon = Icons.trending_up;
+          summaryColor = Colors.green;
         } else {
-            summaryText = "Steady over for the batting side.";
-            summaryIcon = Icons.analytics_outlined;
-            summaryColor = ThemeHelper.of(context).textSecondary;
+          summaryText = extrasInOver > 0
+              ? 'Over total: $runsInOver runs (Extras: $extrasInOver)'
+              : 'Over total: $runsInOver runs';
+          summaryIcon = Icons.analytics_outlined;
         }
-        
+
         return GestureDetector(
           onTap: () => _showOverCommentary(context, overNum, overBalls),
           child: Container(
             margin: EdgeInsets.only(bottom: 12.h),
             padding: EdgeInsets.all(16.w),
             decoration: BoxDecoration(
-              color: isSuperOver ? (ThemeHelper.of(context).isDark ? Color(0xFF1E2A4F) : const Color(0xFFD6E3FF)) : ThemeHelper.of(context).cardBg,
-              borderRadius: BorderRadius.circular(8.r),
-              border: Border.all(color: ThemeHelper.of(context).dividerColor),
+              color: isSuperOver
+                  ? (th.isDark ? const Color(0xFF1E2A4F) : const Color(0xFFD6E3FF))
+                  : th.cardBg,
+              borderRadius: BorderRadius.circular(10.r),
+              border: Border.all(color: th.dividerColor),
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -281,39 +372,63 @@ class _OversTabState extends State<OversTab> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(
-                            "OVER ${overNum + 1}",
-                            style: TextStyle(
-                              fontWeight: FontWeight.bold, 
-                              color: ThemeHelper.of(context).textSecondary, 
-                              fontSize: 12.sp, 
-                              letterSpacing: 0.5
-                            ),
+                          Row(
+                            children: [
+                              Text(
+                                'OVER ${overNum + 1}',
+                                style: TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                  color: AppTheme.primaryOrange,
+                                  fontSize: 12.sp,
+                                  letterSpacing: 0.5,
+                                ),
+                              ),
+                              if (overDay != null) ...[
+                                SizedBox(width: 6.w),
+                                Text(
+                                  '• Day $overDay',
+                                  style: TextStyle(fontSize: 11.sp, color: th.textSecondary, fontWeight: FontWeight.w600),
+                                ),
+                              ],
+                              SizedBox(width: 8.w),
+                              Container(
+                                padding: EdgeInsets.symmetric(horizontal: 6.w, vertical: 2.h),
+                                decoration: BoxDecoration(
+                                  color: th.dividerColor.withOpacity(0.5),
+                                  borderRadius: BorderRadius.circular(4.r),
+                                ),
+                                child: Text(
+                                  runningScoreText,
+                                  style: TextStyle(fontSize: 10.5.sp, fontWeight: FontWeight.w800, color: th.textPrimary),
+                                ),
+                              ),
+                            ],
                           ),
-                          SizedBox(height: 4.h),
+                          SizedBox(height: 5.h),
                           Text(
-                            bowlerName,
+                            headingMatchup,
                             style: TextStyle(
-                              fontWeight: FontWeight.w900,
-                              color: ThemeHelper.of(context).textPrimary,
-                              fontSize: 18.sp,
-                              height: 1.2,
+                              fontWeight: FontWeight.w800,
+                              color: th.textPrimary,
+                              fontSize: 15.sp,
+                              height: 1.25,
                             ),
-                            maxLines: 1,
+                            maxLines: 2,
                             overflow: TextOverflow.ellipsis,
                           ),
                           SizedBox(height: 2.h),
                           Text(
-                            bowlerSpell,
+                            'Spell: $bowlerSpell',
                             style: TextStyle(
                               fontWeight: FontWeight.w500,
-                              color: ThemeHelper.of(context).textSecondary,
-                              fontSize: 12.sp,
+                              color: th.textSecondary,
+                              fontSize: 11.5.sp,
                             ),
                           ),
                         ],
                       ),
                     ),
+                    SizedBox(width: 8.w),
                     Column(
                       crossAxisAlignment: CrossAxisAlignment.end,
                       children: [
@@ -321,46 +436,44 @@ class _OversTabState extends State<OversTab> {
                           runsInOver.toString().padLeft(2, '0'),
                           style: TextStyle(
                             fontWeight: FontWeight.w900,
-                            color: runsInOver >= 10 ? AppTheme.primaryOrange : ThemeHelper.of(context).textPrimary,
-                            fontSize: 32.sp,
+                            color: runsInOver >= 10 ? AppTheme.primaryOrange : th.textPrimary,
+                            fontSize: 28.sp,
                             height: 1.0,
                           ),
                         ),
                         Text(
-                          "RUNS",
+                          'RUNS',
                           style: TextStyle(
                             fontWeight: FontWeight.w800,
-                            color: ThemeHelper.of(context).textSecondary,
-                            fontSize: 11.sp,
+                            color: th.textSecondary,
+                            fontSize: 10.sp,
                           ),
                         ),
                       ],
                     ),
                   ],
                 ),
-                SizedBox(height: 16.h),
+                SizedBox(height: 14.h),
                 SingleChildScrollView(
                   scrollDirection: Axis.horizontal,
                   child: Row(
-                    children: overBalls.map((b) => Padding(
-                      padding: EdgeInsets.only(right: 8.0.w),
-                      child: _buildBallCircle(context, b),
-                    )).toList(),
+                    children: overBalls
+                        .map((b) => Padding(
+                              padding: EdgeInsets.only(right: 8.0.w),
+                              child: _buildBallCircle(context, b),
+                            ))
+                        .toList(),
                   ),
                 ),
-                Divider(color: ThemeHelper.of(context).dividerColor, height: 24.h),
+                Divider(color: th.dividerColor, height: 22.h),
                 Row(
                   children: [
-                    Icon(
-                      summaryIcon,
-                      color: summaryColor,
-                      size: 16.sp,
-                    ),
+                    Icon(summaryIcon, color: summaryColor, size: 16.sp),
                     SizedBox(width: 8.w),
                     Expanded(
                       child: Text(
                         summaryText,
-                        style: TextStyle(color: ThemeHelper.of(context).textPrimary, fontSize: 13.sp),
+                        style: TextStyle(color: th.textPrimary, fontSize: 12.5.sp),
                       ),
                     ),
                   ],
@@ -372,175 +485,172 @@ class _OversTabState extends State<OversTab> {
       },
     );
   }
-  
+
   Widget _buildBallCircle(BuildContext context, BallEvent ball) {
-     Color bgColor = ThemeHelper.of(context).cardBg;
-     Color textColor = ThemeHelper.of(context).textPrimary;
-     Color borderColor = ThemeHelper.of(context).dividerColor;
-     String label = ball.displayString;
-     
-     if (ball.wicket != null) { 
-       bgColor = const Color(0xFFC62828); 
-       textColor = Colors.white;
-       borderColor = Colors.transparent;
-       label = 'W';
-     }
-     else if (ball.runs == 6) { 
-       bgColor = const Color(0xFF1B5E20); 
-       textColor = Colors.white; 
-       borderColor = Colors.transparent;
-     }
-     else if (ball.runs == 4) { 
-       bgColor = const Color(0xFF1565C0); 
-       textColor = Colors.white; 
-       borderColor = Colors.transparent;
-     }
-     else if (ball.extraType == 'wide') {
-       textColor = const Color(0xFFC62828);
-       label = 'wd';
-     }
-     else if (ball.extraType == 'no-ball') {
-       textColor = const Color(0xFFE65100);
-       label = 'nb';
-     }
+    final th = ThemeHelper.of(context);
+    Color bgColor = th.cardBg;
+    Color textColor = th.textPrimary;
+    Color borderColor = th.dividerColor;
+    String label = ball.runs == 0 && ball.extraType == null && ball.wicket == null
+        ? '•'
+        : ball.displayString;
 
-      return Container(
-        width: 36.w,
-        height: 36.h,
-        decoration: BoxDecoration(
-          color: bgColor,
-          shape: BoxShape.circle,
-          border: Border.all(color: borderColor),
+    if (ball.wicket != null) {
+      bgColor = const Color(0xFFC62828);
+      textColor = Colors.white;
+      borderColor = Colors.transparent;
+      label = 'W';
+    } else if (ball.runs == 6 && ball.extraType == null) {
+      bgColor = const Color(0xFF1B5E20);
+      textColor = Colors.white;
+      borderColor = Colors.transparent;
+    } else if (ball.runs == 4 && ball.extraType == null) {
+      bgColor = const Color(0xFF1565C0);
+      textColor = Colors.white;
+      borderColor = Colors.transparent;
+    } else if (ball.extraType == 'wide') {
+      textColor = const Color(0xFFC62828);
+      label = ball.extraRuns > 1 ? 'wd+${ball.extraRuns - 1}' : 'wd';
+    } else if (ball.extraType == 'no-ball') {
+      textColor = const Color(0xFFE65100);
+      label = ball.runs > 0 ? 'nb+${ball.runs}' : 'nb';
+    }
+
+    return Container(
+      constraints: BoxConstraints(minWidth: 36.w, minHeight: 36.h),
+      padding: EdgeInsets.symmetric(horizontal: 6.w),
+      decoration: BoxDecoration(
+        color: bgColor,
+        shape: label.length <= 2 ? BoxShape.circle : BoxShape.rectangle,
+        borderRadius: label.length <= 2 ? null : BorderRadius.circular(18.r),
+        border: Border.all(color: borderColor),
+      ),
+      child: Center(
+        child: Text(
+          label,
+          style: TextStyle(color: textColor, fontWeight: FontWeight.bold, fontSize: 12.5.sp),
         ),
-        child: Center(
-          child: Text(
-            label, 
-            style: TextStyle(color: textColor, fontWeight: FontWeight.bold, fontSize: 13.sp)
-          )
-        ),
-      );
-   }
+      ),
+    );
+  }
 
-   void _showOverCommentary(BuildContext context, int overNum, List<BallEvent> balls) {
-     showModalBottomSheet(
-       context: context,
-       isScrollControlled: true,
-       backgroundColor: Colors.transparent,
-       builder: (context) {
-         // Sort balls in ascending order for commentary reading (ball 1 to 6)
-         final sortedBalls = List<BallEvent>.from(balls)..sort((a, b) => a.ballNumber.compareTo(b.ballNumber));
-         
-         return Container(
-           decoration: BoxDecoration(
-             color: ThemeHelper.of(context).cardBg,
-             borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-           ),
-           constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.7),
-           child: Column(
-             children: [
-               Container(
-                 padding: EdgeInsets.all(16.w),
-                 decoration: BoxDecoration(
-                   border: Border(bottom: BorderSide(color: ThemeHelper.of(context).dividerColor)),
-                 ),
-                 child: Row(
-                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                   children: [
-                     Text(
-                       'OVER ${overNum + 1} COMMENTARY',
-                       style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16.sp, color: ThemeHelper.of(context).textPrimary),
-                     ),
-                     IconButton(
-                       icon: Icon(Icons.close),
-                       onPressed: () => Navigator.pop(context),
-                       padding: EdgeInsets.zero,
-                       constraints: BoxConstraints(),
-                     ),
-                   ],
-                 ),
-               ),
-               Expanded(
-                 child: ListView.separated(
-                   padding: EdgeInsets.all(16.w),
-                   itemCount: sortedBalls.length,
-                   separatorBuilder: (_, __) => SizedBox(height: 12.h),
-                   itemBuilder: (context, index) {
-                     final event = sortedBalls[index];
-                     bool isWicket = event.wicket != null;
-                     bool isBoundary = event.runs == 4 || event.runs == 6;
-                     
-                     return Row(
-                       crossAxisAlignment: CrossAxisAlignment.start,
-                       children: [
-                         // Ball bubble
-                         _buildBallCircle(context, event),
-                         SizedBox(width: 12.w),
-                         // Commentary text
-                         Expanded(
-                           child: Column(
-                             crossAxisAlignment: CrossAxisAlignment.start,
-                             children: [
-                               Row(
-                                 children: [
-                                   Text(
-                                     '${event.overNumber}.${event.ballNumber}',
-                                     style: TextStyle(
-                                       fontWeight: FontWeight.bold,
-                                       color: AppTheme.primaryOrange,
-                                       fontSize: 12.sp,
-                                     ),
-                                   ),
-                                   SizedBox(width: 8.w),
-                                   if (isWicket)
-                                     Container(
-                                       padding: EdgeInsets.symmetric(horizontal: 6.w, vertical: 2.h),
-                                       decoration: BoxDecoration(color: Colors.redAccent, borderRadius: BorderRadius.circular(4.r)),
-                                       child: Text('WICKET', style: TextStyle(color: ThemeHelper.of(context).cardBg, fontWeight: FontWeight.bold, fontSize: 9.sp)),
-                                     )
-                                   else if (isBoundary)
-                                     Container(
-                                       padding: EdgeInsets.symmetric(horizontal: 6.w, vertical: 2.h),
-                                       decoration: BoxDecoration(
-                                         color: event.runs == 6 ? AppTheme.primaryOrange : Colors.blueAccent, 
-                                         borderRadius: BorderRadius.circular(4.r)
-                                       ),
-                                       child: Text(
-                                         event.runs == 4 ? 'FOUR' : 'SIX', 
-                                         style: TextStyle(color: ThemeHelper.of(context).cardBg, fontWeight: FontWeight.bold, fontSize: 9.sp)
-                                       ),
-                                     )
-                                   else
-                                     Text(
-                                       '${event.runs} RUN(S)', 
-                                       style: TextStyle(fontWeight: FontWeight.bold, color: ThemeHelper.of(context).textSecondary, fontSize: 11.sp)
-                                     ),
-                                 ],
-                               ),
-                               SizedBox(height: 4.h),
-                               Text(
-                                 event.commentary.isNotEmpty ? event.commentary : _generateCommentaryFallback(event),
-                                 style: TextStyle(color: ThemeHelper.of(context).textPrimary, height: 1.4, fontSize: 13.sp),
-                               ),
-                             ],
-                           ),
-                         ),
-                       ],
-                     );
-                   },
-                 ),
-               ),
-             ],
-           ),
-         );
-       },
-     );
-   }
+  void _showOverCommentary(BuildContext context, int overNum, List<BallEvent> balls) {
+    final th = ThemeHelper.of(context);
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (context) {
+        final sortedBalls = List<BallEvent>.from(balls);
+        return Container(
+          decoration: BoxDecoration(
+            color: th.cardBg,
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+          ),
+          constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.7),
+          child: Column(
+            children: [
+              Container(
+                padding: EdgeInsets.all(16.w),
+                decoration: BoxDecoration(
+                  border: Border(bottom: BorderSide(color: th.dividerColor)),
+                ),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(
+                      'OVER ${overNum + 1} COMMENTARY',
+                      style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16.sp, color: th.textPrimary),
+                    ),
+                    IconButton(
+                      icon: const Icon(Icons.close),
+                      onPressed: () => Navigator.pop(context),
+                      padding: EdgeInsets.zero,
+                      constraints: const BoxConstraints(),
+                    ),
+                  ],
+                ),
+              ),
+              Expanded(
+                child: ListView.separated(
+                  padding: EdgeInsets.all(16.w),
+                  itemCount: sortedBalls.length,
+                  separatorBuilder: (_, __) => SizedBox(height: 12.h),
+                  itemBuilder: (context, index) {
+                    final event = sortedBalls[index];
+                    final bool isWicket = event.wicket != null;
+                    final bool isBoundary = event.runs == 4 || event.runs == 6;
 
-   String _generateCommentaryFallback(BallEvent event) {
-     if (event.wicket != null) return "OUT! That's a huge wicket.";
-     if (event.runs == 6) return "HUGE! That's gone all the way for six!";
-     if (event.runs == 4) return "Great shot found the gap for four.";
-     if (event.runs == 0) return "Dot ball, good bowling.";
-     return "Takes a single.";
-   }
+                    return Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        _buildBallCircle(context, event),
+                        SizedBox(width: 12.w),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  Text(
+                                    '${event.overNumber}.${event.ballNumber}',
+                                    style: TextStyle(
+                                      fontWeight: FontWeight.bold,
+                                      color: AppTheme.primaryOrange,
+                                      fontSize: 12.sp,
+                                    ),
+                                  ),
+                                  SizedBox(width: 8.w),
+                                  if (isWicket)
+                                    Container(
+                                      padding: EdgeInsets.symmetric(horizontal: 6.w, vertical: 2.h),
+                                      decoration: BoxDecoration(color: Colors.redAccent, borderRadius: BorderRadius.circular(4.r)),
+                                      child: Text('WICKET', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 9.sp)),
+                                    )
+                                  else if (isBoundary)
+                                    Container(
+                                      padding: EdgeInsets.symmetric(horizontal: 6.w, vertical: 2.h),
+                                      decoration: BoxDecoration(
+                                        color: event.runs == 6 ? AppTheme.primaryOrange : Colors.blueAccent,
+                                        borderRadius: BorderRadius.circular(4.r),
+                                      ),
+                                      child: Text(
+                                        event.runs == 4 ? 'FOUR' : 'SIX',
+                                        style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 9.sp),
+                                      ),
+                                    )
+                                  else
+                                    Text(
+                                      '${event.totalRuns} RUN(S)',
+                                      style: TextStyle(fontWeight: FontWeight.bold, color: th.textSecondary, fontSize: 11.sp),
+                                    ),
+                                ],
+                              ),
+                              SizedBox(height: 4.h),
+                              Text(
+                                event.commentary.isNotEmpty ? event.commentary : _generateCommentaryFallback(event),
+                                style: TextStyle(color: th.textPrimary, height: 1.4, fontSize: 13.sp),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  String _generateCommentaryFallback(BallEvent event) {
+    if (event.wicket != null) return "OUT! That's a huge wicket.";
+    if (event.runs == 6) return "HUGE! That's gone all the way for six!";
+    if (event.runs == 4) return "Great shot found the gap for four.";
+    if (event.runs == 0) return "Dot ball, good bowling.";
+    return "Takes ${event.runs} run(s).";
+  }
 }

@@ -17,6 +17,7 @@
         android:label="ScorePartner"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher"
+        android:usesCleartextTraffic="true"
         android:enableOnBackInvokedCallback="true">
         <!-- Google Maps / Places API Key -->
         <meta-data

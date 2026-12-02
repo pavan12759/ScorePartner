@@ -5,12 +5,13 @@ import '../../data/services/firebase_data_service.dart';
 import '../../data/services/commentary_service.dart';
 import '../../data/services/socket_service.dart';
 import '../../data/services/stats_service.dart';
+import '../../data/services/test_match_engine.dart';
 
 class ScoringProvider extends ChangeNotifier {
-  final FirebaseDataService _dataService = FirebaseDataService.instance;
+  late final FirebaseDataService _dataService = FirebaseDataService.instance;
   final CommentaryService _commentaryService = CommentaryService();
   final SocketService _socketService = SocketService();
-  final StatsService _statsService = StatsService(); 
+  late final StatsService _statsService = StatsService();
   
   bool _isLoading = false;
   String? _errorMessage;
@@ -84,20 +85,26 @@ class ScoringProvider extends ChangeNotifier {
     bool crossed = false,
   }) async {
     if (_isLoading) return;
-    // Validation: Check if match is already finished or innings complete
+    // Validation: Check if match is already finished, paused, or innings complete
     final isTeam1BattingDirect = match.currentBattingTeam == 'team1';
     final currentScoreActive = isTeam1BattingDirect ? match.team1Score : match.team2Score;
     final isTestMatchActive = match.matchFormat == 'Test';
-    
-    final maxWicketsActive = !isTestMatchActive && match.isSuperOver
-        ? 2
-        : (currentScoreActive.batters.length > 1 ? currentScoreActive.batters.length - 1 : 10);
-    bool isAllOutActive = currentScoreActive.wickets >= maxWicketsActive;
+
+    if (isTestMatchActive && match.isPlaySuspended) {
+      _errorMessage =
+          'Scoring is paused (${TestMatchEngine.daySessionLabel(match)}). Resume play before scoring.';
+      notifyListeners();
+      return;
+    }
+
+    final maxWicketsActive = !isTestMatchActive && match.isSuperOver ? 2 : 10;
+    bool isAllOutActive = currentScoreActive.wickets >= maxWicketsActive ||
+        (isTestMatchActive && currentScoreActive.isDeclared);
     bool areOversCompleteActive = !match.isUnlimitedOvers && match.oversPerSide > 0 && currentScoreActive.overs >= match.oversPerSide;
     bool targetReachedActive = (isTestMatchActive ? match.currentInnings == 4 : match.currentInnings == 2) &&
         match.target != null &&
         currentScoreActive.runs >= match.target!;
-    
+
     if (match.status == 'completed' || isAllOutActive || areOversCompleteActive || targetReachedActive) {
       _errorMessage = "Innings/Match already completed. Cannot score more balls.";
       notifyListeners();
@@ -226,6 +233,52 @@ class ScoringProvider extends ChangeNotifier {
         batterName = 'Batsman';
       }
       
+      // Determine ball/over coordinates for this delivery
+      final int eventOverNumber = (isLegalBall && currentBall == 0) ? currentOver - 1 : currentOver;
+      final int eventBallNumber = (isLegalBall && currentBall == 0) ? 6 : (currentBall == 0 ? 1 : currentBall);
+      final int? activeTeamInningsNumber = isTeam1BattingDirect
+          ? (match.testInnings.where((i) => i.inningsNumber == match.currentInnings).isNotEmpty
+              ? match.testInnings.firstWhere((i) => i.inningsNumber == match.currentInnings).teamInningsNumber
+              : (match.currentInnings >= 3 ? 2 : 1))
+          : (match.testInnings.where((i) => i.inningsNumber == match.currentInnings).isNotEmpty
+              ? match.testInnings.firstWhere((i) => i.inningsNumber == match.currentInnings).teamInningsNumber
+              : (match.currentInnings >= 3 ? 2 : 1));
+
+      // Check maiden over if this ball completed an over
+      bool completedMaidenOver = false;
+      if (isLegalBall && currentBall == 0) {
+        final provisionalBall = BallEvent(
+          ballNumber: eventBallNumber,
+          overNumber: eventOverNumber,
+          battingTeam: isTeam1Batting ? match.team1Id : match.team2Id,
+          bowlerId: actualBowlerId,
+          bowlerName: bowlerName,
+          batsmanId: actualStrikerId,
+          batsmanName: batterName,
+          runs: runs,
+          extraRuns: extraRuns,
+          extraType: extraType,
+          wicket: isWicket
+              ? Wicket(
+                  type: wicketType ?? 'bowled',
+                  playerId: playerOutId ?? actualStrikerId,
+                  fielderId: fielderId,
+                )
+              : null,
+          commentary: '',
+          timestamp: DateTime.now(),
+          isLegalBall: isLegalBall,
+          inningsNumber: match.currentInnings,
+        );
+        completedMaidenOver = TestMatchEngine.isOverMaidenForBowler(
+          match,
+          inningsNumber: match.currentInnings,
+          overNumber: eventOverNumber,
+          bowlerId: actualBowlerId,
+          pendingLastBall: provisionalBall,
+        );
+      }
+
       // ============ UPDATE INDIVIDUAL BOWLER STATS ============
       List<BowlerStats> updatedBowlers = bowlingScore.bowlers.map((bowler) {
         if (bowler.playerId == actualBowlerId) {
@@ -233,7 +286,7 @@ class ScoringProvider extends ChangeNotifier {
           // Update bowler's stats
           int newBowlerBalls = bowler.balls;
           int newBowlerOvers = bowler.overs;
-          
+
           if (isLegalBall) {
             newBowlerBalls++;
             if (newBowlerBalls >= 6) {
@@ -241,10 +294,11 @@ class ScoringProvider extends ChangeNotifier {
               newBowlerBalls = 0;
             }
           }
-          
+
           return bowler.copyWith(
             overs: newBowlerOvers,
             balls: newBowlerBalls,
+            maidens: completedMaidenOver ? bowler.maidens + 1 : bowler.maidens,
             runs: bowler.runs + bowlerRuns,
             wickets: bowlerGetsWicket ? bowler.wickets + 1 : bowler.wickets,
             wides: extraType == 'wide' ? bowler.wides + 1 : bowler.wides,
@@ -272,10 +326,54 @@ class ScoringProvider extends ChangeNotifier {
         batters: updatedBatters,
       );
 
+      // Build provisional match state for Test situation commentary & transitions
+      final provisionalMatch = match.copyWith(
+        team1Score: isTeam1Batting ? newBattingTeamScore : newBowlingTeamScore,
+        team2Score: isTeam1Batting ? newBowlingTeamScore : newBattingTeamScore,
+        currentOver: currentOver,
+        currentBall: currentBall,
+        currentStrikerId: _currentStrikerId,
+        currentNonStrikerId: _currentNonStrikerId,
+        currentBowlerId: actualBowlerId,
+        firstPlayDay: match.firstPlayDay ?? (isTestMatchActive ? match.currentDay : null),
+      );
+
+      String? situationText;
+      TestTransitionResult? testTransition;
+      if (isTestMatchActive) {
+        final provisionalSynced = TestMatchEngine.syncActiveInningsSnapshot(provisionalMatch);
+        final sit = TestMatchEngine.computeSituation(provisionalSynced);
+        if (sit.leadTrailText.isNotEmpty && match.currentInnings > 1) {
+          situationText = sit.chaseText != null && match.currentInnings == 4
+              ? '${sit.chaseText} (${sit.leadTrailText})'
+              : sit.leadTrailText;
+        } else if (sit.headline.isNotEmpty) {
+          situationText = sit.headline;
+        }
+      }
+
+      String commentaryText = _generateCommentary(
+            overNumber: eventOverNumber,
+            ballNumber: eventBallNumber,
+            bowlerName: bowlerName,
+            batsmanName: batterName,
+            runs: runs,
+            extraType: extraType,
+            extraRuns: extraRuns,
+            isWicket: isWicket,
+            wicketType: wicketType,
+            fielderName: fielderId,
+          ) +
+          _checkMilestones(updatedBatters, actualStrikerId, runs);
+
+      if (isTestMatchActive && situationText != null && match.currentInnings > 1) {
+        commentaryText = '$commentaryText ($situationText)';
+      }
+
       // Create Ball Event
       final ballEvent = BallEvent(
-        ballNumber: (isLegalBall && currentBall == 0) ? 6 : (currentBall == 0 ? 1 : currentBall),
-        overNumber: (isLegalBall && currentBall == 0) ? currentOver - 1 : currentOver,
+        ballNumber: eventBallNumber,
+        overNumber: eventOverNumber,
         battingTeam: isTeam1Batting ? match.team1Id : match.team2Id,
         bowlerId: actualBowlerId,
         bowlerName: bowlerName,
@@ -285,24 +383,20 @@ class ScoringProvider extends ChangeNotifier {
         extraRuns: extraRuns,
         extraType: extraType,
         wicket: isWicket ? Wicket(
-          type: wicketType ?? 'bowled', 
+          type: wicketType ?? 'bowled',
           playerId: playerOutId ?? actualStrikerId,
           fielderId: fielderId,
         ) : null,
-        commentary: _generateCommentary(
-          overNumber: (isLegalBall && currentBall == 0) ? currentOver - 1 : currentOver,
-          ballNumber: (isLegalBall && currentBall == 0) ? 6 : (currentBall == 0 ? 1 : currentBall),
-          bowlerName: bowlerName,
-          batsmanName: batterName,
-          runs: runs, 
-          extraType: extraType, 
-          extraRuns: extraRuns, 
-          isWicket: isWicket, 
-          wicketType: wicketType,
-          fielderName: fielderId,
-        ) + _checkMilestones(updatedBatters, actualStrikerId, runs),
+        commentary: commentaryText,
         timestamp: DateTime.now(),
         isLegalBall: isLegalBall,
+        inningsNumber: match.currentInnings,
+        teamInningsNumber: isTestMatchActive ? activeTeamInningsNumber : 1,
+        dayNumber: isTestMatchActive ? match.currentDay : null,
+        sessionNumber: isTestMatchActive ? match.currentSession : null,
+        eventType: 'ball',
+        scoreSnapshot: '$newRuns/$newWickets',
+        situationSnapshot: situationText,
       );
 
       // Add to undo stack
@@ -342,6 +436,26 @@ class ScoringProvider extends ChangeNotifier {
         isTeam1Batting ? 'team2Score' : 'team1Score': newBowlingTeamScore.toMap(),
         'ballByBall': updatedBallByBall.map((e) => e.toMap()).toList(),
       };
+
+      if (isTestMatchActive) {
+        testTransition = TestMatchEngine.evaluateAfterBall(
+          provisionalMatch.copyWith(ballByBall: updatedBallByBall),
+          timestamp: DateTime.now(),
+        );
+        final tm = testTransition.match;
+        updateData.addAll({
+          'firstPlayDay': tm.firstPlayDay,
+          'testInnings': tm.testInnings.map((e) => e.toMap()).toList(),
+          'team1FirstInningsScore': tm.team1FirstInningsScore?.toMap(),
+          'team2FirstInningsScore': tm.team2FirstInningsScore?.toMap(),
+          'playState': tm.playState,
+          'followOnDecisionPending': tm.followOnDecisionPending,
+          'followOnDecided': tm.followOnDecided,
+          'followOnEnforced': tm.followOnEnforced,
+          'target': tm.target,
+          'timelineEvents': tm.timelineEvents.map((e) => e.toMap()).toList(),
+        });
+      }
       
       if (playersUpdated) {
         updateData['playerIds'] = currentPlayerIds;
@@ -369,6 +483,33 @@ class ScoringProvider extends ChangeNotifier {
       );
 
       // ============ CHECK FOR END OF INNINGS ============
+      if (isTestMatchActive && testTransition != null) {
+        final tm = testTransition.match;
+        if (testTransition.matchCompleted && tm.result != null) {
+          await _completeMatch(
+            tm,
+            tm.result!.winner,
+            tm.result!.margin,
+            tm.winnerTeamId,
+            isTeam1Batting,
+            isTeam1Batting ? tm.team1Score : tm.team2Score,
+            isTeam1Batting ? tm.team2Score : tm.team1Score,
+            updatedBallByBall,
+          );
+        } else if (testTransition.inningsEnded) {
+          _commentaryService.speakEvent(
+              testTransition.announcement ?? 'Innings complete.', 0);
+          await _addSystemEvent(
+            tm,
+            testTransition.announcement ??
+                '${TestMatchEngine.currentInningsLabel(match)} ended on $newRuns/$newWickets',
+            tm.team1Score,
+            tm.team2Score,
+            existingBallByBall: updatedBallByBall,
+          );
+        }
+        return;
+      }
       
       // Determine if team is all out
       final isTestMatch = match.matchFormat == 'Test';
@@ -776,67 +917,98 @@ class ScoringProvider extends ChangeNotifier {
     notifyListeners();
     
     try {
-      final finalMessage = winnerTeamName == 'Match Tied' 
-          ? 'Match over. It is a tie!' 
-          : 'Match over. $winnerTeamName won by $margin!';
+      final finalMessage = winnerTeamName == 'Match Tied'
+          ? 'Match over. It is a tie!'
+          : (winnerTeamName == 'Match Drawn' || winnerTeamName == 'No Result')
+              ? 'Match concluded: $winnerTeamName.'
+              : 'Match over. $winnerTeamName won by $margin!';
 
       _commentaryService.speakEvent(finalMessage, 0);
       
-      // Update status AND result to completed
+      final isTest = match.matchFormat == 'Test';
+      final syncedMatch = isTest
+          ? TestMatchEngine.syncActiveInningsSnapshot(match.copyWith(
+              team1Score: isTeam1Batting ? newBattingTeamScore : newBowlingTeamScore,
+              team2Score: isTeam1Batting ? newBowlingTeamScore : newBattingTeamScore,
+              ballByBall: currentBallByBall,
+              status: 'completed',
+              playState: 'completed',
+            ))
+          : match;
+
+      final mom = _calculateManOfMatch(syncedMatch, winnerTeamId);
       final matchResult = MatchResult(
         winner: winnerTeamName,
         margin: margin,
-        manOfMatch: _calculateManOfMatch(match, winnerTeamId),
+        manOfMatch: mom,
       );
       final finalBallByBall = List<BallEvent>.from(currentBallByBall);
-      
-      final updateData = {
+
+      final Map<String, dynamic> updateData = {
         'status': 'completed',
+        'playState': 'completed',
         'result': {
           'winner': winnerTeamName,
           'margin': margin,
-          'manOfMatch': _calculateManOfMatch(match, winnerTeamId),
+          'manOfMatch': mom,
         },
         'winnerTeam': winnerTeamName,
         'winnerTeamId': winnerTeamId,
         'winningMargin': margin,
+        'winningMarginField': margin,
         isTeam1Batting ? 'team1Score' : 'team2Score': newBattingTeamScore.toMap(),
         isTeam1Batting ? 'team2Score' : 'team1Score': newBowlingTeamScore.toMap(),
         'ballByBall': finalBallByBall.map((e) => e.toMap()).toList(),
+        if (isTest) ...{
+          'testInnings': syncedMatch.testInnings.map((e) => e.toMap()).toList(),
+          'team1FirstInningsScore': syncedMatch.team1FirstInningsScore?.toMap(),
+          'team2FirstInningsScore': syncedMatch.team2FirstInningsScore?.toMap(),
+          'timelineEvents': syncedMatch.timelineEvents.map((e) => e.toMap()).toList(),
+        },
       };
 
-
       await _dataService.updateMatch(match.id, updateData);
-      
+
       // Insert Match End Event
-      await _addSystemEvent(match, finalMessage, 
-          isTeam1Batting ? newBattingTeamScore : newBowlingTeamScore, 
-          isTeam1Batting ? newBowlingTeamScore : newBattingTeamScore,
-          isMatchEnd: true,
-          existingBallByBall: finalBallByBall,
+      await _addSystemEvent(
+        syncedMatch,
+        finalMessage,
+        isTeam1Batting ? newBattingTeamScore : newBowlingTeamScore,
+        isTeam1Batting ? newBowlingTeamScore : newBattingTeamScore,
+        isMatchEnd: true,
+        existingBallByBall: finalBallByBall,
       );
-      
+
       // Process stats
-      final finalMatch = match.copyWith(
-          team1Score: isTeam1Batting ? newBattingTeamScore : newBowlingTeamScore,
-          team2Score: isTeam1Batting ? newBowlingTeamScore : newBattingTeamScore,
-          ballByBall: finalBallByBall,
-          status: 'completed',
-          result: matchResult,
+      final finalMatch = syncedMatch.copyWith(
+        team1Score: isTeam1Batting ? newBattingTeamScore : newBowlingTeamScore,
+        team2Score: isTeam1Batting ? newBowlingTeamScore : newBattingTeamScore,
+        ballByBall: finalBallByBall,
+        status: 'completed',
+        playState: 'completed',
+        result: matchResult,
+        winnerTeamId: winnerTeamId,
+        winningMarginField: margin,
       );
       
       await _statsService.processMatchCompletion(finalMatch);
       
       // Notify followers of Man of the Match achievement
-      if (matchResult.manOfMatch != null && matchResult.manOfMatch!.isNotEmpty && winnerTeamId != null) {
-        // Find the player ID for the Man of the Match
+      if (matchResult.manOfMatch != null && matchResult.manOfMatch!.isNotEmpty) {
         String? momPlayerId;
-        
-        // Search in team1
-        for (var batter in finalMatch.team1Score.batters) {
-          if (batter.playerName == matchResult.manOfMatch) {
-            momPlayerId = batter.playerId;
-            break;
+        if (isTest) {
+          momPlayerId = TestMatchEngine.findPlayerAggregate(
+            finalMatch,
+            matchResult.manOfMatch!,
+          )?.playerId;
+        }
+        // Search in team1 / team2 fallback
+        if (momPlayerId == null || momPlayerId.isEmpty) {
+          for (var batter in finalMatch.team1Score.batters) {
+            if (batter.playerName == matchResult.manOfMatch) {
+              momPlayerId = batter.playerId;
+              break;
+            }
           }
         }
         if (momPlayerId == null) {
@@ -847,8 +1019,6 @@ class ScoringProvider extends ChangeNotifier {
             }
           }
         }
-        
-        // Search in team2
         if (momPlayerId == null) {
           for (var batter in finalMatch.team2Score.batters) {
             if (batter.playerName == matchResult.manOfMatch) {
@@ -878,27 +1048,30 @@ class ScoringProvider extends ChangeNotifier {
       
       if (match.tournamentId != null && match.tournamentId!.isNotEmpty) {
         await _updateTournamentOnMatchComplete(
-          match,
+          finalMatch,
           winnerTeamId,
-          isTeam1Batting ? newBattingTeamScore : newBowlingTeamScore,
-          isTeam1Batting ? newBowlingTeamScore : newBattingTeamScore,
+          finalMatch.team1Score,
+          finalMatch.team2Score,
         );
       }
 
       // Update team match stats (matchesPlayed, matchesWon, matchesLost)
       final isTie = winnerTeamName == 'Match Tied';
+      final isDrawOrNoResult = winnerTeamName == 'Match Drawn' ||
+          winnerTeamName == 'No Result' ||
+          winnerTeamName == 'Match Abandoned';
       if (match.team1Id.isNotEmpty) {
         await _dataService.updateTeamMatchStats(
           teamId: match.team1Id,
-          isWinner: winnerTeamId == match.team1Id,
-          isTie: isTie,
+          isWinner: !isDrawOrNoResult && winnerTeamId == match.team1Id,
+          isTie: isTie || isDrawOrNoResult,
         );
       }
       if (match.team2Id.isNotEmpty) {
         await _dataService.updateTeamMatchStats(
           teamId: match.team2Id,
-          isWinner: winnerTeamId == match.team2Id,
-          isTie: isTie,
+          isWinner: !isDrawOrNoResult && winnerTeamId == match.team2Id,
+          isTie: isTie || isDrawOrNoResult,
         );
       }
       
@@ -953,13 +1126,31 @@ class ScoringProvider extends ChangeNotifier {
         'ballByBall': updatedBallByBall.map((e) => e.toMap()).toList(),
       };
 
+      if (match.matchFormat == 'Test') {
+        updateData['testInnings'] = lastState['testInnings'] ?? [];
+        updateData['timelineEvents'] = lastState['timelineEvents'] ?? [];
+        updateData['playState'] = lastState['playState'] ?? 'in_play';
+        updateData['followOnDecisionPending'] =
+            lastState['followOnDecisionPending'] ?? false;
+        updateData['followOnDecided'] = lastState['followOnDecided'] ?? false;
+        updateData['followOnEnforced'] = lastState['followOnEnforced'] ?? false;
+        updateData['firstPlayDay'] = lastState['firstPlayDay'];
+        updateData['team1FirstInningsScore'] =
+            lastState['team1FirstInningsScore'];
+        updateData['team2FirstInningsScore'] =
+            lastState['team2FirstInningsScore'];
+        updateData['target'] = lastState['target'];
+      }
+
       // If match was completed, revert status to live and clear winner
       if (match.status == 'completed') {
-        updateData['status'] = 'live'; 
+        updateData['status'] = 'live';
+        updateData['playState'] = lastState['playState'] ?? 'in_play';
         updateData['result'] = null; // Clear result map
         updateData['winnerTeam'] = null;
         updateData['winnerTeamId'] = null;
         updateData['winningMargin'] = '';
+        updateData['winningMarginField'] = '';
       }
 
       // Update Firebase with previous state
@@ -994,7 +1185,7 @@ class ScoringProvider extends ChangeNotifier {
       final recalculatedMatch = match.copyWith(ballByBall: updatedBallByBall).recalculateFromBallByBall();
 
       // Prepare update payload
-      final updateData = {
+      final updateData = <String, dynamic>{
         'ballByBall': recalculatedMatch.ballByBall.map((e) => e.toMap()).toList(),
         'team1Score': recalculatedMatch.team1Score.toMap(),
         'team2Score': recalculatedMatch.team2Score.toMap(),
@@ -1002,6 +1193,17 @@ class ScoringProvider extends ChangeNotifier {
         'currentBall': recalculatedMatch.currentBall,
         'currentStrikerId': recalculatedMatch.currentStrikerId,
         'currentNonStrikerId': recalculatedMatch.currentNonStrikerId,
+        if (recalculatedMatch.matchFormat == 'Test') ...{
+          'testInnings':
+              recalculatedMatch.testInnings.map((e) => e.toMap()).toList(),
+          'team1FirstInningsScore':
+              recalculatedMatch.team1FirstInningsScore?.toMap(),
+          'team2FirstInningsScore':
+              recalculatedMatch.team2FirstInningsScore?.toMap(),
+          'target': recalculatedMatch.target,
+          'partnerships':
+              recalculatedMatch.partnerships.map((e) => e.toMap()).toList(),
+        },
       };
 
       // Push to Firebase
@@ -1031,13 +1233,24 @@ class ScoringProvider extends ChangeNotifier {
     try {
       final recalculatedMatch = match.recalculateFromBallByBall();
       
-      final updateData = {
+      final updateData = <String, dynamic>{
         'team1Score': recalculatedMatch.team1Score.toMap(),
         'team2Score': recalculatedMatch.team2Score.toMap(),
         'currentOver': recalculatedMatch.currentOver,
         'currentBall': recalculatedMatch.currentBall,
         'currentStrikerId': recalculatedMatch.currentStrikerId,
         'currentNonStrikerId': recalculatedMatch.currentNonStrikerId,
+        if (recalculatedMatch.matchFormat == 'Test') ...{
+          'testInnings':
+              recalculatedMatch.testInnings.map((e) => e.toMap()).toList(),
+          'team1FirstInningsScore':
+              recalculatedMatch.team1FirstInningsScore?.toMap(),
+          'team2FirstInningsScore':
+              recalculatedMatch.team2FirstInningsScore?.toMap(),
+          'target': recalculatedMatch.target,
+          'partnerships':
+              recalculatedMatch.partnerships.map((e) => e.toMap()).toList(),
+        },
       };
 
       await _dataService.updateMatch(match.id, updateData);
@@ -1060,6 +1273,18 @@ class ScoringProvider extends ChangeNotifier {
       'currentNonStrikerId': _currentNonStrikerId ?? match.currentNonStrikerId,
       'currentBowlerId': _currentBowlerId ?? match.currentBowlerId,
       'lastOverBowlerId': _lastOverBowlerId,
+      if (match.matchFormat == 'Test') ...{
+        'testInnings': match.testInnings.map((e) => e.toMap()).toList(),
+        'timelineEvents': match.timelineEvents.map((e) => e.toMap()).toList(),
+        'playState': match.playState,
+        'followOnDecisionPending': match.followOnDecisionPending,
+        'followOnDecided': match.followOnDecided,
+        'followOnEnforced': match.followOnEnforced,
+        'firstPlayDay': match.firstPlayDay,
+        'team1FirstInningsScore': match.team1FirstInningsScore?.toMap(),
+        'team2FirstInningsScore': match.team2FirstInningsScore?.toMap(),
+        'target': match.target,
+      },
     });
   }
 
@@ -1122,9 +1347,8 @@ class ScoringProvider extends ChangeNotifier {
         updateData['currentBattingTeam'] = newBattingTeam;
         updateData['bowlingTeam'] = newBowlingTeam;
 
-        int targetRuns = 0;
         if (match.currentInnings == 1 || match.currentInnings == 3) {
-          targetRuns = currentBattingScore.runs + 1;
+          final targetRuns = currentBattingScore.runs + 1;
           updateData['target'] = targetRuns;
         }
 
@@ -1132,161 +1356,27 @@ class ScoringProvider extends ChangeNotifier {
         final teamName = newBattingTeam == 'team1' ? match.team1Name : match.team2Name;
         _commentaryService.speakEvent('Innings change. $teamName to bat.', 0);
       } else {
-        // TEST MATCH LOGIC (4 INNINGS)
-        if (match.currentInnings == 1) {
-          // --- INNINGS 1 -> 2 ---
-          // Save Innings 1 score into team1FirstInningsScore or team2FirstInningsScore
-          if (isTeam1Batting) {
-            updateData['team1FirstInningsScore'] = currentBattingScore.toMap();
-          } else {
-            updateData['team2FirstInningsScore'] = currentBattingScore.toMap();
+        // TEST MATCH LOGIC (4 INNINGS) via TestMatchEngine
+        TestTransitionResult res;
+        if (isDeclaration) {
+          res = TestMatchEngine.declareCurrentInnings(match);
+          if (!res.matchCompleted && !res.followOnPromptRequired) {
+            res = TestMatchEngine.advanceToNextInnings(res.match);
           }
-
-          final newBattingTeam = isTeam1Batting ? 'team2' : 'team1';
-          final newBowlingTeam = isTeam1Batting ? 'team1' : 'team2';
-          updateData['currentBattingTeam'] = newBattingTeam;
-          updateData['bowlingTeam'] = newBowlingTeam;
-          updateData['target'] = null; // No target in 2nd innings of Test
-
-          await _dataService.updateMatch(match.id, updateData);
-
-          final teamName = newBattingTeam == 'team1' ? match.team1Name : match.team2Name;
-          final statusMsg = isDeclaration 
-              ? 'Innings declared at ${currentBattingScore.runs}/${currentBattingScore.wickets}. $teamName to bat 1st innings.'
-              : 'End of 1st innings. $teamName to bat.';
-          _commentaryService.speakEvent(statusMsg, 0);
-
-        } else if (match.currentInnings == 2) {
-          // --- INNINGS 2 -> 3 ---
-          // Save Innings 2 score into team2FirstInningsScore or team1FirstInningsScore
-          TeamScore? t1Inn1 = match.team1FirstInningsScore;
-          TeamScore? t2Inn1 = match.team2FirstInningsScore;
-
-          if (isTeam1Batting) {
-            // Team 1 batted 2nd, Team 2 batted 1st
-            t1Inn1 = currentBattingScore;
-            if (t2Inn1 != null) {
-              t2Inn1 = t2Inn1.copyWith(bowlers: match.team2Score.bowlers);
-            }
-            t1Inn1 = t1Inn1.copyWith(bowlers: match.team1Score.bowlers);
-          } else {
-            // Team 2 batted 2nd, Team 1 batted 1st
-            t2Inn1 = currentBattingScore;
-            if (t1Inn1 != null) {
-              t1Inn1 = t1Inn1.copyWith(bowlers: match.team1Score.bowlers);
-            }
-            t2Inn1 = t2Inn1.copyWith(bowlers: match.team2Score.bowlers);
-          }
-
-          if (t1Inn1 != null) updateData['team1FirstInningsScore'] = t1Inn1.toMap();
-          if (t2Inn1 != null) updateData['team2FirstInningsScore'] = t2Inn1.toMap();
-
-          // Reset both team scores for 2nd innings (keeping squad rosters clean)
-          TeamScore cleanTeamScore(TeamScore existing) {
-            return TeamScore(
-              runs: 0,
-              wickets: 0,
-              overs: 0.0,
-              extras: const Extras(),
-              batters: existing.batters.map((b) => BatterStats(playerId: b.playerId, playerName: b.playerName)).toList(),
-              bowlers: existing.bowlers.map((b) => BowlerStats(playerId: b.playerId, playerName: b.playerName)).toList(),
-            );
-          }
-
-          updateData['team1Score'] = cleanTeamScore(match.team1Score).toMap();
-          updateData['team2Score'] = cleanTeamScore(match.team2Score).toMap();
-          updateData['target'] = null;
-
-          String newBattingTeam;
-          String newBowlingTeam;
-          if (enforceFollowOn) {
-            // Trailing team bats again!
-            newBattingTeam = match.currentBattingTeam;
-            newBowlingTeam = match.bowlingTeam;
-          } else {
-            // Normal transition: team that batted 1st bats again
-            newBattingTeam = isTeam1Batting ? 'team2' : 'team1';
-            newBowlingTeam = isTeam1Batting ? 'team1' : 'team2';
-          }
-          updateData['currentBattingTeam'] = newBattingTeam;
-          updateData['bowlingTeam'] = newBowlingTeam;
-
-          await _dataService.updateMatch(match.id, updateData);
-
-          final teamName = newBattingTeam == 'team1' ? match.team1Name : match.team2Name;
-          final statusMsg = enforceFollowOn
-              ? 'Follow-on enforced! $teamName to bat again in 3rd innings.'
-              : '3rd innings begins. $teamName to bat.';
-          _commentaryService.speakEvent(statusMsg, 0);
-
-        } else if (match.currentInnings == 3) {
-          // --- INNINGS 3 -> 4 ---
-          final inn3BattingTeam = match.currentBattingTeam;
-          final inn4BattingTeam = inn3BattingTeam == 'team1' ? 'team2' : 'team1';
-
-          final inn3BattingInn1Runs = (inn3BattingTeam == 'team1' ? match.team1FirstInningsScore?.runs : match.team2FirstInningsScore?.runs) ?? 0;
-          final inn3BattingTotalRuns = inn3BattingInn1Runs + currentBattingScore.runs;
-
-          final inn4BattingInn1Runs = (inn4BattingTeam == 'team1' ? match.team1FirstInningsScore?.runs : match.team2FirstInningsScore?.runs) ?? 0;
-
-          final targetRuns = (inn3BattingTotalRuns - inn4BattingInn1Runs) + 1;
-
-          if (targetRuns <= 0) {
-            // Innings defeat!
-            final winnerTeamName = inn4BattingTeam == 'team1' ? match.team1Name : match.team2Name;
-            final winnerTeamId = inn4BattingTeam == 'team1' ? match.team1Id : match.team2Id;
-            final margin = 'an innings and ${-(targetRuns - 1)} runs';
-
-            await _completeMatch(
-              match,
-              winnerTeamName,
-              margin,
-              winnerTeamId,
-              isTeam1Batting,
-              currentBattingScore,
-              currentBowlingScore,
-              match.ballByBall,
-            );
-            return;
-          }
-
-          updateData['target'] = targetRuns;
-          updateData['currentBattingTeam'] = inn4BattingTeam;
-          updateData['bowlingTeam'] = inn3BattingTeam;
-
-          // Innings 4 batting team needs clean batting score
-          final inn4BattingExistingScore = inn4BattingTeam == 'team1' ? match.team1Score : match.team2Score;
-          final freshChaseBattingScore = TeamScore(
-            runs: 0,
-            wickets: 0,
-            overs: 0.0,
-            extras: const Extras(),
-            batters: inn4BattingExistingScore.batters.map((b) => BatterStats(playerId: b.playerId, playerName: b.playerName)).toList(),
-            bowlers: inn4BattingExistingScore.bowlers.map((b) => BowlerStats(playerId: b.playerId, playerName: b.playerName)).toList(),
+        } else if (match.currentInnings == 2 &&
+            !match.followOnDecided &&
+            TestMatchEngine.canOfferFollowOnDecision(match)) {
+          res = TestMatchEngine.applyFollowOnDecision(
+            match,
+            enforce: enforceFollowOn,
           );
-
-          // Innings 4 bowling team keeps their 2nd innings batting stats in their score, but resets bowlers for innings 4 bowling
-          final inn4BowlingExistingScore = currentBattingScore;
-          final freshInn4BowlingTeamScore = inn4BowlingExistingScore.copyWith(
-            bowlers: inn4BowlingExistingScore.bowlers.map((b) => BowlerStats(playerId: b.playerId, playerName: b.playerName)).toList(),
+        } else {
+          res = TestMatchEngine.advanceToNextInnings(
+            match,
+            enforceFollowOnIfEligible: enforceFollowOn,
           );
-
-          if (inn4BattingTeam == 'team1') {
-            updateData['team1Score'] = freshChaseBattingScore.toMap();
-            updateData['team2Score'] = freshInn4BowlingTeamScore.toMap();
-          } else {
-            updateData['team2Score'] = freshChaseBattingScore.toMap();
-            updateData['team1Score'] = freshInn4BowlingTeamScore.toMap();
-          }
-
-          await _dataService.updateMatch(match.id, updateData);
-
-          final teamName = inn4BattingTeam == 'team1' ? match.team1Name : match.team2Name;
-          final statusMsg = isDeclaration
-              ? 'Innings declared! $teamName need $targetRuns runs to win.'
-              : '4th innings begins. $teamName need $targetRuns runs to win.';
-          _commentaryService.speakEvent(statusMsg, 0);
         }
+        await _persistTestTransition(match, res);
       }
     } catch (e) {
       _errorMessage = e.toString();
@@ -1296,10 +1386,356 @@ class ScoringProvider extends ChangeNotifier {
     }
   }
 
-  /// Manually end a match (e.g. Draw, Tie, Abandon, or Concede)
+  /// Helper to persist a TestMatchEngine transition cleanly, appending a
+  /// system commentary event and finalizing stats if match completed.
+  Future<MatchModel> _persistTestTransition(
+    MatchModel previousMatch,
+    TestTransitionResult res, {
+    String? customCommentaryMessage,
+  }) async {
+    final tm = res.match;
+    final msg = customCommentaryMessage ?? res.announcement;
+    final updatedBalls = List<BallEvent>.from(tm.ballByBall);
+    if (msg != null && msg.isNotEmpty) {
+      updatedBalls.add(BallEvent(
+        ballNumber: 0,
+        overNumber: tm.currentOver,
+        battingTeam: 'SYSTEM',
+        bowlerId: '',
+        bowlerName: '',
+        batsmanId: '',
+        batsmanName: '',
+        runs: 0,
+        extraRuns: 0,
+        extraType: null,
+        wicket: null,
+        commentary: msg,
+        timestamp: DateTime.now(),
+        isLegalBall: false,
+        inningsNumber: previousMatch.currentInnings,
+        dayNumber: tm.currentDay,
+        sessionNumber: tm.currentSession,
+        eventType: 'system',
+      ));
+    }
+
+    if (res.matchCompleted && tm.result != null) {
+      final isTeam1 = tm.currentBattingTeam == 'team1';
+      await _completeMatch(
+        tm.copyWith(ballByBall: updatedBalls),
+        tm.result!.winner,
+        tm.result!.margin,
+        tm.winnerTeamId,
+        isTeam1,
+        isTeam1 ? tm.team1Score : tm.team2Score,
+        isTeam1 ? tm.team2Score : tm.team1Score,
+        updatedBalls,
+      );
+      return tm.copyWith(ballByBall: updatedBalls);
+    }
+
+    await _dataService.updateMatch(tm.id, {
+      'status': tm.status,
+      'currentInnings': tm.currentInnings,
+      'currentBattingTeam': tm.currentBattingTeam,
+      'bowlingTeam': tm.bowlingTeam,
+      'currentOver': tm.currentOver,
+      'currentBall': tm.currentBall,
+      'currentStrikerId': tm.currentStrikerId,
+      'currentNonStrikerId': tm.currentNonStrikerId,
+      'currentBowlerId': tm.currentBowlerId,
+      'partnerships': tm.partnerships.map((e) => e.toMap()).toList(),
+      'target': tm.target,
+      'team1Score': tm.team1Score.toMap(),
+      'team2Score': tm.team2Score.toMap(),
+      'team1FirstInningsScore': tm.team1FirstInningsScore?.toMap(),
+      'team2FirstInningsScore': tm.team2FirstInningsScore?.toMap(),
+      'currentDay': tm.currentDay,
+      'currentSession': tm.currentSession,
+      'playState': tm.playState,
+      'stumpsDay': tm.stumpsDay,
+      'interruptionReason': tm.interruptionReason,
+      'followOnEnforced': tm.followOnEnforced,
+      'followOnDecided': tm.followOnDecided,
+      'followOnDecisionPending': tm.followOnDecisionPending,
+      'firstPlayDay': tm.firstPlayDay,
+      'testInnings': tm.testInnings.map((e) => e.toMap()).toList(),
+      'timelineEvents': tm.timelineEvents.map((e) => e.toMap()).toList(),
+      'ballByBall': updatedBalls.map((e) => e.toMap()).toList(),
+    });
+
+    if (msg != null && msg.isNotEmpty) {
+      _commentaryService.speakEvent(msg, 0);
+    }
+    return tm.copyWith(ballByBall: updatedBalls);
+  }
+
+  /// Declare the active Test innings closed (without fake outs), log declaration,
+  /// and automatically advance to next innings or prompt follow-on decision.
+  Future<TestTransitionResult?> declareInnings(MatchModel match) async {
+    if (_isLoading) return null;
+    _isLoading = true;
+    notifyListeners();
+    try {
+      _currentStrikerId = null;
+      _currentNonStrikerId = null;
+      _currentBowlerId = null;
+      _lastOverBowlerId = null;
+      _undoStack.clear();
+      _undoStateStack.clear();
+
+      var res = TestMatchEngine.declareCurrentInnings(match);
+      final declMsg = res.announcement;
+
+      // Advance straight to next innings unless match finished OR follow-on prompt is required
+      if (!res.matchCompleted && !res.followOnPromptRequired) {
+        final nextRes = TestMatchEngine.advanceToNextInnings(res.match);
+        res = TestTransitionResult(
+          match: nextRes.match,
+          matchCompleted: nextRes.matchCompleted,
+          inningsEnded: true,
+          followOnPromptRequired: false,
+          announcement: declMsg != null && nextRes.announcement != null
+              ? '$declMsg. ${nextRes.announcement}'
+              : (declMsg ?? nextRes.announcement),
+        );
+      }
+
+      await _persistTestTransition(match, res, customCommentaryMessage: res.announcement);
+      return res;
+    } catch (e) {
+      _errorMessage = e.toString();
+      return null;
+    } finally {
+      _isLoading = false;
+      notifyListeners();
+    }
+  }
+
+  /// Confirm irreversible follow-on decision after Innings 2 in a Test match.
+  Future<bool> decideFollowOn(MatchModel match, {required bool enforce}) async {
+    if (_isLoading) return false;
+    _isLoading = true;
+    notifyListeners();
+    try {
+      _currentStrikerId = null;
+      _currentNonStrikerId = null;
+      _currentBowlerId = null;
+      _lastOverBowlerId = null;
+      _undoStack.clear();
+      _undoStateStack.clear();
+
+      final res = TestMatchEngine.applyFollowOnDecision(match, enforce: enforce);
+      await _persistTestTransition(match, res);
+      return true;
+    } catch (e) {
+      _errorMessage = e.toString();
+      return false;
+    } finally {
+      _isLoading = false;
+      notifyListeners();
+    }
+  }
+
+  /// Advance from Innings Break to the next Test innings.
+  Future<TestTransitionResult?> startNextInnings(
+    MatchModel match, {
+    bool? enforceFollowOnIfEligible,
+  }) async {
+    if (_isLoading) return null;
+    _isLoading = true;
+    notifyListeners();
+    try {
+      _currentStrikerId = null;
+      _currentNonStrikerId = null;
+      _currentBowlerId = null;
+      _lastOverBowlerId = null;
+      _undoStack.clear();
+      _undoStateStack.clear();
+
+      final res = TestMatchEngine.advanceToNextInnings(
+        match,
+        enforceFollowOnIfEligible: enforceFollowOnIfEligible,
+      );
+      await _persistTestTransition(match, res);
+      return res;
+    } catch (e) {
+      _errorMessage = e.toString();
+      return null;
+    } finally {
+      _isLoading = false;
+      notifyListeners();
+    }
+  }
+
+  /// Call End Day – Stumps for a Test match, suspending scoring until next day or reopen.
+  Future<bool> endDayStumps(MatchModel match) async {
+    if (_isLoading) return false;
+    _isLoading = true;
+    notifyListeners();
+    try {
+      final updated = TestMatchEngine.endDayStumps(match);
+      final latestEvent = updated.timelineEvents.isNotEmpty
+          ? updated.timelineEvents.last.description
+          : 'Stumps – Day ${match.currentDay}';
+      await _persistTestTransition(
+        match,
+        TestTransitionResult(match: updated, announcement: latestEvent),
+      );
+      return true;
+    } catch (e) {
+      _errorMessage = e.toString();
+      return false;
+    } finally {
+      _isLoading = false;
+      notifyListeners();
+    }
+  }
+
+  /// Begin the next scheduled day of a Test match (resets session to Session 1 and resumes play).
+  Future<bool> startNextDay(MatchModel match, {int? targetDay}) async {
+    if (_isLoading) return false;
+    _isLoading = true;
+    notifyListeners();
+    try {
+      final updated = TestMatchEngine.startNextDay(match, targetDay: targetDay);
+      final latestEvent = updated.timelineEvents.isNotEmpty
+          ? updated.timelineEvents.last.description
+          : 'Day ${updated.currentDay} begins';
+      await _persistTestTransition(
+        match,
+        TestTransitionResult(match: updated, announcement: latestEvent),
+      );
+      return true;
+    } catch (e) {
+      _errorMessage = e.toString();
+      return false;
+    } finally {
+      _isLoading = false;
+      notifyListeners();
+    }
+  }
+
+  /// Reopen the current day after accidental/early Stumps confirmation.
+  Future<bool> reopenDay(MatchModel match, {int? session}) async {
+    if (_isLoading) return false;
+    _isLoading = true;
+    notifyListeners();
+    try {
+      final updated = TestMatchEngine.reopenDay(match, session: session);
+      final latestEvent = updated.timelineEvents.isNotEmpty
+          ? updated.timelineEvents.last.description
+          : 'Day ${updated.currentDay} reopened';
+      await _persistTestTransition(
+        match,
+        TestTransitionResult(match: updated, announcement: latestEvent),
+      );
+      return true;
+    } catch (e) {
+      _errorMessage = e.toString();
+      return false;
+    } finally {
+      _isLoading = false;
+      notifyListeners();
+    }
+  }
+
+  /// Update day/session number or record Lunch, Tea, Drinks, Rain Delay, Bad Light, or Resume Play.
+  Future<bool> manageSession(
+    MatchModel match, {
+    int? dayNumber,
+    int? sessionNumber,
+    String? playState,
+    String? reason,
+  }) async {
+    if (_isLoading) return false;
+    _isLoading = true;
+    notifyListeners();
+    try {
+      final updated = TestMatchEngine.updateSessionState(
+        match,
+        dayNumber: dayNumber,
+        sessionNumber: sessionNumber,
+        playState: playState,
+        reason: reason,
+      );
+      final latestEvent = updated.timelineEvents.isNotEmpty
+          ? updated.timelineEvents.last.description
+          : TestMatchEngine.daySessionLabel(updated);
+      await _persistTestTransition(
+        match,
+        TestTransitionResult(match: updated, announcement: latestEvent),
+      );
+      return true;
+    } catch (e) {
+      _errorMessage = e.toString();
+      return false;
+    } finally {
+      _isLoading = false;
+      notifyListeners();
+    }
+  }
+
+  /// Persist player/score updates cleanly through ScoringProvider (never bypassing Test sync).
+  Future<bool> persistPlayersAndScores(
+    MatchModel match, {
+    TeamScore? team1Score,
+    TeamScore? team2Score,
+    String? strikerId,
+    String? nonStrikerId,
+    String? bowlerId,
+    String? status,
+  }) async {
+    if (_isLoading) return false;
+    _isLoading = true;
+    notifyListeners();
+    try {
+      if (strikerId != null) _currentStrikerId = strikerId;
+      if (nonStrikerId != null) _currentNonStrikerId = nonStrikerId;
+      if (bowlerId != null) _currentBowlerId = bowlerId;
+
+      final t1 = team1Score ?? match.team1Score;
+      final t2 = team2Score ?? match.team2Score;
+      final nextMatch = match.copyWith(
+        team1Score: t1,
+        team2Score: t2,
+        currentStrikerId: strikerId ?? _currentStrikerId ?? match.currentStrikerId,
+        currentNonStrikerId: nonStrikerId ?? _currentNonStrikerId ?? match.currentNonStrikerId,
+        currentBowlerId: bowlerId ?? _currentBowlerId ?? match.currentBowlerId,
+        status: status ?? match.status,
+      );
+
+      final Map<String, dynamic> payload = {
+        'team1Score': t1.toMap(),
+        'team2Score': t2.toMap(),
+        if (strikerId != null) 'currentStrikerId': strikerId,
+        if (nonStrikerId != null) 'currentNonStrikerId': nonStrikerId,
+        if (bowlerId != null) 'currentBowlerId': bowlerId,
+        if (status != null) 'status': status,
+      };
+
+      if (match.matchFormat == 'Test') {
+        final synced = TestMatchEngine.syncActiveInningsSnapshot(nextMatch);
+        payload['testInnings'] = synced.testInnings.map((e) => e.toMap()).toList();
+        payload['team1FirstInningsScore'] = synced.team1FirstInningsScore?.toMap();
+        payload['team2FirstInningsScore'] = synced.team2FirstInningsScore?.toMap();
+      }
+
+      await _dataService.updateMatch(match.id, payload);
+      return true;
+    } catch (e) {
+      _errorMessage = e.toString();
+      return false;
+    } finally {
+      _isLoading = false;
+      notifyListeners();
+    }
+  }
+
+  /// Manually end a match (e.g. Draw, Tie, Conceded, Forfeited, Abandoned, or Winner)
   Future<void> endMatchManually(
     MatchModel match, {
-    required String resultType, // 'draw', 'tie', 'abandoned', 'winner'
+    required String resultType, // 'draw', 'tie', 'abandoned', 'conceded', 'forfeited', 'no_result', 'winner'
     String? winnerTeamId,
     String? customMargin,
   }) async {
@@ -1308,6 +1744,30 @@ class ScoringProvider extends ChangeNotifier {
     notifyListeners();
 
     try {
+      if (match.matchFormat == 'Test') {
+        final normalizedType = resultType == 'abandoned'
+            ? 'no_result'
+            : (resultType == 'winner' ? 'won' : resultType);
+        final completed = TestMatchEngine.completeWithManualResult(
+          match,
+          resultType: normalizedType,
+          winnerTeamId: winnerTeamId,
+          customMargin: customMargin,
+        );
+        final isTeam1 = completed.currentBattingTeam == 'team1';
+        await _completeMatch(
+          completed,
+          completed.result?.winner ?? 'Match Drawn',
+          completed.result?.margin ?? 'Drawn',
+          completed.winnerTeamId,
+          isTeam1,
+          isTeam1 ? completed.team1Score : completed.team2Score,
+          isTeam1 ? completed.team2Score : completed.team1Score,
+          completed.ballByBall,
+        );
+        return;
+      }
+
       String winnerTeamName = '';
       String margin = customMargin ?? '';
 
@@ -1319,17 +1779,25 @@ class ScoringProvider extends ChangeNotifier {
         winnerTeamName = 'Match Tied';
         winnerTeamId = 'tied';
         margin = '0 runs';
-      } else if (resultType == 'abandoned') {
+      } else if (resultType == 'abandoned' || resultType == 'no_result') {
         winnerTeamName = 'Match Abandoned';
         winnerTeamId = null;
         margin = 'No Result';
-      } else if (resultType == 'winner') {
+      } else if (resultType == 'winner' ||
+          resultType == 'conceded' ||
+          resultType == 'forfeited') {
         if (winnerTeamId == match.team1Id) {
           winnerTeamName = match.team1Name;
         } else if (winnerTeamId == match.team2Id) {
           winnerTeamName = match.team2Name;
         }
-        if (margin.isEmpty) margin = 'Result by decision';
+        if (margin.isEmpty) {
+          margin = resultType == 'conceded'
+              ? 'Match Conceded'
+              : (resultType == 'forfeited'
+                  ? 'Match Forfeited'
+                  : 'Result by decision');
+        }
       }
 
       final isTeam1Batting = match.currentBattingTeam == 'team1';
@@ -1384,8 +1852,8 @@ class ScoringProvider extends ChangeNotifier {
      // We create a "fake" ball event for the commentary feed
      final systemEvent = BallEvent(
         ballNumber: 0,
-        overNumber: 0, // 0 implies special event
-        battingTeam: match.currentBattingTeam == 'team1' ? match.team1Id : match.team2Id, // associate with current team
+        overNumber: match.currentOver,
+        battingTeam: 'SYSTEM',
         bowlerId: '',
         bowlerName: '',
         batsmanId: '',
@@ -1394,9 +1862,13 @@ class ScoringProvider extends ChangeNotifier {
         extraRuns: 0,
         extraType: null,
         wicket: null,
-        commentary: message, // The message
+        commentary: message,
         timestamp: DateTime.now(),
         isLegalBall: false,
+        inningsNumber: match.currentInnings,
+        dayNumber: match.matchFormat == 'Test' ? match.currentDay : null,
+        sessionNumber: match.matchFormat == 'Test' ? match.currentSession : null,
+        eventType: 'system',
      );
      
      final sourceBallByBall = existingBallByBall ?? match.ballByBall;
@@ -1466,8 +1938,16 @@ class ScoringProvider extends ChangeNotifier {
     return "$prefix$result";
   }
 
-  /// Calculate Man of the Match from WINNING TEAM only
+  /// Calculate Man of the Match from WINNING TEAM only (or all players on draw/tie)
   String _calculateManOfMatch(MatchModel match, String? winnerTeamId) {
+    if (match.matchFormat == 'Test') {
+      return TestMatchEngine.calculateManOfMatch(
+            match,
+            winnerTeamId: winnerTeamId,
+          )?.playerName ??
+          '';
+    }
+
     if (winnerTeamId == null || winnerTeamId.isEmpty) return '';
 
     // Identify winning team score
@@ -1679,15 +2159,18 @@ class ScoringProvider extends ChangeNotifier {
 
   /// Internal helper to resolve and link a player without blocking the UI
   void _resolveAndLink(String matchId, String playerId, String playerName) {
-    _dataService.resolveAndLinkPlayerToMatch(matchId, playerId, playerName).then((resolvedId) {
-      if (resolvedId != null && resolvedId != playerId) {
-        // If it was resolved to a NEW ID, we should update our local state
-        if (_currentStrikerId == playerId) _currentStrikerId = resolvedId;
-        if (_currentNonStrikerId == playerId) _currentNonStrikerId = resolvedId;
-        if (_currentBowlerId == playerId) _currentBowlerId = resolvedId;
-        notifyListeners();
-      }
-    });
+    try {
+      _dataService.resolveAndLinkPlayerToMatch(matchId, playerId, playerName).then((resolvedId) {
+        if (resolvedId != null && resolvedId != playerId) {
+          if (_currentStrikerId == playerId) _currentStrikerId = resolvedId;
+          if (_currentNonStrikerId == playerId) _currentNonStrikerId = resolvedId;
+          if (_currentBowlerId == playerId) _currentBowlerId = resolvedId;
+          notifyListeners();
+        }
+      });
+    } catch (_) {
+      // Safe fallback when called in isolated widget tests without initialized Firebase
+    }
   }
   
   /// Swap striker and non-striker
@@ -1746,71 +2229,230 @@ class ScoringProvider extends ChangeNotifier {
       }
       
       // 1. Update fixture status and scores
+      final isTestMatch = match.matchFormat == 'Test';
       final updatedFixtures = tournament.fixtures.map((fixture) {
         if (fixture.matchId == match.id) {
-          // Format score strings for display (e.g., "145/6 (18.2)")
           String formatScore(TeamScore score) {
             return '${score.runs}/${score.wickets} (${score.overs.toStringAsFixed(1)})';
           }
-          
+
           return fixture.copyWith(
             status: 'completed',
             winnerId: winnerTeamId,
-            team1Score: formatScore(team1FinalScore),
-            team2Score: formatScore(team2FinalScore),
+            team1Score: isTestMatch
+                ? TestMatchEngine.groupedTeamScoreDisplay(match, 'team1')
+                : formatScore(team1FinalScore),
+            team2Score: isTestMatch
+                ? TestMatchEngine.groupedTeamScoreDisplay(match, 'team2')
+                : formatScore(team2FinalScore),
           );
         }
         return fixture;
       }).toList();
-      
-      // 2. Update leaderboard (top run scorers and wicket takers)
-      final updatedRunScorers = _updateLeaderboard(
-        tournament.topRunScorers,
-        match,
-        team1FinalScore,
-        team2FinalScore,
-        isRuns: true,
-      );
-      
-      final updatedWicketTakers = _updateLeaderboard(
-        tournament.topWicketTakers,
-        match,
-        team1FinalScore,
-        team2FinalScore,
-        isRuns: false,
-      );
-      
-      // 2b. Update sixes and fours leaderboard
-      final updatedSixHitters = _updateBattingLeaderboard(
-        tournament.topSixHitters,
-        match,
-        team1FinalScore,
-        team2FinalScore,
-        statExtractor: (batter) => batter.sixes,
-      );
-      
-      final updatedFourHitters = _updateBattingLeaderboard(
-        tournament.topFourHitters,
-        match,
-        team1FinalScore,
-        team2FinalScore,
-        statExtractor: (batter) => batter.fours,
-      );
-      
-      // 2c. Update new bowling leaderboards
-      final updatedBestEconomy = _updateEconomyLeaderboard(
-        tournament.bestEconomy,
-        match,
-        team1FinalScore,
-        team2FinalScore,
-      );
-      
-      final updatedBestBowlingFigures = _updateBowlingFiguresLeaderboard(
-        tournament.bestBowlingFigures,
-        match,
-        team1FinalScore,
-        team2FinalScore,
-      );
+
+      // Prepare flattened per-match player aggregates (handles multi-innings Test matches cleanly)
+      final Map<String, ({BatterStats stats, String teamId, String teamName})> aggregatedBatters = {};
+      final Map<String, ({BowlerStats stats, String teamId, String teamName})> aggregatedBowlers = {};
+      final List<({BowlerStats stats, String teamId, String teamName})> bestSpellCandidates = [];
+
+      void collectBatter(BatterStats b, String tId, String tName) {
+        if (b.playerId.isEmpty || b.playerId.startsWith('p_')) return;
+        final prev = aggregatedBatters[b.playerId];
+        aggregatedBatters[b.playerId] = (
+          teamId: tId,
+          teamName: tName,
+          stats: prev == null
+              ? b
+              : prev.stats.copyWith(
+                  runs: prev.stats.runs + b.runs,
+                  balls: prev.stats.balls + b.balls,
+                  fours: prev.stats.fours + b.fours,
+                  sixes: prev.stats.sixes + b.sixes,
+                ),
+        );
+      }
+
+      void collectBowler(BowlerStats bw, String tId, String tName) {
+        if (bw.playerId.isEmpty || bw.playerId.startsWith('p_')) return;
+        bestSpellCandidates.add((stats: bw, teamId: tId, teamName: tName));
+        final prev = aggregatedBowlers[bw.playerId];
+        if (prev == null) {
+          aggregatedBowlers[bw.playerId] = (stats: bw, teamId: tId, teamName: tName);
+        } else {
+          final totalBalls = _oversToBalls(prev.stats.overs.toDouble()) +
+              prev.stats.balls +
+              _oversToBalls(bw.overs.toDouble()) +
+              bw.balls;
+          aggregatedBowlers[bw.playerId] = (
+            teamId: tId,
+            teamName: tName,
+            stats: prev.stats.copyWith(
+              overs: totalBalls ~/ 6,
+              balls: totalBalls % 6,
+              maidens: prev.stats.maidens + bw.maidens,
+              runs: prev.stats.runs + bw.runs,
+              wickets: prev.stats.wickets + bw.wickets,
+              wides: prev.stats.wides + bw.wides,
+              noBalls: prev.stats.noBalls + bw.noBalls,
+            ),
+          );
+        }
+      }
+
+      if (isTestMatch) {
+        for (final inn in TestMatchEngine.resolveInnings(match)) {
+          for (final b in inn.score.batters) {
+            collectBatter(b, inn.teamId, inn.teamName);
+          }
+          final bowlTeamId = inn.teamKey == 'team1' ? match.team2Id : match.team1Id;
+          final bowlTeamName = inn.teamKey == 'team1' ? match.team2Name : match.team1Name;
+          for (final bw in inn.bowlers) {
+            collectBowler(bw, bowlTeamId, bowlTeamName);
+          }
+        }
+      } else {
+        for (final b in team1FinalScore.batters) {
+          collectBatter(b, match.team1Id, match.team1Name);
+        }
+        for (final b in team2FinalScore.batters) {
+          collectBatter(b, match.team2Id, match.team2Name);
+        }
+        for (final bw in team2FinalScore.bowlers) {
+          collectBowler(bw, match.team1Id, match.team1Name);
+        }
+        for (final bw in team1FinalScore.bowlers) {
+          collectBowler(bw, match.team2Id, match.team2Name);
+        }
+      }
+
+      List<TournamentLeaderboardEntry> updateRunOrWicketLeaderboard(
+        List<TournamentLeaderboardEntry> existing, {
+        required bool isRuns,
+      }) {
+        final leaderboard = {for (final e in existing) e.playerId: e};
+        if (isRuns) {
+          for (final entry in aggregatedBatters.values) {
+            final current = leaderboard[entry.stats.playerId];
+            leaderboard[entry.stats.playerId] = TournamentLeaderboardEntry(
+              playerId: entry.stats.playerId,
+              playerName: entry.stats.playerName,
+              teamId: entry.teamId,
+              teamName: entry.teamName,
+              value: (current?.value ?? 0) + entry.stats.runs,
+              matches: (current?.matches ?? 0) + 1,
+            );
+          }
+        } else {
+          for (final entry in aggregatedBowlers.values) {
+            final current = leaderboard[entry.stats.playerId];
+            leaderboard[entry.stats.playerId] = TournamentLeaderboardEntry(
+              playerId: entry.stats.playerId,
+              playerName: entry.stats.playerName,
+              teamId: entry.teamId,
+              teamName: entry.teamName,
+              value: (current?.value ?? 0) + entry.stats.wickets,
+              matches: (current?.matches ?? 0) + 1,
+            );
+          }
+        }
+        final sorted = leaderboard.values.toList()
+          ..sort((a, b) => b.value.compareTo(a.value));
+        return sorted.take(10).toList();
+      }
+
+      List<TournamentLeaderboardEntry> updateBoundaryLeaderboard(
+        List<TournamentLeaderboardEntry> existing,
+        int Function(BatterStats) statExtractor,
+      ) {
+        final leaderboard = {for (final e in existing) e.playerId: e};
+        for (final entry in aggregatedBatters.values) {
+          final val = statExtractor(entry.stats);
+          if (val == 0) continue;
+          final current = leaderboard[entry.stats.playerId];
+          leaderboard[entry.stats.playerId] = TournamentLeaderboardEntry(
+            playerId: entry.stats.playerId,
+            playerName: entry.stats.playerName,
+            teamId: entry.teamId,
+            teamName: entry.teamName,
+            value: (current?.value ?? 0) + val,
+            matches: (current?.matches ?? 0) + 1,
+          );
+        }
+        final sorted = leaderboard.values.toList()
+          ..sort((a, b) => b.value.compareTo(a.value));
+        return sorted.take(10).toList();
+      }
+
+      List<TournamentLeaderboardEntry> updateEconomy(
+        List<TournamentLeaderboardEntry> existing,
+      ) {
+        final leaderboard = {for (final e in existing) e.playerId: e};
+        for (final entry in aggregatedBowlers.values) {
+          final bw = entry.stats;
+          final currentBalls = (bw.overs * 6) + bw.balls;
+          if (currentBalls < 12) continue;
+          final current = leaderboard[bw.playerId];
+          final totalRuns = (current?.value ?? 0) + bw.runs;
+          final totalBalls = (current?.matches ?? 0) + currentBalls;
+          final economy = totalRuns / (totalBalls / 6.0);
+          leaderboard[bw.playerId] = TournamentLeaderboardEntry(
+            playerId: bw.playerId,
+            playerName: bw.playerName,
+            teamId: entry.teamId,
+            teamName: entry.teamName,
+            value: totalRuns,
+            matches: totalBalls,
+            average: economy,
+          );
+        }
+        final sorted = leaderboard.values.toList()
+          ..sort((a, b) => a.average.compareTo(b.average));
+        return sorted.take(10).toList();
+      }
+
+      List<TournamentLeaderboardEntry> updateBestBowling(
+        List<TournamentLeaderboardEntry> existing,
+      ) {
+        final bestSpells = {for (final e in existing) e.playerId: e};
+        for (final entry in bestSpellCandidates) {
+          final bw = entry.stats;
+          if (bw.wickets == 0) continue;
+          final currentBest = bestSpells[bw.playerId];
+          final bool isBetter = currentBest == null ||
+              bw.wickets > currentBest.value ||
+              (bw.wickets == currentBest.value && bw.runs < currentBest.matches);
+          if (isBetter) {
+            bestSpells[bw.playerId] = TournamentLeaderboardEntry(
+              playerId: bw.playerId,
+              playerName: bw.playerName,
+              teamId: entry.teamId,
+              teamName: entry.teamName,
+              value: bw.wickets,
+              matches: bw.runs,
+              description: '${bw.wickets}/${bw.runs} (${bw.oversDisplay})',
+            );
+          }
+        }
+        final sorted = bestSpells.values.toList()
+          ..sort((a, b) {
+            final wc = b.value.compareTo(a.value);
+            return wc != 0 ? wc : a.matches.compareTo(b.matches);
+          });
+        return sorted.take(10).toList();
+      }
+
+      // 2. Update leaderboards
+      final updatedRunScorers =
+          updateRunOrWicketLeaderboard(tournament.topRunScorers, isRuns: true);
+      final updatedWicketTakers =
+          updateRunOrWicketLeaderboard(tournament.topWicketTakers, isRuns: false);
+      final updatedSixHitters =
+          updateBoundaryLeaderboard(tournament.topSixHitters, (b) => b.sixes);
+      final updatedFourHitters =
+          updateBoundaryLeaderboard(tournament.topFourHitters, (b) => b.fours);
+      final updatedBestEconomy = updateEconomy(tournament.bestEconomy);
+      final updatedBestBowlingFigures =
+          updateBestBowling(tournament.bestBowlingFigures);
       
       // 3. Save to Firebase (Fixtures & Leaderboard)
       await _dataService.updateTournament(tournament.id, {
@@ -1838,250 +2480,7 @@ class ScoringProvider extends ChangeNotifier {
     int extraBalls = ((overs - completeOvers) * 10).round();
     return (completeOvers * 6) + extraBalls;
   }
-  
-  /// Update tournament leaderboard with match stats
-  List<TournamentLeaderboardEntry> _updateLeaderboard(
-    List<TournamentLeaderboardEntry> existing,
-    MatchModel match,
-    TeamScore team1Score,
-    TeamScore team2Score, {
-    required bool isRuns,
-  }) {
-    // Create a map for quick lookup
-    final leaderboard = <String, TournamentLeaderboardEntry>{};
-    for (var entry in existing) {
-      leaderboard[entry.playerId] = entry;
-    }
-    
-    // Process team 1 batters/bowlers
-    if (isRuns) {
-      for (var batter in team1Score.batters) {
-        if (batter.playerId.isEmpty || batter.playerId.startsWith('p_')) continue;
-        final current = leaderboard[batter.playerId];
-        leaderboard[batter.playerId] = TournamentLeaderboardEntry(
-          playerId: batter.playerId,
-          playerName: batter.playerName,
-          teamId: match.team1Id,
-          teamName: match.team1Name,
-          value: (current?.value ?? 0) + batter.runs,
-          matches: (current?.matches ?? 0) + 1,
-        );
-      }
-      for (var batter in team2Score.batters) {
-        if (batter.playerId.isEmpty || batter.playerId.startsWith('p_')) continue;
-        final current = leaderboard[batter.playerId];
-        leaderboard[batter.playerId] = TournamentLeaderboardEntry(
-          playerId: batter.playerId,
-          playerName: batter.playerName,
-          teamId: match.team2Id,
-          teamName: match.team2Name,
-          value: (current?.value ?? 0) + batter.runs,
-          matches: (current?.matches ?? 0) + 1,
-        );
-      }
-    } else {
-      // Wickets - check bowlers in the BATTING team's score (they bowled to the other team)
-      for (var bowler in team2Score.bowlers) {
-        if (bowler.playerId.isEmpty || bowler.playerId.startsWith('p_')) continue;
-        final current = leaderboard[bowler.playerId];
-        leaderboard[bowler.playerId] = TournamentLeaderboardEntry(
-          playerId: bowler.playerId,
-          playerName: bowler.playerName,
-          teamId: match.team1Id,
-          teamName: match.team1Name,
-          value: (current?.value ?? 0) + bowler.wickets,
-          matches: (current?.matches ?? 0) + 1,
-        );
-      }
-      for (var bowler in team1Score.bowlers) {
-        if (bowler.playerId.isEmpty || bowler.playerId.startsWith('p_')) continue;
-        final current = leaderboard[bowler.playerId];
-        leaderboard[bowler.playerId] = TournamentLeaderboardEntry(
-          playerId: bowler.playerId,
-          playerName: bowler.playerName,
-          teamId: match.team2Id,
-          teamName: match.team2Name,
-          value: (current?.value ?? 0) + bowler.wickets,
-          matches: (current?.matches ?? 0) + 1,
-        );
-      }
-    }
-    
-    // Sort by value (descending) and keep top 10
-    final sorted = leaderboard.values.toList()
-      ..sort((a, b) => b.value.compareTo(a.value));
-    return sorted.take(10).toList();
-  }
-  
-  /// Update batting leaderboard for sixes/fours using a custom stat extractor
-  List<TournamentLeaderboardEntry> _updateBattingLeaderboard(
-    List<TournamentLeaderboardEntry> existing,
-    MatchModel match,
-    TeamScore team1Score,
-    TeamScore team2Score, {
-    required int Function(BatterStats) statExtractor,
-  }) {
-    final leaderboard = <String, TournamentLeaderboardEntry>{};
-    for (var entry in existing) {
-      leaderboard[entry.playerId] = entry;
-    }
-    
-    for (var batter in team1Score.batters) {
-      if (batter.playerId.isEmpty || batter.playerId.startsWith('p_')) continue;
-      final statValue = statExtractor(batter);
-      if (statValue == 0) continue;
-      final current = leaderboard[batter.playerId];
-      leaderboard[batter.playerId] = TournamentLeaderboardEntry(
-        playerId: batter.playerId,
-        playerName: batter.playerName,
-        teamId: match.team1Id,
-        teamName: match.team1Name,
-        value: (current?.value ?? 0) + statValue,
-        matches: (current?.matches ?? 0) + 1,
-      );
-    }
-    for (var batter in team2Score.batters) {
-      if (batter.playerId.isEmpty || batter.playerId.startsWith('p_')) continue;
-      final statValue = statExtractor(batter);
-      if (statValue == 0) continue;
-      final current = leaderboard[batter.playerId];
-      leaderboard[batter.playerId] = TournamentLeaderboardEntry(
-        playerId: batter.playerId,
-        playerName: batter.playerName,
-        teamId: match.team2Id,
-        teamName: match.team2Name,
-        value: (current?.value ?? 0) + statValue,
-        matches: (current?.matches ?? 0) + 1,
-      );
-    }
-    
-    final sorted = leaderboard.values.toList()
-      ..sort((a, b) => b.value.compareTo(a.value));
-    return sorted.take(10).toList();
-  }
-  
-  /// Update bowling leaderboard for Best Economy
-  List<TournamentLeaderboardEntry> _updateEconomyLeaderboard(
-    List<TournamentLeaderboardEntry> existing,
-    MatchModel match,
-    TeamScore team1Score,
-    TeamScore team2Score,
-  ) {
-    final leaderboard = <String, TournamentLeaderboardEntry>{};
-    for (var entry in existing) {
-      leaderboard[entry.playerId] = entry;
-    }
-    
-    // Helper to process bowlers
-    void processBowlers(List<BowlerStats> bowlers, String teamId, String teamName) {
-      for (var bowler in bowlers) {
-        if (bowler.playerId.isEmpty || bowler.playerId.startsWith('p_')) continue;
-        // Minimum 2 overs bowled to qualify for economy stats
-        if (bowler.overs < 2.0) continue; 
-        
-        final current = leaderboard[bowler.playerId];
-        
-        // Let's aggregate total runs and over correctly across tournament matches
-        // To do this simply, we store 'total runs given' in value, 'total balls' in matches 
-        // Then calculate economy: (runs / (balls/6))
-        
-        // value = total runs
-        // matches = total balls (calculate from overs: 2.1 overs = 13 balls)
-        int currentBalls = (bowler.overs.floor() * 6) + ((bowler.overs - bowler.overs.floor()) * 10).round();
-        int totalRuns = (current?.value ?? 0) + bowler.runs;
-        int totalBalls = (current?.matches ?? 0) + currentBalls;
-        
-        double economy = (totalRuns / (totalBalls / 6.0));
-        
-        leaderboard[bowler.playerId] = TournamentLeaderboardEntry(
-          playerId: bowler.playerId,
-          playerName: bowler.playerName,
-          teamId: teamId,
-          teamName: teamName,
-          value: totalRuns,
-          matches: totalBalls,
-          average: economy,
-        );
-      }
-    }
-    
-    // Team 1 bowlers bowled to Team 2
-    processBowlers(team1Score.bowlers, match.team1Id, match.team1Name);
-    // Team 2 bowlers bowled to Team 1
-    processBowlers(team2Score.bowlers, match.team2Id, match.team2Name);
-    
-    final sorted = leaderboard.values.toList()
-      // Sort ascending, lowest economy first
-      ..sort((a, b) => a.average.compareTo(b.average));
-    
-    return sorted.take(10).toList();
-  }
 
-  /// Update bowling leaderboard for Best Bowling Figures in a match
-  List<TournamentLeaderboardEntry> _updateBowlingFiguresLeaderboard(
-    List<TournamentLeaderboardEntry> existing,
-    MatchModel match,
-    TeamScore team1Score,
-    TeamScore team2Score,
-  ) {
-    // Best bowling figures is a single spell stat. E.g. "5/12"
-    // So we don't aggregate across matches. We just check if their spell this match is better than their historically saved best spell, or better than others in leaderboard.
-    
-    // Using a list instead of map since a player theoretically could have multiple entries, but let's just keep their best 1.
-    final bestSpells = <String, TournamentLeaderboardEntry>{};
-    for (var entry in existing) {
-      bestSpells[entry.playerId] = entry;
-    }
-    
-    void processBowlers(List<BowlerStats> bowlers, String teamId, String teamName) {
-      for (var bowler in bowlers) {
-        if (bowler.playerId.isEmpty || bowler.playerId.startsWith('p_')) continue;
-        if (bowler.wickets == 0) continue; // Must take at least 1 wicket
-        
-        final currentBest = bestSpells[bowler.playerId];
-        
-        bool isBetterSpell = false;
-        if (currentBest == null) {
-          isBetterSpell = true;
-        } else {
-          // Compare spells. More wickets = better. Tiebreaker = fewer runs.
-          if (bowler.wickets > currentBest.value) {
-            isBetterSpell = true;
-          } else if (bowler.wickets == currentBest.value && bowler.runs < currentBest.matches) {
-            // Using `matches` to store the runs for the "Best Figures" entry temporarily.
-            isBetterSpell = true; 
-          }
-        }
-        
-        if (isBetterSpell) {
-          bestSpells[bowler.playerId] = TournamentLeaderboardEntry(
-            playerId: bowler.playerId,
-            playerName: bowler.playerName,
-            teamId: teamId,
-            teamName: teamName,
-            value: bowler.wickets,
-            matches: bowler.runs, // store runs here purely for sorting/tiebreakers
-            description: '${bowler.wickets}/${bowler.runs} (${bowler.overs.toStringAsFixed(1)})',
-          );
-        }
-      }
-    }
-    
-    processBowlers(team1Score.bowlers, match.team1Id, match.team1Name);
-    processBowlers(team2Score.bowlers, match.team2Id, match.team2Name);
-    
-    final sorted = bestSpells.values.toList()
-      ..sort((a, b) {
-        // Sort descending by Wickets (value), then ascending by Runs (matches)
-        int wicketCompare = b.value.compareTo(a.value);
-        if (wicketCompare != 0) return wicketCompare;
-        return a.matches.compareTo(b.matches); 
-      });
-      
-    return sorted.take(10).toList();
-  }
-
-  
   @override
   void dispose() {
     _socketService.dispose();

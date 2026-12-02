@@ -44,6 +44,8 @@ class _CreateMatchScreenState extends State<CreateMatchScreen> {
   // Match Format (T20, ODI, Test)
   String _matchFormat = 'T20';
   final List<String> _matchFormats = ['T20', 'ODI', 'Test', 'Custom'];
+  int _matchDurationDays = 5;
+  int _reserveDays = 0;
 
   // Geo-coordinates
   double? _venueLatitude;
@@ -368,6 +370,23 @@ class _CreateMatchScreenState extends State<CreateMatchScreen> {
           matchType: _matchType,
           oversPerSide: int.tryParse(_oversController.text) ?? 20,
           matchFormat: _matchFormat,
+          matchDurationDays: _matchFormat == 'Test' ? _matchDurationDays : 1,
+          reserveDays: _matchFormat == 'Test' ? _reserveDays : 0,
+          testInnings: _matchFormat == 'Test'
+              ? [
+                  TestInningsData(
+                    inningsNumber: 1,
+                    teamKey: battingTeam,
+                    teamId: battingTeam == 'team1'
+                        ? (_team1Data?.id ?? 't1')
+                        : (_team2Data?.id ?? 't2'),
+                    teamName: battingTeam == 'team1'
+                        ? _team1NameController.text.trim()
+                        : _team2NameController.text.trim(),
+                    teamInningsNumber: 1,
+                  ),
+                ]
+              : const [],
           powerplayConfig: _matchFormat == 'Custom'
               ? _buildCustomPowerplay()
               : (MatchModel.getFormatDefaults(_matchFormat)['powerplay'] as List<PowerplayPhase>),
@@ -572,22 +591,58 @@ class _CreateMatchScreenState extends State<CreateMatchScreen> {
                     ),
                   ),
                   SizedBox(width: 16.w),
-                  Expanded(
-                    child: TextFormField(
-                      controller: _oversController,
-                      keyboardType: TextInputType.number,
-                      enabled: _matchFormat == 'Custom',
-                      decoration: InputDecoration(
-                        labelText: 'Overs',
-                        prefixIcon: Icon(Icons.timer),
-                        fillColor: _matchFormat == 'Custom' ? null : ThemeHelper.of(context).dividerColor,
-                        filled: _matchFormat != 'Custom',
+                  if (_matchFormat != 'Test')
+                    Expanded(
+                      child: TextFormField(
+                        controller: _oversController,
+                        keyboardType: TextInputType.number,
+                        enabled: _matchFormat == 'Custom',
+                        decoration: InputDecoration(
+                          labelText: 'Overs',
+                          prefixIcon: Icon(Icons.timer),
+                          fillColor: _matchFormat == 'Custom' ? null : ThemeHelper.of(context).dividerColor,
+                          filled: _matchFormat != 'Custom',
+                        ),
+                        validator: (val) => val!.isEmpty ? 'Required' : null,
                       ),
-                      validator: (val) => val!.isEmpty ? 'Required' : null,
+                    )
+                  else
+                    Expanded(
+                      child: DropdownButtonFormField<int>(
+                        value: _matchDurationDays,
+                        isExpanded: true,
+                        decoration: const InputDecoration(
+                          labelText: 'Match Days',
+                          prefixIcon: Icon(Icons.calendar_today),
+                        ),
+                        items: const [
+                          DropdownMenuItem(value: 5, child: Text('5 Days (FO: 200)')),
+                          DropdownMenuItem(value: 4, child: Text('4 Days (FO: 150)')),
+                          DropdownMenuItem(value: 3, child: Text('3 Days (FO: 150)')),
+                          DropdownMenuItem(value: 2, child: Text('2 Days (FO: 100)')),
+                        ],
+                        onChanged: (val) {
+                          if (val != null) setState(() => _matchDurationDays = val);
+                        },
+                      ),
                     ),
-                  ),
                 ],
               ),
+
+              if (_matchFormat == 'Test') ...[
+                SizedBox(height: 8.h),
+                SwitchListTile.adaptive(
+                  contentPadding: EdgeInsets.zero,
+                  title: Text('Reserve Day (+1 day if permitted)', style: TextStyle(fontSize: 13.sp)),
+                  subtitle: Text(
+                    'Follow-on lead threshold applies to scheduled play duration (${_matchDurationDays}d)',
+                    style: TextStyle(fontSize: 11.sp, color: ThemeHelper.of(context).textSecondary),
+                  ),
+                  value: _reserveDays > 0,
+                  activeColor: Colors.orange,
+                  onChanged: (val) => setState(() => _reserveDays = val ? 1 : 0),
+                ),
+              ],
 
               // Powerplay Overs — only for Custom format
               if (_matchFormat == 'Custom') ...[

@@ -12,6 +12,8 @@ const jwt = require('jsonwebtoken');
 
 // Initialize Express
 const app = express();
+// Respect X-Forwarded-For behind Railway/Render/Cloud Run proxies for express-rate-limit
+app.set('trust proxy', 1);
 const server = http.createServer(app);
 
 // Initialize Socket.io
@@ -250,11 +252,11 @@ io.on('connection', (socket) => {
 
   // Handle innings change
   socket.on('change-innings', async (data) => {
-    const { matchId, newInnings, target } = data || {};
+    const { matchId, newInnings, target, nextBattingTeam, nextBowlingTeam } = data || {};
     if (!matchId) {
       return socket.emit('error', { message: 'matchId is required' });
     }
-    console.log(`🔄 Innings change for match-${matchId} by user ${socket.user.uid}`);
+    console.log(`🔄 Innings change for match-${matchId} by user ${socket.user?.uid}`);
 
     try {
       const matchRef = db.collection('matches').doc(matchId);
@@ -271,15 +273,15 @@ io.on('connection', (socket) => {
         return socket.emit('error', { message: 'Not authorized to change innings' });
       }
 
-      // Swap batting teams
-      const newBattingTeam = matchData.currentBattingTeam === 'team1' ? 'team2' : 'team1';
-      const newBowlingTeam = matchData.currentBattingTeam === 'team1' ? 'team1' : 'team2';
+      // Respect explicit nextBattingTeam/follow-on if provided; avoid blindly flipping on Test follow-ons
+      const resolvedBattingTeam = nextBattingTeam || (matchData.currentBattingTeam === 'team1' ? 'team2' : 'team1');
+      const resolvedBowlingTeam = nextBowlingTeam || (resolvedBattingTeam === 'team1' ? 'team2' : 'team1');
 
       await matchRef.update({
         currentInnings: newInnings,
-        currentBattingTeam: newBattingTeam,
-        bowlingTeam: newBowlingTeam,
-        target: target,
+        currentBattingTeam: resolvedBattingTeam,
+        bowlingTeam: resolvedBowlingTeam,
+        target: target ?? null,
         currentOver: 0,
         currentBall: 0,
         updatedAt: new Date()

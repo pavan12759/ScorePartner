@@ -20,6 +20,7 @@ import 'package:intl/intl.dart';
 import '../../../data/models/match_model.dart';
 import '../../../data/services/firebase_data_service.dart';
 import '../../../data/services/player_search_service.dart';
+import '../../../data/services/test_match_engine.dart';
 import '../../providers/auth_provider.dart';
 import '../matches/live_scoring_screen.dart';
 import '../matches/match_detail_screen.dart';
@@ -490,36 +491,41 @@ https://scorepartner.in/tournament/${t.id}
             ),
           ],
         ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              width: 220.w,
-              height: 220.h,
-              padding: EdgeInsets.all(10.w),
-              decoration: BoxDecoration(
-                color: ThemeHelper.of(context).cardBg,
-                borderRadius: BorderRadius.circular(12.r),
-                border: Border.all(color: ThemeHelper.of(context).dividerColor!),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                constraints: BoxConstraints(maxWidth: 220.w, maxHeight: 220.w),
+                padding: EdgeInsets.all(10.w),
+                decoration: BoxDecoration(
+                  color: ThemeHelper.of(context).cardBg,
+                  borderRadius: BorderRadius.circular(12.r),
+                  border: Border.all(color: ThemeHelper.of(context).dividerColor!),
+                ),
+                child: FittedBox(
+                  fit: BoxFit.contain,
+                  child: QrImageView(
+                    data: 'https://scorepartner.in/tournament/${_tournament.id}',
+                    version: QrVersions.auto,
+                    size: 200.sp,
+                  ),
+                ),
               ),
-              child: QrImageView(
-                data: 'https://scorepartner.in/tournament/${_tournament.id}',
-                version: QrVersions.auto,
-                size: 200.sp,
+              SizedBox(height: 12.h),
+              Text(
+                'Tournament ID: ${_tournament.id}',
+                style: TextStyle(fontSize: 11.sp, color: ThemeHelper.of(context).textSecondary),
+                textAlign: TextAlign.center,
               ),
-            ),
-            SizedBox(height: 12.h),
-            Text(
-              'Tournament ID: ${_tournament.id}',
-              style: TextStyle(fontSize: 11.sp, color: ThemeHelper.of(context).textSecondary),
-              textAlign: TextAlign.center,
-            ),
-            SizedBox(height: 8.h),
-            const Text(
-              'Scan to join tournament',
-              style: TextStyle(color: AppTheme.primaryOrange, fontWeight: FontWeight.bold),
-            ),
-          ],
+              SizedBox(height: 8.h),
+              const Text(
+                'Scan to join tournament',
+                style: TextStyle(color: AppTheme.primaryOrange, fontWeight: FontWeight.bold),
+                textAlign: TextAlign.center,
+              ),
+            ],
+          ),
         ),
         actions: [
           TextButton(
@@ -1656,7 +1662,11 @@ https://scorepartner.in/tournament/${t.id}
                         child: FittedBox(
                           fit: BoxFit.scaleDown,
                           child: Text(
-                            oversCount > 0 ? '$roundName • ${oversCount} Ov' : roundName,
+                            (match?.matchFormat == 'Test' || _tournament.matchFormat == 'Test')
+                                ? (match != null && isLive
+                                    ? '$roundName • ${TestMatchEngine.daySessionLabel(match)}'
+                                    : '$roundName • ${match?.matchDurationDays ?? 5}d Test')
+                                : (oversCount > 0 ? '$roundName • ${oversCount} Ov' : roundName),
                             style: TextStyle(
                               fontSize: 9.5.sp,
                               fontWeight: FontWeight.w600,
@@ -1687,6 +1697,8 @@ https://scorepartner.in/tournament/${t.id}
                         teamId: fixture.team1Id,
                         teamName: fixture.team1Name,
                         teamModel: team1,
+                        match: match,
+                        teamKey: 'team1',
                         teamScore: team1MatchScore,
                         staticScore: fixture.team1Score,
                         isBatting: isTeam1Batting,
@@ -1709,6 +1721,8 @@ https://scorepartner.in/tournament/${t.id}
                         teamId: fixture.team2Id,
                         teamName: fixture.team2Name,
                         teamModel: team2,
+                        match: match,
+                        teamKey: 'team2',
                         teamScore: team2MatchScore,
                         staticScore: fixture.team2Score,
                         isBatting: isTeam2Batting,
@@ -1856,7 +1870,9 @@ https://scorepartner.in/tournament/${t.id}
       icon = Icons.flash_on_rounded;
 
       if (match != null) {
-        if (match.currentInnings == 2 && match.target != null && match.target! > 0) {
+        if (match.matchFormat == 'Test') {
+          message = TestMatchEngine.computeSituation(match).headline;
+        } else if (match.currentInnings == 2 && match.target != null && match.target! > 0) {
           final runsReq = match.runsRequired;
           final ballsRem = match.ballsRemaining;
           if (runsReq <= 0) {
@@ -1881,18 +1897,22 @@ https://scorepartner.in/tournament/${t.id}
       icon = Icons.emoji_events;
 
       if (match != null) {
-        final winner = match.winnerTeam;
-        final margin = match.winningMargin;
-        if (winner == 'Match Tied') {
-          message = 'Match Tied';
-        } else if (winner != null && winner.isNotEmpty) {
-          message = margin.isNotEmpty ? '$winner won by $margin' : '$winner won';
-        } else if (match.result != null && match.result!.winner.isNotEmpty) {
-          message = match.result!.margin.isNotEmpty
-              ? '${match.result!.winner} won by ${match.result!.margin}'
-              : '${match.result!.winner} won';
+        if (match.matchFormat == 'Test') {
+          message = TestMatchEngine.formatMatchResult(match);
         } else {
-          message = 'Match Completed';
+          final winner = match.winnerTeam;
+          final margin = match.winningMargin;
+          if (winner == 'Match Tied') {
+            message = 'Match Tied';
+          } else if (winner != null && winner.isNotEmpty) {
+            message = margin.isNotEmpty ? '$winner won by $margin' : '$winner won';
+          } else if (match.result != null && match.result!.winner.isNotEmpty) {
+            message = match.result!.margin.isNotEmpty
+                ? '${match.result!.winner} won by ${match.result!.margin}'
+                : '${match.result!.winner} won';
+          } else {
+            message = 'Match Completed';
+          }
         }
       } else if (fixture.winnerId != null && fixture.winnerId!.isNotEmpty) {
         final winnerName = fixture.winnerId == fixture.team1Id ? fixture.team1Name : fixture.team2Name;
@@ -1958,6 +1978,8 @@ https://scorepartner.in/tournament/${t.id}
     required String teamId,
     required String teamName,
     TeamModel? teamModel,
+    MatchModel? match,
+    String? teamKey,
     TeamScore? teamScore,
     String? staticScore,
     required bool isBatting,
@@ -1975,6 +1997,35 @@ https://scorepartner.in/tournament/${t.id}
     }
 
     Widget buildScoreWidget() {
+      if (match != null && match.matchFormat == 'Test' && teamKey != null) {
+        final teamInns = TestMatchEngine.resolveInnings(match)
+            .where((i) => i.teamKey == teamKey)
+            .toList();
+        if (teamInns.isEmpty && !isBatting) {
+          return isUpcoming
+              ? Text('-', style: TextStyle(fontSize: 13.sp, fontWeight: FontWeight.w600, color: th.textSecondary))
+              : Text('Yet to bat', style: TextStyle(fontSize: 11.sp, fontWeight: FontWeight.w600, fontStyle: FontStyle.italic, color: th.textSecondary.withOpacity(0.8)));
+        }
+        return Row(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.baseline,
+          textBaseline: TextBaseline.alphabetic,
+          children: [
+            Text(
+              TestMatchEngine.groupedTeamScoreDisplay(match, teamKey),
+              style: TextStyle(
+                fontSize: 13.sp,
+                fontWeight: FontWeight.w800,
+                color: isWinner ? (th.isDark ? Colors.amberAccent : AppTheme.primaryOrange) : (isBatting ? AppTheme.primaryOrange : th.textPrimary),
+              ),
+            ),
+            if (isBatting && teamScore != null) ...[
+              SizedBox(width: 3.w),
+              Text('(${teamScore.oversDisplay})', style: TextStyle(fontSize: 10.sp, fontWeight: FontWeight.w500, color: th.textSecondary)),
+            ],
+          ],
+        );
+      }
       // 1. Live/streamed Match score
       if (teamScore != null) {
         final hasBatted = teamScore.runs > 0 || teamScore.wickets > 0 || teamScore.overs > 0;
@@ -2202,16 +2253,22 @@ https://scorepartner.in/tournament/${t.id}
     // Admin Actions
     showModalBottomSheet(
       context: context,
-      builder: (context) => Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            padding: EdgeInsets.all(16.w),
-            child: Text(
-              '${fixture.team1Name} vs ${fixture.team2Name}',
-              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16.sp),
-            ),
-          ),
+      isScrollControlled: true,
+      builder: (context) => SafeArea(
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                padding: EdgeInsets.all(16.w),
+                child: Text(
+                  '${fixture.team1Name} vs ${fixture.team2Name}',
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16.sp),
+                ),
+              ),
           const Divider(),
           if (!isCompleted)
              ListTile(
@@ -2252,7 +2309,9 @@ https://scorepartner.in/tournament/${t.id}
               _confirmDeleteFixture(fixture);
             },
           ),
-        ],
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -2350,6 +2409,8 @@ https://scorepartner.in/tournament/${t.id}
     if (matchConfig == null) return; // User cancelled
 
     final matchOvers = matchConfig['overs'] as int;
+    final matchDurationDays = (matchConfig['matchDurationDays'] as int?) ?? 5;
+    final reserveDays = (matchConfig['reserveDays'] as int?) ?? 0;
     final matchVenue = matchConfig['venue'] as String? ?? fixture.venue ?? _tournament.location;
     final matchLatitude = matchConfig['latitude'] as double?;
     final matchLongitude = matchConfig['longitude'] as double?;
@@ -2414,6 +2475,19 @@ https://scorepartner.in/tournament/${t.id}
       matchType: _tournament.ballType,
       oversPerSide: matchOvers,
       matchFormat: _tournament.matchFormat,
+      matchDurationDays: _tournament.matchFormat == 'Test' ? matchDurationDays : 1,
+      reserveDays: _tournament.matchFormat == 'Test' ? reserveDays : 0,
+      testInnings: _tournament.matchFormat == 'Test'
+          ? [
+              TestInningsData(
+                inningsNumber: 1,
+                teamKey: currentBattingTeam,
+                teamId: currentBattingTeam == 'team1' ? fixture.team1Id : fixture.team2Id,
+                teamName: currentBattingTeam == 'team1' ? fixture.team1Name : fixture.team2Name,
+                teamInningsNumber: 1,
+              ),
+            ]
+          : const [],
       powerplayConfig: _tournament.matchFormat == 'Custom' && _tournament.powerPlayOvers > 0
           ? [
               PowerplayPhase(name: 'Powerplay', startOver: 1, endOver: _tournament.powerPlayOvers, maxFieldersOutside: 2),
@@ -4157,8 +4231,15 @@ https://scorepartner.in/tournament/${t.id}
           children: [
             Icon(icon, color: ThemeHelper.of(context).textSecondary, size: 20.sp),
             SizedBox(width: 12.w),
-            Text(title, style: TextStyle(color: ThemeHelper.of(context).textSecondary, fontWeight: FontWeight.w500, fontSize: 13.sp)),
-            Spacer(),
+            Expanded(
+              child: Text(
+                title,
+                style: TextStyle(color: ThemeHelper.of(context).textSecondary, fontWeight: FontWeight.w500, fontSize: 13.sp),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+            SizedBox(width: 8.w),
             Text('No data', style: TextStyle(color: ThemeHelper.of(context).textSecondary, fontSize: 12.sp)),
           ],
         ),
@@ -4475,38 +4556,45 @@ https://scorepartner.in/tournament/${t.id}
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Container(
-                      padding: EdgeInsets.symmetric(horizontal: 14.w, vertical: 6.h),
-                      decoration: BoxDecoration(
-                        gradient: const LinearGradient(
-                          colors: [Color(0xFFFFD700), Color(0xFFFFA000)],
-                        ),
-                        borderRadius: BorderRadius.circular(20.r),
-                        boxShadow: [
-                          BoxShadow(
-                            color: const Color(0xFFFFD700).withValues(alpha: 0.3),
-                            blurRadius: 8,
-                          ),
-                        ],
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(Icons.emoji_events_rounded, size: 14.sp, color: const Color(0xFF451A03)),
-                          SizedBox(width: 5.w),
-                          Text(
-                            'TOURNAMENT MVP 👑',
-                            style: TextStyle(
-                              color: const Color(0xFF451A03),
-                              fontSize: 11.sp,
-                              fontWeight: FontWeight.w900,
-                              letterSpacing: 1.1,
+                    Flexible(
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerLeft,
+                        child: Container(
+                          padding: EdgeInsets.symmetric(horizontal: 14.w, vertical: 6.h),
+                          decoration: BoxDecoration(
+                            gradient: const LinearGradient(
+                              colors: [Color(0xFFFFD700), Color(0xFFFFA000)],
                             ),
+                            borderRadius: BorderRadius.circular(20.r),
+                            boxShadow: [
+                              BoxShadow(
+                                color: const Color(0xFFFFD700).withValues(alpha: 0.3),
+                                blurRadius: 8,
+                              ),
+                            ],
                           ),
-                        ],
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(Icons.emoji_events_rounded, size: 14.sp, color: const Color(0xFF451A03)),
+                              SizedBox(width: 5.w),
+                              Text(
+                                'TOURNAMENT MVP 👑',
+                                style: TextStyle(
+                                  color: const Color(0xFF451A03),
+                                  fontSize: 11.sp,
+                                  fontWeight: FontWeight.w900,
+                                  letterSpacing: 1.1,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
                       ),
                     ),
-                    if (hasData && mvp != null && mvp.matches > 0)
+                    if (hasData && mvp != null && mvp.matches > 0) ...[
+                      SizedBox(width: 8.w),
                       Container(
                         padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 4.h),
                         decoration: BoxDecoration(
@@ -4523,6 +4611,7 @@ https://scorepartner.in/tournament/${t.id}
                           ),
                         ),
                       ),
+                    ],
                   ],
                 ),
                 SizedBox(height: 18.h),
@@ -6212,29 +6301,33 @@ void _navigateToOrganizerProfile(String organizerId) async {
       builder: (context) => Dialog(
         backgroundColor: Colors.transparent,
         insetPadding: EdgeInsets.symmetric(horizontal: 14.w, vertical: 24.h),
-        child: Container(
-          width: 360.w,
-          decoration: BoxDecoration(
-            color: ThemeHelper.of(context).cardBg,
-            borderRadius: BorderRadius.circular(24.r),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withOpacity(0.2),
-                blurRadius: 20,
-                offset: Offset(0, 8),
-              ),
-            ],
-          ),
-          clipBehavior: Clip.antiAlias,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              // Large Photo
-              Stack(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxWidth: 360.w),
+          child: Container(
+            decoration: BoxDecoration(
+              color: ThemeHelper.of(context).cardBg,
+              borderRadius: BorderRadius.circular(24.r),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withOpacity(0.2),
+                  blurRadius: 20,
+                  offset: Offset(0, 8),
+                ),
+              ],
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
                 children: [
-                  Container(
-                    height: 420.h,
-                    width: double.infinity,
+                  // Large Photo
+                  Stack(
+                    children: [
+                      Container(
+                        height: 420.h < MediaQuery.of(context).size.height * 0.45
+                            ? 420.h
+                            : MediaQuery.of(context).size.height * 0.45,
+                        width: double.infinity,
                     decoration: BoxDecoration(
                       image: imageProvider != null
                           ? DecorationImage(image: imageProvider, fit: BoxFit.cover)
@@ -6306,15 +6399,20 @@ void _navigateToOrganizerProfile(String organizerId) async {
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        Text(
-                          item.title.toUpperCase(),
-                          style: TextStyle(
-                            color: AppTheme.primaryOrange,
-                            fontWeight: FontWeight.w900,
-                            fontSize: 10.sp,
-                            letterSpacing: 1.0,
+                        Expanded(
+                          child: Text(
+                            item.title.toUpperCase(),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: AppTheme.primaryOrange,
+                              fontWeight: FontWeight.w900,
+                              fontSize: 10.sp,
+                              letterSpacing: 1.0,
+                            ),
                           ),
                         ),
+                        SizedBox(width: 8.w),
                         Text(
                           DateFormat('dd MMM yyyy').format(item.createdAt),
                           style: TextStyle(color: ThemeHelper.of(context).textSecondary, fontSize: 10.sp, fontWeight: FontWeight.bold),
@@ -6381,6 +6479,8 @@ void _navigateToOrganizerProfile(String organizerId) async {
                 ),
               ),
             ],
+              ),
+            ),
           ),
         ),
       ),

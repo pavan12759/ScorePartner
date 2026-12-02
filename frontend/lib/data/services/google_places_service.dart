@@ -37,6 +37,10 @@ class PlaceDetails {
 /// Service for Google Places API calls
 class GooglePlacesService {
   static const String _baseUrl = 'https://maps.googleapis.com/maps/api/place';
+  static const String _apiBaseUrl = String.fromEnvironment(
+    'API_BASE_URL',
+    defaultValue: 'http://localhost:5000/api',
+  );
 
   // TODO: Replace with your actual API key
   static const String _apiKey = 'AIzaSyBtTSPe_sYeFGhxyLkyE3QH8Bc8ykYV37o';
@@ -49,6 +53,15 @@ class GooglePlacesService {
   ));
 
   static final GooglePlacesService instance = GooglePlacesService._();
+
+  String _buildRequestUrl(Uri uri) {
+    final targetUrl = uri.toString();
+    if (!kIsWeb) return targetUrl;
+    final base = _apiBaseUrl.endsWith('/')
+        ? _apiBaseUrl.substring(0, _apiBaseUrl.length - 1)
+        : _apiBaseUrl;
+    return '$base/proxy?url=${Uri.encodeComponent(targetUrl)}';
+  }
 
   /// Search for places using Google Places Autocomplete API
   /// Biased towards India and prioritizes cricket grounds/stadiums
@@ -69,12 +82,7 @@ class GooglePlacesService {
       };
 
       final uri = Uri.parse('$_baseUrl/autocomplete/json').replace(queryParameters: queryParams);
-      String requestUrl = uri.toString();
-      
-      if (kIsWeb) {
-        // Use our local Node.js backend proxy to completely bypass CORS 
-        requestUrl = 'http://localhost:5000/api/proxy?url=${Uri.encodeComponent(requestUrl)}';
-      }
+      final requestUrl = _buildRequestUrl(uri);
 
       final response = await _dio.get(requestUrl);
 
@@ -118,12 +126,7 @@ class GooglePlacesService {
       };
 
       final uri = Uri.parse('$_baseUrl/details/json').replace(queryParameters: queryParams);
-      String requestUrl = uri.toString();
-      
-      if (kIsWeb) {
-        // Use our local Node.js backend proxy to completely bypass CORS
-        requestUrl = 'http://localhost:5000/api/proxy?url=${Uri.encodeComponent(requestUrl)}';
-      }
+      final requestUrl = _buildRequestUrl(uri);
 
       final response = await _dio.get(requestUrl);
 

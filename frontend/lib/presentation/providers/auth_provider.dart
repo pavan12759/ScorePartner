@@ -70,6 +70,9 @@ class AuthProvider extends ChangeNotifier {
     _setLoading(true);
     try {
       await _authService.signInWithPhone(phoneNumber);
+      if (_authService.currentUser != null) {
+        _user = _authService.currentUser;
+      }
       // Pass phone number as verification ID for OTP flow
       onVerificationId(phoneNumber); 
       _clearError();
@@ -198,6 +201,7 @@ class AuthProvider extends ChangeNotifier {
       _clearError();
     } catch (e) {
       _setError(e.toString());
+      rethrow;
     }
     _setLoading(false);
   }

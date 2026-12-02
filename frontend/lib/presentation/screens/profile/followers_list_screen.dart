@@ -145,6 +145,8 @@ class _FollowersListScreenState extends State<FollowersListScreen> {
           ),
           title: Text(
             user.name,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
             style: TextStyle(
               fontWeight: FontWeight.bold,
               color: ThemeHelper.of(context).textPrimary,
@@ -152,6 +154,8 @@ class _FollowersListScreenState extends State<FollowersListScreen> {
           ),
           subtitle: Text(
             user.role.isNotEmpty ? user.role : 'Player',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
             style: TextStyle(
               color: ThemeHelper.of(context).textSecondary,
             ),

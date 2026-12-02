@@ -41,17 +41,37 @@ function updateUI(matchData) {
     animateValue('team1-name', matchData.team1Name || 'TEAM A');
     animateValue('team2-name', matchData.team2Name || 'TEAM B');
 
-    // Score logic
+    // Score logic (supports multi-innings & declared indicator for Test matches)
     const t1Score = matchData.team1Score || {};
     const t2Score = matchData.team2Score || {};
+    const isTest = matchData.matchFormat === 'Test';
 
-    animateValue('team1-runs', t1Score.runs || 0);
-    animateValue('team1-wickets', t1Score.wickets || 0);
-    animateValue('team1-overs', `(${(t1Score.overs || 0).toFixed(1)})`);
+    if (isTest && Array.isArray(matchData.testInnings) && matchData.testInnings.length > 0) {
+        const formatCompact = (inn) => {
+            const sc = inn.score || {};
+            const isDecl = inn.status === 'declared' || sc.isDeclared;
+            const fo = inn.isFollowOn ? ' (f/o)' : '';
+            if (isDecl) return `${sc.runs || 0}/${sc.wickets || 0}d${fo}`;
+            if ((sc.wickets || 0) >= 10 && inn.status === 'completed') return `${sc.runs || 0}${fo}`;
+            return `${sc.runs || 0}/${sc.wickets || 0}${fo}`;
+        };
+        const t1Inns = matchData.testInnings.filter(i => i.teamKey === 'team1');
+        const t2Inns = matchData.testInnings.filter(i => i.teamKey === 'team2');
+        animateValue('team1-runs', t1Inns.length ? t1Inns.map(formatCompact).join(' & ') : (t1Score.runs || 0));
+        animateValue('team1-wickets', t1Inns.length ? '' : (t1Score.wickets || 0));
+        animateValue('team1-overs', isTeam1Batting ? `(${(t1Score.overs || 0).toFixed(1)})` : '');
+        animateValue('team2-runs', t2Inns.length ? t2Inns.map(formatCompact).join(' & ') : (t2Score.runs || 0));
+        animateValue('team2-wickets', t2Inns.length ? '' : (t2Score.wickets || 0));
+        animateValue('team2-overs', !isTeam1Batting ? `(${(t2Score.overs || 0).toFixed(1)})` : '');
+    } else {
+        animateValue('team1-runs', t1Score.runs || 0);
+        animateValue('team1-wickets', `${t1Score.wickets || 0}${t1Score.isDeclared ? 'd' : ''}`);
+        animateValue('team1-overs', `(${(t1Score.overs || 0).toFixed(1)})`);
 
-    animateValue('team2-runs', t2Score.runs || 0);
-    animateValue('team2-wickets', t2Score.wickets || 0);
-    animateValue('team2-overs', `(${(t2Score.overs || 0).toFixed(1)})`);
+        animateValue('team2-runs', t2Score.runs || 0);
+        animateValue('team2-wickets', `${t2Score.wickets || 0}${t2Score.isDeclared ? 'd' : ''}`);
+        animateValue('team2-overs', `(${(t2Score.overs || 0).toFixed(1)})`);
+    }
 
     // Dim inactive team
     if (isTeam1Batting) {
@@ -68,8 +88,12 @@ function updateUI(matchData) {
         badge.innerText = 'MATCH COMPLETE';
         badge.style.animation = 'none';
         badge.style.background = 'var(--success)';
+    } else if (isTest && matchData.playState === 'stumps') {
+        badge.innerText = `DAY ${matchData.stumpsDay || matchData.currentDay || 1} STUMPS`;
+        badge.style.animation = 'none';
+        badge.style.background = '#d97706';
     } else {
-        badge.innerText = 'LIVE';
+        badge.innerText = isTest ? `LIVE • DAY ${matchData.currentDay || 1} S${matchData.currentSession || 1}` : 'LIVE';
         badge.style.animation = 'pulse 2s infinite';
         badge.style.background = 'var(--danger)';
     }
@@ -105,21 +129,47 @@ function updateUI(matchData) {
     const bOvers = `${bowler.overs || 0}.${bowler.balls || 0}`;
     animateValue('bowler-overs', bOvers);
 
-    // Match Context (Target, Innings)
-    let contextText = `Innings ${matchData.currentInnings || 1}`;
-    if (matchData.currentInnings === 2 && matchData.target) {
-        const required = matchData.target - currentScore.runs;
-        contextText = `Need ${required} runs`;
+    // Match Context (Target, Team-specific Innings, Aggregate Lead/Trail)
+    const activeTeamName = isTeam1Batting ? (matchData.team1Name || 'Team A') : (matchData.team2Name || 'Team B');
+    let contextText = `${activeTeamName} – ${(matchData.currentInnings || 1) >= 3 ? '2nd' : '1st'} Innings`;
+    if (isTest) {
+        let t1Total = (t1Score.runs || 0) + (matchData.team1FirstInningsScore?.runs || 0);
+        let t2Total = (t2Score.runs || 0) + (matchData.team2FirstInningsScore?.runs || 0);
+        if (Array.isArray(matchData.testInnings) && matchData.testInnings.length > 0) {
+            t1Total = matchData.testInnings.filter(i => i.teamKey === 'team1').reduce((s, i) => s + (i.score?.runs || 0), 0);
+            t2Total = matchData.testInnings.filter(i => i.teamKey === 'team2').reduce((s, i) => s + (i.score?.runs || 0), 0);
+        }
+        const batTotal = isTeam1Batting ? t1Total : t2Total;
+        const bowlTotal = isTeam1Batting ? t2Total : t1Total;
+        const diff = batTotal - bowlTotal;
+        if ((matchData.currentInnings || 1) === 4 && matchData.target) {
+            const needed = Math.max(0, matchData.target - (currentScore.runs || 0));
+            contextText = `${activeTeamName} need ${needed} runs`;
+        } else if ((matchData.currentInnings || 1) > 1) {
+            contextText = diff === 0
+                ? 'Scores level'
+                : (diff > 0 ? `${activeTeamName} lead by ${diff}` : `${activeTeamName} trail by ${-diff}`);
+        }
+    } else {
+        contextText = `${activeTeamName} Batting`;
+        if (matchData.currentInnings === 2 && matchData.target) {
+            const required = matchData.target - (currentScore.runs || 0);
+            contextText = `Need ${required} runs`;
+        }
     }
     if (matchData.status === 'completed') {
-        contextText = matchData.result?.margin || 'Match Over';
+        contextText = matchData.result?.winner && matchData.result?.margin
+            ? `${matchData.result.winner} won by ${matchData.result.margin}`
+            : (matchData.result?.margin || 'Match Over');
     }
     animateValue('target-info', contextText);
 
-    // Recent Balls
+    // Recent Balls (skip system events, show current innings deliveries)
     const recentBallsContainer = document.getElementById('recent-balls');
     recentBallsContainer.innerHTML = '';
-    const recentEvents = (matchData.ballByBall || []).slice(-6); // Get last 6 balls
+    const recentEvents = (matchData.ballByBall || [])
+        .filter(b => b && b.battingTeam !== 'SYSTEM' && (!b.eventType || b.eventType === 'ball'))
+        .slice(-6);
     recentEvents.forEach(ball => {
         const div = document.createElement('div');
         div.className = 'ball-bubble';

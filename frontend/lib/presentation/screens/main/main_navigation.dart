@@ -87,7 +87,6 @@ class _MainNavigationState extends State<MainNavigation> with WidgetsBindingObse
       bottomNavigationBar: FloatingBottomNavBar(
         currentIndex: _currentIndex,
         onTap: (index) => setState(() => _currentIndex = index),
-        horizontalMargin: 50,
         bottomMargin: 20,
         items: const [
           // Home

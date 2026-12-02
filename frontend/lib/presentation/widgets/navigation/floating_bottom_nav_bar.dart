@@ -132,14 +132,17 @@ class FloatingBottomNavBar extends StatelessWidget {
               mainAxisAlignment: MainAxisAlignment.spaceEvenly,
               children: List.generate(
                 items.length,
-                (index) => _NavItemButton(
-                  item: items[index],
-                  isActive: currentIndex == index,
-                  onTap: () => onTap(index),
-                  activeBackgroundColor: activeBgColor,
-                  activeIconColor: activeIconCol,
-                  inactiveIconColor: inactiveIconCol,
-                ),
+                (index) {
+                  final button = _NavItemButton(
+                    item: items[index],
+                    isActive: currentIndex == index,
+                    onTap: () => onTap(index),
+                    activeBackgroundColor: activeBgColor,
+                    activeIconColor: activeIconCol,
+                    inactiveIconColor: inactiveIconCol,
+                  );
+                  return currentIndex == index ? Flexible(child: button) : button;
+                },
               ),
             ),
           ),

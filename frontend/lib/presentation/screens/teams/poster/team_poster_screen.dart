@@ -277,10 +277,11 @@ class _TeamPosterScreenState extends State<TeamPosterScreen> {
                 20.w,
                 MediaQuery.of(context).viewInsets.bottom + 24.h,
               ),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
                   Center(
                     child: Container(
                       width: 40.w,
@@ -377,6 +378,7 @@ class _TeamPosterScreenState extends State<TeamPosterScreen> {
                     setState(() {});
                   }),
                 ],
+                ),
               ),
             );
           },

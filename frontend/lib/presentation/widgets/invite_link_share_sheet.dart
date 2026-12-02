@@ -240,18 +240,26 @@ class _InviteLinkShareSheetState extends State<InviteLinkShareSheet> {
                         children: [
                           Icon(Icons.check_circle, color: Colors.green, size: 16.sp),
                           SizedBox(width: 6.w),
-                          Text(
-                            'Link Active',
-                            style: TextStyle(
-                              fontSize: 12.sp,
-                              fontWeight: FontWeight.w600,
-                              color: Colors.green,
+                          Expanded(
+                            child: Text(
+                              'Link Active',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 12.sp,
+                                fontWeight: FontWeight.w600,
+                                color: Colors.green,
+                              ),
                             ),
                           ),
-                          const Spacer(),
-                          Text(
-                            _formatExpiry(),
-                            style: TextStyle(fontSize: 11.sp, color: Colors.grey[500]),
+                          SizedBox(width: 8.w),
+                          Flexible(
+                            child: Text(
+                              _formatExpiry(),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(fontSize: 11.sp, color: Colors.grey[500]),
+                            ),
                           ),
                         ],
                       ),

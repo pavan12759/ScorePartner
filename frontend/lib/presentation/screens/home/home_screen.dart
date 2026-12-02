@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb, visibleForTesting;
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:provider/provider.dart';
@@ -13,6 +14,7 @@ import '../../providers/theme_provider.dart';
 import '../chat/chat_list_screen.dart';
 import '../notifications/notifications_screen.dart';
 import 'package:google_fonts/google_fonts.dart';
+import '../../widgets/get_app_sheet.dart';
 import '../../widgets/state/scorepartner_skeleton.dart';
 import '../../widgets/state/scorepartner_empty_state.dart';
 import '../../widgets/state/scorepartner_error_state.dart';
@@ -21,6 +23,60 @@ import '../../../core/utils/app_responsive.dart';
 
 class HomeScreen extends StatelessWidget {
   const HomeScreen({super.key});
+
+  @visibleForTesting
+  static Widget buildTrailingAction(
+    BuildContext context, {
+    bool isWeb = kIsWeb,
+  }) {
+    if (isWeb) {
+      return const GetAppButton();
+    }
+
+    // Custom Unique "Cricket Chat" Icon
+    return InkWell(
+      onTap: () {
+        Navigator.push(
+          context,
+          MaterialPageRoute(builder: (_) => const ChatListScreen()),
+        );
+      },
+      borderRadius: BorderRadius.circular(50.r),
+      child: Container(
+        margin: EdgeInsets.symmetric(horizontal: 8.w),
+        padding: EdgeInsets.all(8.w),
+        child: Stack(
+          clipBehavior: Clip.none,
+          children: [
+            Icon(Icons.chat_bubble_outline_rounded, color: AppTheme.primaryOrange, size: 25.sp),
+            Positioned(
+              top: -5,
+              right: -5,
+              child: Container(
+                padding: EdgeInsets.all(2.w),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  shape: BoxShape.circle,
+                  border: Border.all(color: Colors.white, width: 1.w),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withOpacity(0.1),
+                      blurRadius: 2,
+                      offset: Offset(0, 1),
+                    ),
+                  ],
+                ),
+                child: Transform.rotate(
+                  angle: -0.2,
+                  child: Icon(Icons.sports_cricket, color: AppTheme.primaryOrange, size: 14.sp),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -125,49 +181,7 @@ class HomeScreen extends StatelessWidget {
             },
           ),
           
-          // Custom Unique "Cricket Chat" Icon
-          InkWell(
-            onTap: () {
-               Navigator.push(
-                context,
-                MaterialPageRoute(builder: (_) => const ChatListScreen()),
-              );
-            },
-            borderRadius: BorderRadius.circular(50.r),
-            child: Container(
-              margin: EdgeInsets.symmetric(horizontal: 8.w),
-              padding: EdgeInsets.all(8.w),
-              child: Stack(
-                clipBehavior: Clip.none,
-                children: [
-                   Icon(Icons.chat_bubble_outline_rounded, color: AppTheme.primaryOrange, size: 25.sp),
-                   Positioned(
-                     top: -5,
-                     right: -5,
-                     child: Container(
-                       padding: EdgeInsets.all(2.w),
-                       decoration: BoxDecoration(
-                         color: Colors.white,
-                         shape: BoxShape.circle,
-                         border: Border.all(color: Colors.white, width: 1.w),
-                         boxShadow: [
-                           BoxShadow(
-                            color: Colors.black.withOpacity(0.1),
-                            blurRadius: 2,
-                            offset: Offset(0, 1),
-                           )
-                         ]
-                       ),
-                       child: Transform.rotate(
-                         angle: -0.2,
-                         child: Icon(Icons.sports_cricket, color: AppTheme.primaryOrange, size: 14.sp),
-                       ),
-                     ),
-                   ),
-                ],
-              ),
-            ),
-          ),
+          buildTrailingAction(context),
         ],
 
       ),
@@ -493,26 +507,33 @@ class HomeScreen extends StatelessWidget {
     showModalBottomSheet(
       context: context,
       backgroundColor: Colors.transparent,
-      builder: (context) => Container(
-        padding: EdgeInsets.all(24.w),
-        decoration: BoxDecoration(
-          color: Theme.of(context).cardColor,
-          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Choose Theme',
-              style: TextStyle(fontSize: 20.sp, fontWeight: FontWeight.bold),
+      isScrollControlled: true,
+      builder: (context) => Material(
+        color: Theme.of(context).cardColor,
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+        clipBehavior: Clip.antiAlias,
+        child: Padding(
+          padding: EdgeInsets.all(24.w),
+          child: SafeArea(
+            top: false,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Choose Theme',
+                    style: TextStyle(fontSize: 20.sp, fontWeight: FontWeight.bold),
+                  ),
+                  SizedBox(height: 20.h),
+                  _buildThemeOption(context, 'Light', Icons.light_mode, themeProvider.themeMode == ThemeMode.light, ThemeMode.light),
+                  _buildThemeOption(context, 'Dark', Icons.dark_mode, themeProvider.themeMode == ThemeMode.dark, ThemeMode.dark),
+                  _buildThemeOption(context, 'System', Icons.settings_suggest, themeProvider.themeMode == ThemeMode.system, ThemeMode.system),
+                  SizedBox(height: 16.h),
+                ],
+              ),
             ),
-            SizedBox(height: 20.h),
-            _buildThemeOption(context, 'Light', Icons.light_mode, themeProvider.themeMode == ThemeMode.light, ThemeMode.light),
-            _buildThemeOption(context, 'Dark', Icons.dark_mode, themeProvider.themeMode == ThemeMode.dark, ThemeMode.dark),
-            _buildThemeOption(context, 'System', Icons.settings_suggest, themeProvider.themeMode == ThemeMode.system, ThemeMode.system),
-            SizedBox(height: 16.h),
-          ],
+          ),
         ),
       ),
     );
@@ -550,34 +571,41 @@ class HomeScreen extends StatelessWidget {
     showModalBottomSheet(
       context: context,
       backgroundColor: Colors.transparent,
-      builder: (context) => Container(
-        padding: EdgeInsets.all(24.w),
-        decoration: BoxDecoration(
-          color: Theme.of(context).bottomSheetTheme.backgroundColor,
-          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Select Language',
-              style: TextStyle(fontSize: 20.sp, fontWeight: FontWeight.bold),
+      isScrollControlled: true,
+      builder: (context) => Material(
+        color: Theme.of(context).bottomSheetTheme.backgroundColor,
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+        clipBehavior: Clip.antiAlias,
+        child: Padding(
+          padding: EdgeInsets.all(24.w),
+          child: SafeArea(
+            top: false,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Select Language',
+                    style: TextStyle(fontSize: 20.sp, fontWeight: FontWeight.bold),
+                  ),
+                  SizedBox(height: 20.h),
+                  ...languages.map((lang) => ListTile(
+                    leading: Text(lang['flag']!, style: TextStyle(fontSize: 24.sp)),
+                    title: Text(lang['name']!),
+                    trailing: lang['name'] == 'English' ? Icon(Icons.check_circle, color: AppTheme.primaryOrange) : null,
+                    onTap: () {
+                      Navigator.pop(context);
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(content: Text('${lang['name']} selected')),
+                      );
+                    },
+                  )),
+                  SizedBox(height: 16.h),
+                ],
+              ),
             ),
-            SizedBox(height: 20.h),
-            ...languages.map((lang) => ListTile(
-              leading: Text(lang['flag']!, style: TextStyle(fontSize: 24.sp)),
-              title: Text(lang['name']!),
-              trailing: lang['name'] == 'English' ? Icon(Icons.check_circle, color: AppTheme.primaryOrange) : null,
-              onTap: () {
-                Navigator.pop(context);
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(content: Text('${lang['name']} selected')),
-                );
-              },
-            )),
-            SizedBox(height: 16.h),
-          ],
+          ),
         ),
       ),
     );
@@ -587,26 +615,33 @@ class HomeScreen extends StatelessWidget {
     showModalBottomSheet(
       context: context,
       backgroundColor: Colors.transparent,
-      builder: (context) => Container(
-        padding: EdgeInsets.all(24.w),
-        decoration: BoxDecoration(
-          color: Theme.of(context).bottomSheetTheme.backgroundColor,
-          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Help & Support',
-              style: TextStyle(fontSize: 20.sp, fontWeight: FontWeight.bold),
+      isScrollControlled: true,
+      builder: (context) => Material(
+        color: Theme.of(context).bottomSheetTheme.backgroundColor,
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+        clipBehavior: Clip.antiAlias,
+        child: Padding(
+          padding: EdgeInsets.all(24.w),
+          child: SafeArea(
+            top: false,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Help & Support',
+                    style: TextStyle(fontSize: 20.sp, fontWeight: FontWeight.bold),
+                  ),
+                  SizedBox(height: 20.h),
+                  _buildHelpItem(Icons.question_answer_outlined, 'FAQs', 'Frequently asked questions'),
+                  _buildHelpItem(Icons.email_outlined, 'Contact Us', 'support@scorepartner.com'),
+                  _buildHelpItem(Icons.description_outlined, 'Terms of Service', 'Read our legal terms'),
+                  SizedBox(height: 16.h),
+                ],
+              ),
             ),
-            SizedBox(height: 20.h),
-            _buildHelpItem(Icons.question_answer_outlined, 'FAQs', 'Frequently asked questions'),
-            _buildHelpItem(Icons.email_outlined, 'Contact Us', 'support@scorepartner.com'),
-            _buildHelpItem(Icons.description_outlined, 'Terms of Service', 'Read our legal terms'),
-            SizedBox(height: 16.h),
-          ],
+          ),
         ),
       ),
     );
@@ -625,45 +660,51 @@ class HomeScreen extends StatelessWidget {
     showModalBottomSheet(
       context: context,
       backgroundColor: Colors.transparent,
+      isScrollControlled: true,
       builder: (context) => Container(
         padding: EdgeInsets.all(24.w),
         decoration: BoxDecoration(
           color: Theme.of(context).bottomSheetTheme.backgroundColor,
           borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
         ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              padding: EdgeInsets.all(16.w),
-              decoration: BoxDecoration(
-                color: AppTheme.primaryOrange.withOpacity(0.1),
-                shape: BoxShape.circle,
-              ),
-              child: Icon(Icons.sports_cricket, color: AppTheme.primaryOrange, size: 48.sp),
+        child: SafeArea(
+          top: false,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  padding: EdgeInsets.all(16.w),
+                  decoration: BoxDecoration(
+                    color: AppTheme.primaryOrange.withOpacity(0.1),
+                    shape: BoxShape.circle,
+                  ),
+                  child: Icon(Icons.sports_cricket, color: AppTheme.primaryOrange, size: 48.sp),
+                ),
+                SizedBox(height: 16.h),
+                Text(
+                  'ScorePartner',
+                  style: TextStyle(fontSize: 24.sp, fontWeight: FontWeight.bold),
+                ),
+                Text(
+                  'Version 1.0.0',
+                  style: TextStyle(color: Colors.grey, fontSize: 14.sp),
+                ),
+                SizedBox(height: 24.h),
+                Text(
+                  'ScorePartner is your ultimate cricket companion, designed to bring a premium, saga-like experience to every match you play and follow.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 14.sp, height: 1.5),
+                ),
+                SizedBox(height: 32.h),
+                Text(
+                  '© 2026 ScorePartner. All rights reserved.',
+                  style: TextStyle(color: Colors.grey, fontSize: 11.sp),
+                ),
+                SizedBox(height: 16.h),
+              ],
             ),
-            SizedBox(height: 16.h),
-            Text(
-              'ScorePartner',
-              style: TextStyle(fontSize: 24.sp, fontWeight: FontWeight.bold),
-            ),
-            Text(
-              'Version 1.0.0',
-              style: TextStyle(color: Colors.grey, fontSize: 14.sp),
-            ),
-            SizedBox(height: 24.h),
-            Text(
-              'ScorePartner is your ultimate cricket companion, designed to bring a premium, saga-like experience to every match you play and follow.',
-              textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 14.sp, height: 1.5),
-            ),
-            SizedBox(height: 32.h),
-            Text(
-              '© 2026 ScorePartner. All rights reserved.',
-              style: TextStyle(color: Colors.grey, fontSize: 11.sp),
-            ),
-            SizedBox(height: 16.h),
-          ],
+          ),
         ),
       ),
     );
@@ -700,11 +741,15 @@ class HomeScreen extends StatelessWidget {
                 padding: EdgeInsets.all(20.w),
                 child: Row(
                   children: [
-                    Text(
-                      'Create Tournament',
-                      style: TextStyle(fontSize: 20.sp, fontWeight: FontWeight.bold),
+                    Expanded(
+                      child: Text(
+                        'Create Tournament',
+                        style: TextStyle(fontSize: 20.sp, fontWeight: FontWeight.bold),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
                     ),
-                    const Spacer(),
+                    SizedBox(width: 8.w),
                     IconButton(
                       onPressed: () => Navigator.pop(context),
                       icon: Icon(Icons.close),

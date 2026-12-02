@@ -3,6 +3,7 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import '../../../data/models/match_model.dart';
+import '../../../data/services/test_match_engine.dart';
 import '../../../core/broadcast/overlay_theme_data.dart';
 
 /// Flagship Live Broadcast Overlay — Cricbuzz / ICC Live Score inspired.
@@ -116,13 +117,25 @@ class _ScorePartnerLiveOverlayState extends State<ScorePartnerLiveOverlay>
                 return Row(
                   children: [
                     // Brand badge
-                    _buildBrandBadge(constraints.maxWidth),
+                    Flexible(
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerLeft,
+                        child: _buildBrandBadge(constraints.maxWidth),
+                      ),
+                    ),
                     SizedBox(width: 8.w),
                     // Match info
-                    Expanded(child: _buildMatchInfoRow()),
+                    Expanded(flex: 3, child: _buildMatchInfoRow()),
                     SizedBox(width: 6.w),
                     // LIVE indicator
-                    _buildLiveBadge(),
+                    Flexible(
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerRight,
+                        child: _buildLiveBadge(),
+                      ),
+                    ),
                     if (constraints.maxWidth >= 500) ...[
                       SizedBox(width: 8.w),
                       _buildViewerBadge(),
@@ -430,30 +443,51 @@ class _ScorePartnerLiveOverlayState extends State<ScorePartnerLiveOverlay>
   // ━━━ MATCH SITUATION BAR ━━━
 
   Widget _buildMatchSituationBar(TeamScore battingScore) {
+    final isTest = widget.match.matchFormat == 'Test';
     final crr = widget.match.currentRunRate;
     final rrr = widget.match.requiredRunRate;
     final target = widget.match.target;
     final isSecondInnings = widget.match.currentInnings == 2;
+    final testSit = isTest ? TestMatchEngine.computeSituation(widget.match) : null;
 
     final chips = <Widget>[];
-    chips.add(_buildSituationChip('CRR', crr.toStringAsFixed(2),
-        const Color(0xFF38BDF8)));
-    if (isSecondInnings && rrr > 0) {
-      chips.add(_buildSituationChip('RRR', rrr.toStringAsFixed(2),
-          rrr > crr ? const Color(0xFFF43F5E) : const Color(0xFF22C55E)));
-    }
-    if (target != null && isSecondInnings) {
-      chips.add(
-          _buildSituationChip('TARGET', '$target', const Color(0xFFFACC15)));
-    }
-    if (isSecondInnings && widget.match.runsRequired > 0) {
+    if (isTest && testSit != null) {
       chips.add(_buildSituationChip(
-          'NEED',
-          '${widget.match.runsRequired} off ${widget.match.ballsRemaining}',
-          const Color(0xFFF97316)));
+        'TEST',
+        'D${widget.match.currentDay} S${widget.match.currentSession}',
+        const Color(0xFFFACC15),
+      ));
+      chips.add(_buildSituationChip(
+        '',
+        TestMatchEngine.currentInningsLabel(widget.match, abbreviated: true),
+        const Color(0xFF38BDF8),
+      ));
+      chips.add(_buildSituationChip(
+        '',
+        testSit.shortBadge,
+        const Color(0xFFF97316),
+      ));
+      chips.add(_buildSituationChip('CRR', crr.toStringAsFixed(2), Colors.white70));
+    } else {
+      chips.add(_buildSituationChip('CRR', crr.toStringAsFixed(2),
+          const Color(0xFF38BDF8)));
+      if (isSecondInnings && rrr > 0) {
+        chips.add(_buildSituationChip('RRR', rrr.toStringAsFixed(2),
+            rrr > crr ? const Color(0xFFF43F5E) : const Color(0xFF22C55E)));
+      }
+      if (target != null && isSecondInnings) {
+        chips.add(
+            _buildSituationChip('TARGET', '$target', const Color(0xFFFACC15)));
+      }
+      if (isSecondInnings && widget.match.runsRequired > 0) {
+        chips.add(_buildSituationChip(
+            'NEED',
+            '${widget.match.runsRequired} off ${widget.match.ballsRemaining}',
+            const Color(0xFFF97316)));
+      }
+      chips.add(_buildSituationChip(
+          'OVERS', '${widget.match.oversPerSide}', Colors.white38));
     }
-    chips.add(_buildSituationChip(
-        'OVERS', '${widget.match.oversPerSide}', Colors.white38));
 
     return ClipRRect(
       borderRadius: BorderRadius.circular(8.r),
@@ -482,13 +516,17 @@ class _ScorePartnerLiveOverlayState extends State<ScorePartnerLiveOverlay>
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text(
-              '$label ',
-              style: TextStyle(
-                color: Colors.white38,
-                fontSize: 7.sp,
-                fontWeight: FontWeight.w700,
-                letterSpacing: 0.3,
+            Flexible(
+              child: Text(
+                '$label ',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: Colors.white38,
+                  fontSize: 7.sp,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: 0.3,
+                ),
               ),
             ),
             Flexible(
@@ -587,7 +625,7 @@ class _ScorePartnerLiveOverlayState extends State<ScorePartnerLiveOverlay>
             ],
           ),
           Text(
-            '${score.runs}/${score.wickets}',
+            score.scoreDisplay,
             style: TextStyle(
               color: isBatting ? Colors.white : Colors.white70,
               fontSize: 12,
@@ -791,7 +829,7 @@ class _ScorePartnerLiveOverlayState extends State<ScorePartnerLiveOverlay>
           SizedBox(width: 6.w),
           // Score
           Text(
-            '${score.runs}/${score.wickets}',
+            score.scoreDisplay,
             style: TextStyle(
               color: isBatting ? Colors.white : Colors.white70,
               fontSize: 12.sp,
@@ -975,7 +1013,7 @@ class _ScorePartnerLiveOverlayState extends State<ScorePartnerLiveOverlay>
                   ),
                 ),
                 Text(
-                  '/${score.wickets}',
+                  '/${score.wickets}${score.isDeclared ? 'd' : ''}',
                   style: TextStyle(
                     color: Colors.white.withOpacity(isBatting ? 0.6 : 0.4),
                     fontSize: 10.sp,
@@ -1038,9 +1076,10 @@ class _ScorePartnerLiveOverlayState extends State<ScorePartnerLiveOverlay>
                 isOnStrike: false,
               ),
             ),
-          // Target info (second innings)
-          if (widget.match.target != null &&
-              widget.match.currentInnings == 2) ...[
+          // Target info (LOI 2nd innings or Test 4th innings)
+          if (widget.match.matchFormat == 'Test'
+              ? TestMatchEngine.computeSituation(widget.match).targetForFourthInnings != null
+              : (widget.match.target != null && widget.match.currentInnings == 2)) ...[
             Container(
               width: 0.5,
               height: 24.h,
@@ -1060,7 +1099,7 @@ class _ScorePartnerLiveOverlayState extends State<ScorePartnerLiveOverlay>
                   ),
                 ),
                 Text(
-                  '${widget.match.target}',
+                  '${widget.match.matchFormat == 'Test' ? TestMatchEngine.computeSituation(widget.match).targetForFourthInnings : widget.match.target}',
                   style: TextStyle(
                     color: const Color(0xFFF43F5E),
                     fontSize: 13.sp,
@@ -1404,6 +1443,13 @@ class _ScorePartnerLiveOverlayState extends State<ScorePartnerLiveOverlay>
   }
 
   String _compactMatchInfo() {
+    if (widget.match.matchFormat == 'Test') {
+      final pause = widget.match.playState != 'in_play' &&
+              widget.match.playState != 'completed'
+          ? ' • ${widget.match.playState.toUpperCase()}'
+          : '';
+      return 'TEST • DAY ${widget.match.currentDay} S${widget.match.currentSession}$pause';
+    }
     final t = widget.match.tournamentName;
     if (t != null && t.isNotEmpty) {
       return '${widget.match.matchFormat.toUpperCase()} - $t';
@@ -1414,12 +1460,20 @@ class _ScorePartnerLiveOverlayState extends State<ScorePartnerLiveOverlay>
   List<BallEvent> _getCurrentOverBalls() {
     if (widget.match.ballByBall.isEmpty) return [];
 
-    final battingTeamId = widget.match.currentBattingTeam == 'team1'
-        ? widget.match.team1Id
-        : widget.match.team2Id;
-    final inningsBalls = widget.match.ballByBall
-        .where((b) => b.battingTeam == battingTeamId)
-        .toList();
+    final List<BallEvent> inningsBalls;
+    if (widget.match.matchFormat == 'Test') {
+      inningsBalls = TestMatchEngine.ballsForInnings(
+        widget.match,
+        widget.match.currentInnings,
+      ).where((b) => !b.isSystemEvent).toList();
+    } else {
+      final battingTeamId = widget.match.currentBattingTeam == 'team1'
+          ? widget.match.team1Id
+          : widget.match.team2Id;
+      inningsBalls = widget.match.ballByBall
+          .where((b) => b.battingTeam == battingTeamId && !b.isSystemEvent)
+          .toList();
+    }
 
     if (inningsBalls.isEmpty) return [];
 

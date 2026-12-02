@@ -913,30 +913,36 @@ class _ProfileScreenState extends State<ProfileScreen> {
     showModalBottomSheet(
       context: context,
       backgroundColor: Colors.transparent,
+      isScrollControlled: true,
       builder: (context) => Container(
         padding: EdgeInsets.all(24.w),
         decoration: BoxDecoration(
           color: ThemeHelper.of(context).cardBg,
           borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
         ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text('Profile Photo', style: TextStyle(fontSize: 20.sp, fontWeight: FontWeight.bold)),
-            SizedBox(height: 20.h),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+        child: SafeArea(
+          top: false,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
               children: [
-                _buildPhotoOption(Icons.camera_alt, 'Camera', Colors.blue, () => _pickAndUploadImage(context, user, ImageSource.camera)),
-                _buildPhotoOption(Icons.photo_library, 'Gallery', Colors.green, () => _pickAndUploadImage(context, user, ImageSource.gallery)),
-                _buildPhotoOption(Icons.delete, 'Remove', Colors.red, () {
-                  Navigator.pop(context);
-                  _deleteProfilePhoto(user);
-                }),
+                Text('Profile Photo', style: TextStyle(fontSize: 20.sp, fontWeight: FontWeight.bold)),
+                SizedBox(height: 20.h),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                  children: [
+                    Expanded(child: _buildPhotoOption(Icons.camera_alt, 'Camera', Colors.blue, () => _pickAndUploadImage(context, user, ImageSource.camera))),
+                    Expanded(child: _buildPhotoOption(Icons.photo_library, 'Gallery', Colors.green, () => _pickAndUploadImage(context, user, ImageSource.gallery))),
+                    Expanded(child: _buildPhotoOption(Icons.delete, 'Remove', Colors.red, () {
+                      Navigator.pop(context);
+                      _deleteProfilePhoto(user);
+                    })),
+                  ],
+                ),
+                SizedBox(height: 16.h),
               ],
             ),
-            SizedBox(height: 16.h),
-          ],
+          ),
         ),
       ),
     );
@@ -1798,19 +1804,29 @@ class _ProfileScreenState extends State<ProfileScreen> {
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Text(
-            label,
-            style: TextStyle(
-              color: ThemeHelper.of(context).textSecondary,
-              fontSize: 14.sp,
+          Expanded(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: ThemeHelper.of(context).textSecondary,
+                fontSize: 14.sp,
+              ),
             ),
           ),
-          Text(
-            value,
-            style: TextStyle(
-              fontWeight: FontWeight.bold,
-              fontSize: 14.sp,
-              color: highlight ? AppTheme.primaryOrange : ThemeHelper.of(context).textPrimary,
+          SizedBox(width: 8.w),
+          Flexible(
+            child: Text(
+              value,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.end,
+              style: TextStyle(
+                fontWeight: FontWeight.bold,
+                fontSize: 14.sp,
+                color: highlight ? AppTheme.primaryOrange : ThemeHelper.of(context).textPrimary,
+              ),
             ),
           ),
         ],
@@ -1956,19 +1972,23 @@ class _ProfileScreenState extends State<ProfileScreen> {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Row(
-                children: [
-                  Container(
-                    padding: EdgeInsets.all(8.w),
-                    decoration: BoxDecoration(
-                      color: AppTheme.primaryOrange.withValues(alpha: 0.1),
-                      borderRadius: BorderRadius.circular(8.r),
+              Expanded(
+                child: Row(
+                  children: [
+                    Container(
+                      padding: EdgeInsets.all(8.w),
+                      decoration: BoxDecoration(
+                        color: AppTheme.primaryOrange.withValues(alpha: 0.1),
+                        borderRadius: BorderRadius.circular(8.r),
+                      ),
+                      child: Icon(Icons.sports_cricket, size: 20.sp, color: AppTheme.primaryOrange),
                     ),
-                    child: Icon(Icons.sports_cricket, size: 20.sp, color: AppTheme.primaryOrange),
-                  ),
-                  SizedBox(width: 10.w),
-                  Text('Recent Matches', style: TextStyle(fontSize: 18.sp, fontWeight: FontWeight.bold)),
-                ],
+                    SizedBox(width: 10.w),
+                    Flexible(
+                      child: Text('Recent Matches', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 18.sp, fontWeight: FontWeight.bold)),
+                    ),
+                  ],
+                ),
               ),
               TextButton(
                 onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const MyMatchesScreen())),
@@ -2078,12 +2098,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(match['team1'] ?? '', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13.sp, color: th.textPrimary)),
+                      Text(match['team1'] ?? '', maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13.sp, color: th.textPrimary)),
                       SizedBox(height: 2.h),
-                      Text(match['score1'] ?? '', style: TextStyle(fontSize: 14.sp, fontWeight: FontWeight.w800, color: th.textPrimary)),
+                      Text(match['score1'] ?? '', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 14.sp, fontWeight: FontWeight.w800, color: th.textPrimary)),
                     ],
                   ),
                 ),
+                SizedBox(width: 6.w),
                 Container(
                   padding: EdgeInsets.symmetric(horizontal: 8.w, vertical: 3.h),
                   decoration: BoxDecoration(
@@ -2092,13 +2113,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   ),
                   child: Text('VS', style: TextStyle(color: th.textSecondary, fontWeight: FontWeight.bold, fontSize: 10.sp)),
                 ),
+                SizedBox(width: 6.w),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.end,
                     children: [
-                      Text(match['team2'] ?? '', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13.sp, color: th.textPrimary)),
+                      Text(match['team2'] ?? '', maxLines: 2, overflow: TextOverflow.ellipsis, textAlign: TextAlign.end, style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13.sp, color: th.textPrimary)),
                       SizedBox(height: 2.h),
-                      Text(match['score2'] ?? '', style: TextStyle(fontSize: 14.sp, fontWeight: FontWeight.w800, color: th.textPrimary)),
+                      Text(match['score2'] ?? '', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 14.sp, fontWeight: FontWeight.w800, color: th.textPrimary)),
                     ],
                   ),
                 ),
@@ -2117,20 +2139,33 @@ class _ProfileScreenState extends State<ProfileScreen> {
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Text(
-                  match['result'] ?? '',
-                  style: TextStyle(color: th.textSecondary, fontSize: 10.5.sp, fontWeight: FontWeight.w600),
-                ),
-                if (match['playerScore'] != null && match['playerScore'].toString().isNotEmpty)
-                  Row(
-                    children: [
-                      Text('Your Score: ', style: TextStyle(fontSize: 10.5.sp, color: th.textSecondary)),
-                      Text(
-                        match['playerScore'],
-                        style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11.sp, color: AppTheme.primaryOrange),
-                      ),
-                    ],
+                Expanded(
+                  child: Text(
+                    match['result'] ?? '',
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(color: th.textSecondary, fontSize: 10.5.sp, fontWeight: FontWeight.w600),
                   ),
+                ),
+                if (match['playerScore'] != null && match['playerScore'].toString().isNotEmpty) ...[
+                  SizedBox(width: 8.w),
+                  Flexible(
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text('Your Score: ', style: TextStyle(fontSize: 10.5.sp, color: th.textSecondary)),
+                        Flexible(
+                          child: Text(
+                            match['playerScore'],
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11.sp, color: AppTheme.primaryOrange),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
               ],
             ),
           ),
@@ -2943,27 +2978,39 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     children: [
                       Icon(Icons.groups_outlined, size: 14.sp, color: AppTheme.primaryOrange),
                       SizedBox(width: 4.w),
-                      Text(
-                        '${tournament.registeredTeamIds.length}/${tournament.maxTeams} Teams',
-                        style: TextStyle(fontSize: 11.sp, fontWeight: FontWeight.w600, color: th.textPrimary),
+                      Flexible(
+                        child: Text(
+                          '${tournament.registeredTeamIds.length}/${tournament.maxTeams} Teams',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontSize: 11.sp, fontWeight: FontWeight.w600, color: th.textPrimary),
+                        ),
                       ),
                       if (tournament.prizePool > 0) ...[
                         const Spacer(),
                         Icon(Icons.emoji_events_outlined, size: 13.sp, color: Colors.amber[700]),
                         SizedBox(width: 3.w),
-                        Text(
-                          '₹${tournament.prizePool.toStringAsFixed(0)}',
-                          style: TextStyle(
-                            fontSize: 11.sp,
-                            fontWeight: FontWeight.bold,
-                            color: th.isDark ? Colors.amber[300] : const Color(0xFFD97706),
+                        Flexible(
+                          child: Text(
+                            '₹${tournament.prizePool.toStringAsFixed(0)}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 11.sp,
+                              fontWeight: FontWeight.bold,
+                              color: th.isDark ? Colors.amber[300] : const Color(0xFFD97706),
+                            ),
                           ),
                         ),
                       ] else ...[
                         const Spacer(),
-                        Text(
-                          tournament.format.toUpperCase(),
-                          style: TextStyle(fontSize: 10.5.sp, fontWeight: FontWeight.w600, color: th.textSecondary),
+                        Flexible(
+                          child: Text(
+                            tournament.format.toUpperCase(),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(fontSize: 10.5.sp, fontWeight: FontWeight.w600, color: th.textSecondary),
+                          ),
                         ),
                       ],
                       SizedBox(width: 6.w),

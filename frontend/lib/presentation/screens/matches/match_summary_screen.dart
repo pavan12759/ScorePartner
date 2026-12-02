@@ -1,8 +1,10 @@
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../data/models/match_model.dart';
 import '../../../data/services/firebase_data_service.dart';
+import '../../../data/services/test_match_engine.dart';
 import '../../widgets/mvp_calculator_widget.dart';
 import '../../widgets/key_moments_widget.dart';
 import '../../widgets/dls_calculator_widget.dart';
@@ -68,7 +70,11 @@ class MatchSummaryScreen extends StatelessWidget {
                 // Manhattan Chart
                 _buildSectionTitle('Manhattan Chart'),
                 SizedBox(height: 8.h),
-                ManhattanChart(ballByBall: match.ballByBall, oversPerSide: match.oversPerSide),
+                ManhattanChart(
+                  ballByBall: match.ballByBall,
+                  oversPerSide: match.oversPerSide,
+                  match: match,
+                ),
                 SizedBox(height: 20.h),
 
                 // Run Rate Chart
@@ -78,7 +84,7 @@ class MatchSummaryScreen extends StatelessWidget {
                 SizedBox(height: 20.h),
 
                 // Top Performers
-                _buildSectionTitle('Top Performers'),
+                _buildSectionTitle(match.matchFormat == 'Test' ? 'Top Performers (Both Innings)' : 'Top Performers'),
                 SizedBox(height: 8.h),
                 _buildTopPerformers(match),
                 SizedBox(height: 20.h),
@@ -89,18 +95,34 @@ class MatchSummaryScreen extends StatelessWidget {
 
                 // Key Moments
                 KeyMomentsCard(match: match, showAll: true),
-                SizedBox(height: 20.h),
-
-                // DLS Calculator
-                DlsCalculatorCard(match: match),
+                if (match.matchFormat != 'Test') ...[
+                  SizedBox(height: 20.h),
+                  // DLS Calculator
+                  DlsCalculatorCard(match: match),
+                ],
                 SizedBox(height: 20.h),
 
                 // Man of the Match
-                if (result != null && result.manOfMatch.isNotEmpty) ...[
-                  _buildSectionTitle('Man of the Match'),
-                  SizedBox(height: 8.h),
-                  _buildManOfMatch(result.manOfMatch),
-                ],
+                Builder(builder: (_) {
+                  final declaredMom = (result?.manOfMatch ?? '').trim();
+                  final fallbackMom = match.matchFormat == 'Test'
+                      ? (TestMatchEngine.calculateManOfMatch(
+                              match,
+                              winnerTeamId: match.winnerTeamId,
+                            )?.playerName ??
+                            '')
+                      : '';
+                  final momName = declaredMom.isNotEmpty ? declaredMom : fallbackMom;
+                  if (momName.isEmpty) return const SizedBox.shrink();
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      _buildSectionTitle('Man of the Match'),
+                      SizedBox(height: 8.h),
+                      _buildManOfMatch(momName, match: match),
+                    ],
+                  );
+                }),
               ],
             ),
           );
@@ -111,9 +133,12 @@ class MatchSummaryScreen extends StatelessWidget {
   }
 
   Widget _buildResultCard(MatchModel match, MatchResult? result) {
+    final isTest = match.matchFormat == 'Test';
     final winner = match.winnerTeam ?? (result?.winner ?? 'Match In Progress');
     final margin = match.winningMargin.isNotEmpty ? match.winningMargin : (result?.margin ?? '');
-    
+    final testHeadline = isTest ? TestMatchEngine.formatMatchResult(match) : '';
+    final isDrawOrTie = winner.toLowerCase().contains('draw') || winner.toLowerCase().contains('tied');
+
     return Container(
       width: double.infinity,
       padding: EdgeInsets.all(24.w),
@@ -131,6 +156,39 @@ class MatchSummaryScreen extends StatelessWidget {
       ),
       child: Column(
         children: [
+          if (isTest) ...[
+            Wrap(
+              spacing: 8.w,
+              runSpacing: 6.h,
+              alignment: WrapAlignment.center,
+              children: [
+                Container(
+                  padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 4.h),
+                  decoration: BoxDecoration(
+                    color: AppTheme.primaryOrange.withOpacity(0.1),
+                    borderRadius: BorderRadius.circular(12.r),
+                  ),
+                  child: Text(
+                    TestMatchEngine.daySessionLabel(match),
+                    style: TextStyle(fontSize: 11.sp, fontWeight: FontWeight.w800, color: AppTheme.primaryOrange),
+                  ),
+                ),
+                if (match.followOnEnforced)
+                  Container(
+                    padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 4.h),
+                    decoration: BoxDecoration(
+                      color: Colors.purple.withOpacity(0.12),
+                      borderRadius: BorderRadius.circular(12.r),
+                    ),
+                    child: Text(
+                      'FOLLOW-ON',
+                      style: TextStyle(fontSize: 11.sp, fontWeight: FontWeight.w800, color: Colors.purple),
+                    ),
+                  ),
+              ],
+            ),
+            SizedBox(height: 12.h),
+          ],
           Container(
             padding: EdgeInsets.symmetric(horizontal: 16.w, vertical: 8.h),
             decoration: BoxDecoration(
@@ -142,22 +200,36 @@ class MatchSummaryScreen extends StatelessWidget {
               children: [
                 Icon(Icons.emoji_events, color: Colors.amber, size: 20.sp),
                 SizedBox(width: 8.w),
-                Text(
-                  winner.toUpperCase(),
-                  style: TextStyle(
-                    fontSize: 14.sp,
-                    fontWeight: FontWeight.bold,
-                    color: AppTheme.primaryOrange,
-                    letterSpacing: 1.1,
+                Flexible(
+                  child: Text(
+                    winner.toUpperCase(),
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 14.sp,
+                      fontWeight: FontWeight.bold,
+                      color: AppTheme.primaryOrange,
+                      letterSpacing: 1.1,
+                    ),
                   ),
                 ),
               ],
             ),
           ),
           SizedBox(height: 16.h),
-          if (winner != 'Match Tied' && margin.isNotEmpty)
+          if (isTest && testHeadline.isNotEmpty)
             Text(
-              'won by $margin',
+              testHeadline,
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 20.sp,
+                fontWeight: FontWeight.bold,
+                color: Colors.black,
+              ),
+            )
+          else if (!isDrawOrTie && margin.isNotEmpty)
+            Text(
+              margin.toLowerCase().contains('won') ? margin : 'won by $margin',
+              textAlign: TextAlign.center,
               style: TextStyle(
                 fontSize: 24.sp,
                 fontWeight: FontWeight.bold,
@@ -187,6 +259,24 @@ class MatchSummaryScreen extends StatelessWidget {
   }
 
   Widget _buildScoreComparison(MatchModel match) {
+    if (match.matchFormat == 'Test') {
+      final innings = TestMatchEngine.resolveInnings(match);
+      final winnerName = match.winnerTeam ?? match.result?.winner;
+      return Column(
+        children: [
+          for (int i = 0; i < innings.length; i++) ...[
+            if (i > 0) SizedBox(height: 12.h),
+            _buildInningsCard(
+              inningsLabel: TestMatchEngine.inningsLabel(innings[i]).toUpperCase(),
+              teamName: innings[i].teamName,
+              score: innings[i].score,
+              isWinner: winnerName != null && innings[i].teamName == winnerName,
+            ),
+          ],
+        ],
+      );
+    }
+
     // Determine which team batted first
     bool team1BattedFirst = true;
     
@@ -234,7 +324,7 @@ class MatchSummaryScreen extends StatelessWidget {
     required TeamScore score,
     bool isWinner = false,
   }) {
-    final runRate = score.overs > 0 ? score.runs / score.overs : 0.0;
+    final runRate = score.runRate;
     
     return Container(
       width: double.infinity,
@@ -274,16 +364,40 @@ class MatchSummaryScreen extends StatelessWidget {
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Text(
-                  inningsLabel,
-                  style: TextStyle(
-                    color: Colors.white.withOpacity(0.8),
-                    fontSize: 11.sp,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: 1.2,
+                Expanded(
+                  child: Text(
+                    inningsLabel,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: Colors.white.withOpacity(0.8),
+                      fontSize: 11.sp,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 1.2,
+                    ),
                   ),
                 ),
-                if (isWinner)
+                if (score.isDeclared) ...[
+                  SizedBox(width: 6.w),
+                  Container(
+                    padding: EdgeInsets.symmetric(horizontal: 7.w, vertical: 2.h),
+                    decoration: BoxDecoration(
+                      color: Colors.deepOrange.withOpacity(0.85),
+                      borderRadius: BorderRadius.circular(10.r),
+                    ),
+                    child: Text(
+                      'DECLARED',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: 9.sp,
+                        fontWeight: FontWeight.bold,
+                        letterSpacing: 0.6,
+                      ),
+                    ),
+                  ),
+                ],
+                if (isWinner) ...[
+                  SizedBox(width: 8.w),
                   Container(
                     padding: EdgeInsets.symmetric(horizontal: 8.w, vertical: 2.h),
                     decoration: BoxDecoration(
@@ -300,6 +414,7 @@ class MatchSummaryScreen extends StatelessWidget {
                       ),
                     ),
                   ),
+                ],
               ],
             ),
           ),
@@ -324,7 +439,7 @@ class MatchSummaryScreen extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.end,
                   children: [
                     Text(
-                      '${score.runs}/${score.wickets}',
+                      score.scoreDisplay,
                       style: TextStyle(
                         fontSize: 26.sp,
                         fontWeight: FontWeight.w900,
@@ -362,12 +477,23 @@ class MatchSummaryScreen extends StatelessWidget {
   }
 
   Widget _buildRunRateCard(MatchModel match) {
-    final team1RR = match.team1Score.overs > 0
-        ? match.team1Score.runs / match.team1Score.overs
-        : 0.0;
-    final team2RR = match.team2Score.overs > 0
-        ? match.team2Score.runs / match.team2Score.overs
-        : 0.0;
+    double team1RR = match.team1Score.runRate;
+    double team2RR = match.team2Score.runRate;
+    if (match.matchFormat == 'Test') {
+      final innings = TestMatchEngine.resolveInnings(match);
+      int t1Runs = 0, t1Balls = 0, t2Runs = 0, t2Balls = 0;
+      for (final inn in innings) {
+        if (inn.teamKey == 'team1') {
+          t1Runs += inn.score.runs;
+          t1Balls += inn.score.legalBalls;
+        } else {
+          t2Runs += inn.score.runs;
+          t2Balls += inn.score.legalBalls;
+        }
+      }
+      if (t1Balls > 0) team1RR = t1Runs / (t1Balls / 6.0);
+      if (t2Balls > 0) team2RR = t2Runs / (t2Balls / 6.0);
+    }
 
     return Card(
       elevation: 2,
@@ -405,19 +531,60 @@ class MatchSummaryScreen extends StatelessWidget {
   }
 
   Widget _buildTopPerformers(MatchModel match) {
+    if (match.matchFormat == 'Test') {
+      final batters = TestMatchEngine.topBatters(match);
+      final bowlers = TestMatchEngine.topBowlers(match);
+      final topBat = batters.isNotEmpty ? batters.first : null;
+      final topBowl = bowlers.isNotEmpty ? bowlers.first : null;
+
+      return Card(
+        elevation: 2,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12.r)),
+        child: Padding(
+          padding: EdgeInsets.all(16.w),
+          child: Column(
+            children: [
+              if (topBat != null)
+                _buildPerformerRow(
+                  '🏏',
+                  'Top Scorer (${topBat.teamName})',
+                  topBat.playerName,
+                  '${topBat.totalRuns} (${topBat.totalBalls})${topBat.battingInnings.length > 1 ? '\n${topBat.battingBreakdown}' : ''}',
+                ),
+              if (topBat != null && topBowl != null) Divider(height: 20.h),
+              if (topBowl != null)
+                _buildPerformerRow(
+                  '🎯',
+                  'Top Bowler (${topBowl.teamName})',
+                  topBowl.playerName,
+                  '${topBowl.totalWickets}/${topBowl.totalRunsConceded}${topBowl.bowlingInnings.length > 1 ? '\n${topBowl.bowlingBreakdown}' : ''}',
+                ),
+            ],
+          ),
+        ),
+      );
+    }
+
     final team1ScoreToUse = match.isSuperOver && match.mainMatchScores != null
         ? match.mainMatchScores!['team1']!
         : match.team1Score;
     final team2ScoreToUse = match.isSuperOver && match.mainMatchScores != null
         ? match.mainMatchScores!['team2']!
         : match.team2Score;
+    final allBatters = [
+      for (final b in team1ScoreToUse.batters) (stats: b, teamName: match.team1Name),
+      for (final b in team2ScoreToUse.batters) (stats: b, teamName: match.team2Name),
+    ];
+    final allBowlers = [
+      for (final bw in team1ScoreToUse.bowlers) (stats: bw, teamName: match.team2Name),
+      for (final bw in team2ScoreToUse.bowlers) (stats: bw, teamName: match.team1Name),
+    ];
 
-    // Get top batter and bowler from both teams
-    final allBatters = [...team1ScoreToUse.batters, ...team2ScoreToUse.batters];
-    final allBowlers = [...team1ScoreToUse.bowlers, ...team2ScoreToUse.bowlers];
-
-    allBatters.sort((a, b) => b.runs.compareTo(a.runs));
-    allBowlers.sort((a, b) => b.wickets.compareTo(a.wickets));
+    allBatters.sort((a, b) => b.stats.runs.compareTo(a.stats.runs));
+    allBowlers.sort((a, b) {
+      final wCmp = b.stats.wickets.compareTo(a.stats.wickets);
+      return wCmp != 0 ? wCmp : a.stats.runs.compareTo(b.stats.runs);
+    });
 
     return Card(
       elevation: 2,
@@ -429,18 +596,18 @@ class MatchSummaryScreen extends StatelessWidget {
             if (allBatters.isNotEmpty)
               _buildPerformerRow(
                 '🏏',
-                'Top Scorer',
-                allBatters.first.playerName,
-                '${allBatters.first.runs} (${allBatters.first.balls})',
+                'Top Scorer (${allBatters.first.teamName})',
+                allBatters.first.stats.playerName,
+                '${allBatters.first.stats.runs}${allBatters.first.stats.isOut ? '' : '*'} (${allBatters.first.stats.balls})',
               ),
             if (allBatters.isNotEmpty && allBowlers.isNotEmpty)
               Divider(height: 20.h),
             if (allBowlers.isNotEmpty)
               _buildPerformerRow(
                 '🎯',
-                'Top Bowler',
-                allBowlers.first.playerName,
-                '${allBowlers.first.wickets}/${allBowlers.first.runs}',
+                'Top Bowler (${allBowlers.first.teamName})',
+                allBowlers.first.stats.playerName,
+                '${allBowlers.first.stats.wickets}/${allBowlers.first.stats.runs} (${allBowlers.first.stats.oversDisplay} ov)',
               ),
           ],
         ),
@@ -462,10 +629,12 @@ class MatchSummaryScreen extends StatelessWidget {
             ],
           ),
         ),
+        SizedBox(width: 8.w),
         Text(
           stat,
+          textAlign: TextAlign.right,
           style: TextStyle(
-            fontSize: 18.sp,
+            fontSize: 16.sp,
             fontWeight: FontWeight.bold,
             color: AppTheme.primaryOrange,
           ),
@@ -474,7 +643,42 @@ class MatchSummaryScreen extends StatelessWidget {
     );
   }
 
-  Widget _buildManOfMatch(String name) {
+  Widget _buildManOfMatch(String name, {MatchModel? match}) {
+    final List<String> parts = [];
+    if (match != null && match.matchFormat == 'Test') {
+      final agg = TestMatchEngine.findPlayerAggregate(match, name);
+      if (agg != null && agg.momBattingSummary.isNotEmpty) {
+        parts.add(agg.momBattingSummary);
+      }
+      if (agg != null && agg.momBowlingSummary.isNotEmpty) {
+        parts.add(agg.momBowlingSummary);
+      }
+    } else if (match != null) {
+      final q = name.trim().toLowerCase();
+      bool isMatch(String s) {
+        final n = s.trim().toLowerCase();
+        return n.isNotEmpty && (n == q || n.contains(q) || q.contains(n));
+      }
+
+      final t1 = match.isSuperOver && match.mainMatchScores != null
+          ? match.mainMatchScores!['team1']!
+          : match.team1Score;
+      final t2 = match.isSuperOver && match.mainMatchScores != null
+          ? match.mainMatchScores!['team2']!
+          : match.team2Score;
+      for (final b in [...t1.batters, ...t2.batters]) {
+        if (isMatch(b.playerName) && (b.runs > 0 || b.balls > 0)) {
+          parts.add('${b.runs}${b.isOut ? '' : '*'} (${b.balls})');
+          break;
+        }
+      }
+      for (final bw in [...t1.bowlers, ...t2.bowlers]) {
+        if (isMatch(bw.playerName) && (bw.wickets > 0 || bw.balls > 0 || bw.overs > 0)) {
+          parts.add('${bw.wickets}/${bw.runs} (${bw.oversDisplay} ov)');
+          break;
+        }
+      }
+    }
     return Card(
       elevation: 3,
       color: Colors.amber.withOpacity(0.1),
@@ -485,22 +689,35 @@ class MatchSummaryScreen extends StatelessWidget {
           children: [
             Container(
               padding: EdgeInsets.all(12.w),
-              decoration: BoxDecoration(
+              decoration: const BoxDecoration(
                 color: Colors.amber,
                 shape: BoxShape.circle,
               ),
               child: Icon(Icons.star, color: Colors.white, size: 24.sp),
             ),
             SizedBox(width: 16.w),
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('Man of the Match', style: TextStyle(fontSize: 12.sp, color: Colors.grey[600])),
-                Text(
-                  name,
-                  style: TextStyle(fontSize: 18.sp, fontWeight: FontWeight.bold),
-                ),
-              ],
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('Man of the Match', style: TextStyle(fontSize: 12.sp, color: Colors.grey[600])),
+                  Text(
+                    name,
+                    style: TextStyle(fontSize: 18.sp, fontWeight: FontWeight.bold),
+                  ),
+                  if (parts.isNotEmpty) ...[
+                    SizedBox(height: 4.h),
+                    Text(
+                      parts.join(' • '),
+                      style: TextStyle(
+                        fontSize: 13.sp,
+                        fontWeight: FontWeight.w600,
+                        color: AppTheme.primaryOrange,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
             ),
           ],
         ),
@@ -510,26 +727,47 @@ class MatchSummaryScreen extends StatelessWidget {
 }
 
 /// Manhattan Chart Widget - Shows runs per over as bars
-class ManhattanChart extends StatelessWidget {
+class ManhattanChart extends StatefulWidget {
   final List<BallEvent> ballByBall;
   final int oversPerSide;
+  final MatchModel? match;
 
   const ManhattanChart({
     super.key,
     required this.ballByBall,
     required this.oversPerSide,
+    this.match,
   });
 
   @override
+  State<ManhattanChart> createState() => _ManhattanChartState();
+}
+
+class _ManhattanChartState extends State<ManhattanChart> {
+  int? _selectedTestInnings;
+
+  @override
   Widget build(BuildContext context) {
+    final isTest = widget.match?.matchFormat == 'Test';
+    final testInns = isTest
+        ? TestMatchEngine.resolveInnings(widget.match!)
+        : const <TestInningsData>[];
+    final activeInnNum = isTest && testInns.isNotEmpty
+        ? (_selectedTestInnings ?? testInns.last.inningsNumber)
+        : null;
+    final scopedBalls = isTest && activeInnNum != null
+        ? TestMatchEngine.ballsForInnings(widget.match!, activeInnNum)
+        : widget.ballByBall.where((b) => !b.isSystemEvent && b.battingTeam != 'SYSTEM').toList();
+
     // Calculate runs per over
     final Map<int, int> runsPerOver = {};
-    for (var ball in ballByBall) {
+    for (var ball in scopedBalls) {
+      if (ball.isSystemEvent) continue;
       final over = ball.overNumber;
-      runsPerOver[over] = (runsPerOver[over] ?? 0) + ball.runs;
+      runsPerOver[over] = (runsPerOver[over] ?? 0) + ball.totalRuns;
     }
 
-    if (runsPerOver.isEmpty) {
+    if (runsPerOver.isEmpty && !isTest) {
       return Card(
         child: Padding(
           padding: EdgeInsets.all(20.w),
@@ -543,50 +781,112 @@ class ManhattanChart extends StatelessWidget {
       );
     }
 
-    final maxRuns = runsPerOver.values.fold(0, (max, v) => v > max ? v : max);
+    final sortedOvers = runsPerOver.keys.toList()..sort();
+    final int overCount = widget.oversPerSide > 0 && !isTest
+        ? widget.oversPerSide
+        : (sortedOvers.isEmpty ? 0 : sortedOvers.last + 1);
+    final maxRuns = runsPerOver.values.fold(0, (maxV, v) => v > maxV ? v : maxV);
+
+    final bars = List.generate(overCount, (index) {
+      final runs = runsPerOver[index] ?? 0;
+      final heightPercent = maxRuns > 0 ? runs / maxRuns : 0.0;
+      return SizedBox(
+        width: isTest ? 22.w : null,
+        child: Padding(
+          padding: EdgeInsets.symmetric(horizontal: 2.w),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.end,
+            children: [
+              Text(
+                '$runs',
+                style: TextStyle(fontSize: 10.sp, fontWeight: FontWeight.bold),
+              ),
+              SizedBox(height: 4.h),
+              Expanded(
+                child: Align(
+                  alignment: Alignment.bottomCenter,
+                  child: FractionallySizedBox(
+                    heightFactor: heightPercent.clamp(0.04, 1.0),
+                    widthFactor: 1.0,
+                    child: Container(
+                      decoration: BoxDecoration(
+                        color: AppTheme.primaryOrange.withOpacity(0.8),
+                        borderRadius: const BorderRadius.vertical(top: Radius.circular(4)),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              SizedBox(height: 4.h),
+              Text(
+                '${index + 1}',
+                style: TextStyle(fontSize: 10.sp, color: ThemeHelper.of(context).textSecondary),
+              ),
+            ],
+          ),
+        ),
+      );
+    });
 
     return Card(
       elevation: 2,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12.r)),
       child: Padding(
         padding: EdgeInsets.all(16.w),
-        child: SizedBox(
-          height: 150.h,
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: List.generate(oversPerSide, (index) {
-              final runs = runsPerOver[index] ?? 0;
-              final heightPercent = maxRuns > 0 ? runs / maxRuns : 0.0;
-
-              return Expanded(
-                child: Padding(
-                  padding: EdgeInsets.symmetric(horizontal: 2.w),
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.end,
-                    children: [
-                      Text(
-                        '$runs',
-                        style: TextStyle(fontSize: 10.sp, fontWeight: FontWeight.bold),
-                      ),
-                      SizedBox(height: 4.h),
-                      Container(
-                        height: 100.h * heightPercent,
-                        decoration: BoxDecoration(
-                          color: AppTheme.primaryOrange.withOpacity(0.8),
-                          borderRadius: BorderRadius.vertical(top: Radius.circular(4)),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (isTest && testInns.isNotEmpty) ...[
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: testInns.map((inn) {
+                    final sel = activeInnNum == inn.inningsNumber;
+                    return Padding(
+                      padding: EdgeInsets.only(right: 6.w),
+                      child: ChoiceChip(
+                        label: Text(
+                          TestMatchEngine.inningsLabel(inn, abbreviated: true),
+                          style: TextStyle(
+                            fontSize: 11.sp,
+                            fontWeight: FontWeight.w600,
+                            color: sel ? AppTheme.primaryOrange : ThemeHelper.of(context).textPrimary,
+                          ),
                         ),
+                        selected: sel,
+                        selectedColor: AppTheme.primaryOrange.withOpacity(0.18),
+                        onSelected: (_) => setState(() => _selectedTestInnings = inn.inningsNumber),
                       ),
-                      SizedBox(height: 4.h),
-                      Text(
-                        '${index + 1}',
-                        style: TextStyle(fontSize: 10.sp, color: ThemeHelper.of(context).textSecondary),
-                      ),
-                    ],
+                    );
+                  }).toList(),
+                ),
+              ),
+              SizedBox(height: 10.h),
+            ],
+            if (runsPerOver.isEmpty)
+              Padding(
+                padding: EdgeInsets.symmetric(vertical: 20.h),
+                child: Center(
+                  child: Text(
+                    'No ball data recorded for this innings',
+                    style: TextStyle(color: ThemeHelper.of(context).textSecondary),
                   ),
                 ),
-              );
-            }),
-          ),
+              )
+            else
+              SizedBox(
+                height: 150.h,
+                child: isTest || overCount > 25
+                    ? ListView(
+                        scrollDirection: Axis.horizontal,
+                        children: bars.map((b) => SizedBox(width: math.max(22.w, 22), child: b)).toList(),
+                      )
+                    : Row(
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: bars.map((b) => Expanded(child: b)).toList(),
+                      ),
+              ),
+          ],
         ),
       ),
     );

@@ -206,14 +206,19 @@ class _OverlayCustomizerScreenState extends State<OverlayCustomizerScreen> {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text(
-                'INDIA',
-                style: TextStyle(
-                  color: theme.teamNameColor,
-                  fontSize: 14.sp,
-                  fontWeight: theme.teamNameFontWeight,
+              Expanded(
+                child: Text(
+                  'INDIA',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: theme.teamNameColor,
+                    fontSize: 14.sp,
+                    fontWeight: theme.teamNameFontWeight,
+                  ),
                 ),
               ),
+              SizedBox(width: 8.w),
               Text(
                 '186 / 4',
                 style: TextStyle(
@@ -228,13 +233,18 @@ class _OverlayCustomizerScreenState extends State<OverlayCustomizerScreen> {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text(
-                'Overs: 18.4  |  CRR: 9.96',
-                style: TextStyle(
-                  color: theme.textColor.withOpacity(0.7),
-                  fontSize: 11.sp,
+              Expanded(
+                child: Text(
+                  'Overs: 18.4  |  CRR: 9.96',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: theme.textColor.withOpacity(0.7),
+                    fontSize: 11.sp,
+                  ),
                 ),
               ),
+              SizedBox(width: 8.w),
               Container(
                 padding: EdgeInsets.symmetric(horizontal: 6.w, vertical: 2.h),
                 decoration: BoxDecoration(
@@ -324,10 +334,15 @@ class _OverlayCustomizerScreenState extends State<OverlayCustomizerScreen> {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text(
-                label,
-                style: TextStyle(color: Colors.white, fontSize: 13.sp, fontWeight: FontWeight.w600),
+              Expanded(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(color: Colors.white, fontSize: 13.sp, fontWeight: FontWeight.w600),
+                ),
               ),
+              SizedBox(width: 8.w),
               Text(
                 valueDisplay,
                 style: TextStyle(color: const Color(0xFFFF8D48), fontSize: 13.sp, fontWeight: FontWeight.w700),

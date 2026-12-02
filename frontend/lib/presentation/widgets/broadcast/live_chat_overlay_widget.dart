@@ -107,13 +107,17 @@ class _LiveChatOverlayWidgetState extends State<LiveChatOverlayWidget> {
           children: [
             Icon(Icons.chat_bubble_outline, color: widget.theme.highlightColor, size: 14.sp),
             SizedBox(width: 6.w),
-            Text(
-              'LIVE CHAT',
-              style: TextStyle(
-                color: widget.theme.textColor,
-                fontSize: 10.sp,
-                fontWeight: FontWeight.w700,
-                letterSpacing: 1,
+            Flexible(
+              child: Text(
+                'LIVE CHAT',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: widget.theme.textColor,
+                  fontSize: 10.sp,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: 1,
+                ),
               ),
             ),
             SizedBox(width: 6.w),
@@ -358,39 +362,42 @@ class _LiveChatOverlayWidgetState extends State<LiveChatOverlayWidget> {
   void _showModeratorMenu(LiveChatMessage msg) {
     showModalBottomSheet(
       context: context,
+      isScrollControlled: true,
       backgroundColor: const Color(0xFF1A1A2E),
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
       ),
       builder: (ctx) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ListTile(
-              leading: const Icon(Icons.push_pin, color: Colors.amber),
-              title: const Text('Pin Message', style: TextStyle(color: Colors.white)),
-              onTap: () {
-                widget.onPinMessage?.call(msg.id);
-                Navigator.pop(ctx);
-              },
-            ),
-            ListTile(
-              leading: const Icon(Icons.delete, color: Colors.red),
-              title: const Text('Delete Message', style: TextStyle(color: Colors.white)),
-              onTap: () {
-                widget.onDeleteMessage?.call(msg.id);
-                Navigator.pop(ctx);
-              },
-            ),
-            ListTile(
-              leading: const Icon(Icons.volume_off, color: Colors.orange),
-              title: Text('Mute ${msg.userName}', style: const TextStyle(color: Colors.white)),
-              onTap: () {
-                widget.onMuteUser?.call(msg.userId);
-                Navigator.pop(ctx);
-              },
-            ),
-          ],
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ListTile(
+                leading: const Icon(Icons.push_pin, color: Colors.amber),
+                title: const Text('Pin Message', style: TextStyle(color: Colors.white)),
+                onTap: () {
+                  widget.onPinMessage?.call(msg.id);
+                  Navigator.pop(ctx);
+                },
+              ),
+              ListTile(
+                leading: const Icon(Icons.delete, color: Colors.red),
+                title: const Text('Delete Message', style: TextStyle(color: Colors.white)),
+                onTap: () {
+                  widget.onDeleteMessage?.call(msg.id);
+                  Navigator.pop(ctx);
+                },
+              ),
+              ListTile(
+                leading: const Icon(Icons.volume_off, color: Colors.orange),
+                title: Text('Mute ${msg.userName}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white)),
+                onTap: () {
+                  widget.onMuteUser?.call(msg.userId);
+                  Navigator.pop(ctx);
+                },
+              ),
+            ],
+          ),
         ),
       ),
     );

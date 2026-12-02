@@ -3,6 +3,7 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:scorepatner/core/theme/app_theme.dart';
 import 'package:scorepatner/data/models/match_model.dart';
 import 'package:scorepatner/presentation/widgets/player_avatar_widget.dart';
+import 'package:scorepatner/data/services/test_match_engine.dart';
 import 'package:scorepatner/presentation/widgets/key_moment_poster_card.dart';
 
 /// Types of key moments in a cricket match
@@ -51,39 +52,65 @@ String _getFielderName(MatchModel match, String fielderId) {
   return 'fielder';
 }
 
-/// Extract key moments from ball-by-ball data
+/// Extract key moments from ball-by-ball data (innings-isolated for Test matches)
 List<KeyMoment> extractKeyMoments(MatchModel match) {
   final moments = <KeyMoment>[];
-  
-  // Track running stats per batsman
+
   final Map<String, int> batsmanRuns = {};
   final Map<String, bool> hit50 = {};
   final Map<String, bool> hit100 = {};
-  
-  // Track consecutive wickets for hat-trick detection
   final List<String> recentWicketBowlers = [];
-  
-  // Track runs per over for high-scoring overs
-  final Map<String, Map<int, int>> teamOverRuns = {};
-  
+  int? lastHatTrickInn;
+  final Map<String, ({int inningsNum, String teamKey, int overNum, int runs, int legalBalls, String bowlerId, String bowlerName})> overStats = {};
+
+  int inferredInnings = 1;
+  String? lastTeam;
+
   for (var ball in match.ballByBall) {
+    if (ball.isSystemEvent || ball.battingTeam == 'SYSTEM') continue;
+
+    final thisTeam = TestMatchEngine.teamKeyForIdOrKey(match, ball.battingTeam);
+    final int innNum;
+    if (ball.inningsNumber != null && ball.inningsNumber! > 0) {
+      innNum = ball.inningsNumber!;
+      inferredInnings = innNum;
+      lastTeam = thisTeam;
+    } else {
+      if (lastTeam != null && lastTeam != thisTeam) {
+        inferredInnings++;
+      }
+      lastTeam = thisTeam;
+      innNum = inferredInnings;
+    }
+
+    if (lastHatTrickInn != innNum) {
+      recentWicketBowlers.clear();
+      lastHatTrickInn = innNum;
+    }
+
     final overStr = '${ball.overNumber}.${ball.ballNumber}';
-    final teamKey = ball.battingTeam;
-    
-    // Track batsman runs
-    batsmanRuns[ball.batsmanId] = (batsmanRuns[ball.batsmanId] ?? 0) + ball.runs;
-    // Track runs per over per team
-    teamOverRuns.putIfAbsent(teamKey, () => {});
-    teamOverRuns[teamKey]![ball.overNumber] = 
-        (teamOverRuns[teamKey]![ball.overNumber] ?? 0) + ball.totalRuns;
-    
-    // --- SIXES ---
+    final innPrefix = match.matchFormat == 'Test' ? 'Inn $innNum • ' : '';
+    final batKey = '${innNum}_${ball.batsmanId}';
+    final overKey = '${innNum}_${ball.battingTeam}_${ball.overNumber}';
+
+    batsmanRuns[batKey] = (batsmanRuns[batKey] ?? 0) + ball.runs;
+    final prevOver = overStats[overKey];
+    overStats[overKey] = (
+      inningsNum: innNum,
+      teamKey: ball.battingTeam,
+      overNum: ball.overNumber,
+      runs: (prevOver?.runs ?? 0) + ball.totalRuns,
+      legalBalls: (prevOver?.legalBalls ?? 0) + (ball.isLegalBall ? 1 : 0),
+      bowlerId: prevOver?.bowlerId ?? ball.bowlerId,
+      bowlerName: prevOver?.bowlerName ?? ball.bowlerName,
+    );
+
     if (ball.runs == 6) {
       moments.add(KeyMoment(
         type: MomentType.six,
         title: 'SIX! 🔥',
         description: '${ball.batsmanName} smashes a massive six off ${ball.bowlerName}',
-        overInfo: 'Over $overStr',
+        overInfo: '${innPrefix}Over $overStr',
         icon: Icons.sports_cricket,
         color: Colors.purple,
         importance: 5,
@@ -91,14 +118,13 @@ List<KeyMoment> extractKeyMoments(MatchModel match) {
         playerName: ball.batsmanName,
       ));
     }
-    
-    // --- FOURS ---
+
     if (ball.runs == 4) {
       moments.add(KeyMoment(
         type: MomentType.four,
         title: 'FOUR! 🏏',
         description: '${ball.batsmanName} finds the boundary off ${ball.bowlerName}',
-        overInfo: 'Over $overStr',
+        overInfo: '${innPrefix}Over $overStr',
         icon: Icons.sports_cricket,
         color: Colors.blue,
         importance: 3,
@@ -106,8 +132,7 @@ List<KeyMoment> extractKeyMoments(MatchModel match) {
         playerName: ball.batsmanName,
       ));
     }
-    
-    // --- WICKETS ---
+
     if (ball.wicket != null) {
       String dismissalDesc;
       switch (ball.wicket!.type) {
@@ -135,20 +160,19 @@ List<KeyMoment> extractKeyMoments(MatchModel match) {
         default:
           dismissalDesc = '${ball.batsmanName} dismissed by ${ball.bowlerName}!';
       }
-      
+
       moments.add(KeyMoment(
         type: MomentType.wicket,
         title: 'WICKET! ❌',
         description: dismissalDesc,
-        overInfo: 'Over $overStr',
+        overInfo: '${innPrefix}Over $overStr',
         icon: Icons.close,
         color: Colors.red,
         importance: 7,
         playerId: ball.bowlerId,
         playerName: ball.bowlerName,
       ));
-      
-      // Hat-trick detection
+
       recentWicketBowlers.add(ball.bowlerId);
       if (recentWicketBowlers.length >= 3) {
         final last3 = recentWicketBowlers.sublist(recentWicketBowlers.length - 3);
@@ -157,7 +181,7 @@ List<KeyMoment> extractKeyMoments(MatchModel match) {
             type: MomentType.hatTrick,
             title: 'HAT-TRICK! 🎩🎩🎩',
             description: '${ball.bowlerName} takes a sensational hat-trick!',
-            overInfo: 'Over $overStr',
+            overInfo: '${innPrefix}Over $overStr',
             icon: Icons.celebration,
             color: Colors.amber,
             importance: 10,
@@ -167,17 +191,15 @@ List<KeyMoment> extractKeyMoments(MatchModel match) {
         }
       }
     }
-    
-    // --- MILESTONES ---
-    final currentRuns = batsmanRuns[ball.batsmanId] ?? 0;
-    
-    if (currentRuns >= 50 && hit50[ball.batsmanId] != true) {
-      hit50[ball.batsmanId] = true;
+
+    final currentRuns = batsmanRuns[batKey] ?? 0;
+    if (currentRuns >= 50 && hit50[batKey] != true) {
+      hit50[batKey] = true;
       moments.add(KeyMoment(
         type: MomentType.milestone50,
         title: 'FIFTY! 5️⃣0️⃣',
         description: '${ball.batsmanName} reaches a brilliant half-century! ($currentRuns runs)',
-        overInfo: 'Over $overStr',
+        overInfo: '${innPrefix}Over $overStr',
         icon: Icons.star,
         color: Colors.teal,
         importance: 8,
@@ -185,15 +207,13 @@ List<KeyMoment> extractKeyMoments(MatchModel match) {
         playerName: ball.batsmanName,
       ));
     }
-    
-    // Century
-    if (currentRuns >= 100 && hit100[ball.batsmanId] != true) {
-      hit100[ball.batsmanId] = true;
+    if (currentRuns >= 100 && hit100[batKey] != true) {
+      hit100[batKey] = true;
       moments.add(KeyMoment(
         type: MomentType.milestone100,
         title: 'CENTURY! 💯',
         description: '${ball.batsmanName} smashes a magnificent century! ($currentRuns runs)',
-        overInfo: 'Over $overStr',
+        overInfo: '${innPrefix}Over $overStr',
         icon: Icons.emoji_events,
         color: Colors.amber,
         importance: 10,
@@ -202,45 +222,36 @@ List<KeyMoment> extractKeyMoments(MatchModel match) {
       ));
     }
   }
-  
-  // --- MAIDEN OVERS (post-process) ---
-  for (var teamEntry in teamOverRuns.entries) {
-    for (var overEntry in teamEntry.value.entries) {
-      if (overEntry.value == 0) {
-        final bowlerBall = match.ballByBall.firstWhere(
-          (b) => b.battingTeam == teamEntry.key && b.overNumber == overEntry.key,
-          orElse: () => match.ballByBall.first,
-        );
-        moments.add(KeyMoment(
-          type: MomentType.maidenOver,
-          title: 'MAIDEN! ⭕',
-          description: '${bowlerBall.bowlerName} bowls a maiden over!',
-          overInfo: 'Over ${overEntry.key + 1}',
-          icon: Icons.block,
-          color: Colors.green,
-          importance: 4,
-          playerId: bowlerBall.bowlerId,
-          playerName: bowlerBall.bowlerName,
-        ));
-      }
-      // High-scoring over (15+)
-      if (overEntry.value >= 15) {
-        moments.add(KeyMoment(
-          type: MomentType.overRate,
-          title: '${overEntry.value} RUNS! 💥',
-          description: '${overEntry.value} runs scored in over ${overEntry.key + 1}! Carnage!',
-          overInfo: 'Over ${overEntry.key + 1}',
-          icon: Icons.local_fire_department,
-          color: Colors.deepOrange,
-          importance: 6,
-        ));
-      }
+
+  for (final ov in overStats.values) {
+    final prefix = match.matchFormat == 'Test' ? 'Inn ${ov.inningsNum} • ' : '';
+    if (ov.legalBalls >= 6 && ov.runs == 0) {
+      moments.add(KeyMoment(
+        type: MomentType.maidenOver,
+        title: 'MAIDEN! ⭕',
+        description: '${ov.bowlerName} bowls a maiden over!',
+        overInfo: '${prefix}Over ${ov.overNum + 1}',
+        icon: Icons.block,
+        color: Colors.green,
+        importance: 4,
+        playerId: ov.bowlerId,
+        playerName: ov.bowlerName,
+      ));
+    }
+    if (ov.runs >= 15) {
+      moments.add(KeyMoment(
+        type: MomentType.overRate,
+        title: '${ov.runs} RUNS! 💥',
+        description: '${ov.runs} runs scored in over ${ov.overNum + 1}! Carnage!',
+        overInfo: '${prefix}Over ${ov.overNum + 1}',
+        icon: Icons.local_fire_department,
+        color: Colors.deepOrange,
+        importance: 6,
+      ));
     }
   }
-  
-  // Sort by importance (highest first)
+
   moments.sort((a, b) => b.importance.compareTo(a.importance));
-  
   return moments;
 }
 

@@ -5,6 +5,7 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:scorepatner/data/models/match_model.dart';
 import 'package:scorepatner/data/services/firebase_data_service.dart';
+import 'package:scorepatner/data/services/test_match_engine.dart';
 import 'package:scorepatner/data/services/tts_commentary_service.dart';
 import 'package:scorepatner/core/theme/app_theme.dart';
 import 'package:scorepatner/presentation/screens/matches/tabs/live_tab.dart';
@@ -430,34 +431,49 @@ class _MatchDetailScreenState extends State<MatchDetailScreen>
     final isLive = match.status == 'live';
 
     // Determine batting/bowling teams
+    final bool isTest = match.matchFormat == 'Test';
     final bool isTeam1Batting = match.currentBattingTeam == 'team1';
+    final String battingKey = isTeam1Batting ? 'team1' : 'team2';
+    final String bowlingKey = isTeam1Batting ? 'team2' : 'team1';
     final String battingTeamName = isTeam1Batting ? match.team1Name : match.team2Name;
     final String bowlingTeamName = isTeam1Batting ? match.team2Name : match.team1Name;
     final TeamScore battingScore = isTeam1Batting ? match.team1Score : match.team2Score;
     final TeamScore bowlingScore = isTeam1Batting ? match.team2Score : match.team1Score;
 
-    final bool isSecondInnings = match.currentInnings == 2;
-    final bool bowlingTeamYetToBat = isLive && !isSecondInnings &&
-        bowlingScore.runs == 0 && bowlingScore.wickets == 0 && bowlingScore.overs == 0.0;
+    final List<TestInningsData> testInns =
+        isTest ? TestMatchEngine.resolveInnings(match) : const [];
+    final TestMatchSituation? testSit =
+        isTest ? TestMatchEngine.computeSituation(match) : null;
+    final bool bowlingTeamHasTestInnings =
+        isTest && testInns.any((i) => i.teamKey == bowlingKey);
+
+    final bool isSecondInnings = !isTest && match.currentInnings == 2;
+    final bool bowlingTeamYetToBat = isTest
+        ? (isLive && !bowlingTeamHasTestInnings && bowlingScore.runs == 0 && bowlingScore.wickets == 0 && bowlingScore.overs == 0.0)
+        : (isLive && !isSecondInnings && bowlingScore.runs == 0 && bowlingScore.wickets == 0 && bowlingScore.overs == 0.0);
 
     final crr = _calculateRunRate(battingScore.runs, battingScore.overs);
 
-    // Projected score calculation
+    // Projected score calculation (non-Test only)
     double projectedScore = 0;
-    if (isLive && battingScore.overs > 0) {
+    if (!isTest && isLive && battingScore.overs > 0) {
       projectedScore = crr * match.oversPerSide;
     }
 
     // Additional match info (Toss or Match Result)
     String tossInfo = '';
     if (match.status == 'completed' || match.status == 'past') {
-      if (match.winnerTeam != null) {
+      if (isTest) {
+        tossInfo = TestMatchEngine.formatMatchResult(match);
+      } else if (match.winnerTeam != null) {
         if (match.winnerTeam == 'Match Tied') {
           tossInfo = 'Match Tied';
         } else {
           tossInfo = '${match.winnerTeam} won by ${match.winningMargin}';
         }
       }
+    } else if (isTest && testSit != null && match.currentInnings >= 1) {
+      tossInfo = '${TestMatchEngine.currentInningsLabel(match)} • ${testSit.headline}';
     } else if (match.tossWinnerId != null && match.tossDecision != null) {
       final tossWinnerName = match.tossWinnerId == match.team1Id
           ? match.team1Name
@@ -556,8 +572,10 @@ class _MatchDetailScreenState extends State<MatchDetailScreen>
                                         SizedBox(width: 4.w),
                                         Flexible(
                                           child: Text(
-                                            match.matchType,
-                                            style: TextStyle(fontSize: 10.sp, color: th.textSecondary, fontWeight: FontWeight.w600),
+                                            isTest
+                                                ? TestMatchEngine.daySessionLabel(match)
+                                                : match.matchType,
+                                            style: TextStyle(fontSize: 10.sp, color: isTest ? AppTheme.primaryOrange : th.textSecondary, fontWeight: FontWeight.w700),
                                             overflow: TextOverflow.ellipsis,
                                             maxLines: 1,
                                           ),
@@ -722,9 +740,11 @@ class _MatchDetailScreenState extends State<MatchDetailScreen>
                                         textBaseline: TextBaseline.alphabetic,
                                         children: [
                                           Text(
-                                            '${battingScore.runs}/${battingScore.wickets}',
+                                            isTest
+                                                ? TestMatchEngine.groupedTeamScoreDisplay(match, battingKey)
+                                                : battingScore.scoreDisplay,
                                             style: TextStyle(
-                                              fontSize: 32.sp,
+                                              fontSize: isTest && TestMatchEngine.groupedTeamScoreDisplay(match, battingKey).contains('&') ? 24.sp : 32.sp,
                                               fontWeight: FontWeight.w900,
                                               color: th.textPrimary,
                                               height: 1.1,
@@ -806,7 +826,9 @@ class _MatchDetailScreenState extends State<MatchDetailScreen>
                                       child: Text(
                                         bowlingTeamYetToBat
                                             ? 'Yet to bat'
-                                            : '${bowlingScore.runs}/${bowlingScore.wickets} (${bowlingScore.oversDisplay})',
+                                            : (isTest
+                                                ? TestMatchEngine.groupedTeamScoreDisplay(match, bowlingKey)
+                                                : '${bowlingScore.scoreDisplay} (${bowlingScore.oversDisplay})'),
                                         style: TextStyle(
                                           fontSize: 16.sp,
                                           fontWeight: FontWeight.w800,
@@ -853,7 +875,6 @@ class _MatchDetailScreenState extends State<MatchDetailScreen>
                                          child: Icon(Icons.workspace_premium_rounded, size: 16.sp, color: Colors.amber.shade700),
                                        ),
                                        SizedBox(width: 8.w),
-                                       Column(
                                        Expanded(
                                          child: Column(
                                            crossAxisAlignment: CrossAxisAlignment.start,
@@ -898,8 +919,28 @@ class _MatchDetailScreenState extends State<MatchDetailScreen>
                                     ],
                                   ),
                                   SizedBox(width: 20.w),
-                                  // Target / RRR / Proj Score
-                                  if (isSecondInnings && match.target != null) ...[
+                                  // Target / RRR / Test Day / Proj Score
+                                  if (isTest && testSit != null) ...[
+                                    Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        Text('DAY / SESSION', style: TextStyle(fontSize: 10.sp, color: th.textSecondary, fontWeight: FontWeight.w600)),
+                                        SizedBox(height: 2.h),
+                                        Text('Day ${match.currentDay} • S${match.currentSession}', style: TextStyle(fontSize: 13.sp, fontWeight: FontWeight.w900, color: th.textPrimary)),
+                                      ],
+                                    ),
+                                    if (match.currentInnings == 4 && testSit.targetForFourthInnings != null) ...[
+                                      SizedBox(width: 20.w),
+                                      Column(
+                                        crossAxisAlignment: CrossAxisAlignment.start,
+                                        children: [
+                                          Text('TARGET', style: TextStyle(fontSize: 10.sp, color: th.textSecondary, fontWeight: FontWeight.w600)),
+                                          SizedBox(height: 2.h),
+                                          Text('${testSit.targetForFourthInnings}', style: TextStyle(fontSize: 13.sp, fontWeight: FontWeight.w900, color: th.textPrimary)),
+                                        ],
+                                      ),
+                                    ],
+                                  ] else if (isSecondInnings && match.target != null) ...[
                                     Column(
                                       crossAxisAlignment: CrossAxisAlignment.start,
                                       children: [
@@ -954,7 +995,7 @@ class _MatchDetailScreenState extends State<MatchDetailScreen>
                         ],
                         
                         // Equation Row (Integrated into the card)
-                        if (isLive && match.currentInnings == 2) ...[
+                        if (isLive && (isTest ? match.currentInnings >= 1 : match.currentInnings == 2)) ...[
                           Divider(height: 1, thickness: 1, color: ThemeHelper.of(context).dividerColor),
                           Container(
                             width: double.infinity,
@@ -1787,6 +1828,15 @@ class _MatchDetailScreenState extends State<MatchDetailScreen>
   }
 
   String _getStatusText(MatchModel match) {
+    if (match.matchFormat == 'Test') {
+      if (match.status == 'completed' || match.result != null) {
+        return TestMatchEngine.formatMatchResult(match);
+      }
+      if (match.status == 'live') {
+        return TestMatchEngine.computeSituation(match).headline;
+      }
+      return 'Scheduled • ${match.matchDurationDays}-Day Test';
+    }
     if (match.winnerTeam != null) {
       if (match.winnerTeam == 'Match Tied') {
         return 'Match Tied';

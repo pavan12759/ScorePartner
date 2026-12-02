@@ -726,10 +726,15 @@ class _CreateTournamentScreenState extends State<CreateTournamentScreen> {
           child: Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text(
-                'Added Teams: ${_addedTeams.length}',
-                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16.sp),
+              Expanded(
+                child: Text(
+                  'Added Teams: ${_addedTeams.length}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16.sp),
+                ),
               ),
+              SizedBox(width: 8.w),
               Text(
                 'Max: ${_maxTeamsController.text}',
                 style: TextStyle(color: ThemeHelper.of(context).textSecondary),
@@ -770,8 +775,8 @@ class _CreateTournamentScreenState extends State<CreateTournamentScreen> {
                             style: TextStyle(color: AppTheme.primaryOrange, fontWeight: FontWeight.bold),
                           ),
                         ),
-                        title: Text(team.name, style: TextStyle(fontWeight: FontWeight.bold)),
-                        subtitle: Text('Captain: ${team.captainName} • ${team.players.length} players'),
+                        title: Text(team.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: FontWeight.bold)),
+                        subtitle: Text('Captain: ${team.captainName} • ${team.players.length} players', maxLines: 1, overflow: TextOverflow.ellipsis),
                         trailing: IconButton(
                           icon: Icon(Icons.remove_circle, color: Colors.red),
                           onPressed: () => _removeTeam(team),
@@ -794,20 +799,25 @@ class _CreateTournamentScreenState extends State<CreateTournamentScreen> {
           child: Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Fixtures',
-                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18.sp),
-                  ),
-                  Text(
-                    '${_format.toUpperCase()} format • ${_generatedFixtures.isEmpty ? "No matches yet" : "${_generatedFixtures.length} matches"}',
-                    style: TextStyle(color: ThemeHelper.of(context).textSecondary),
-                  ),
-                ],
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Fixtures',
+                      style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18.sp),
+                    ),
+                    Text(
+                      '${_format.toUpperCase()} format • ${_generatedFixtures.isEmpty ? "No matches yet" : "${_generatedFixtures.length} matches"}',
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(color: ThemeHelper.of(context).textSecondary),
+                    ),
+                  ],
+                ),
               ),
-              if (_generatedFixtures.isNotEmpty)
+              if (_generatedFixtures.isNotEmpty) ...[
+                SizedBox(width: 8.w),
                 TextButton.icon(
                   onPressed: () {
                      // Clear fixtures logic
@@ -817,7 +827,8 @@ class _CreateTournamentScreenState extends State<CreateTournamentScreen> {
                   },
                   icon: Icon(Icons.clear_all, color: Colors.red),
                   label: const Text('Clear', style: TextStyle(color: Colors.red)),
-                )
+                ),
+              ],
             ],
           ),
         ),

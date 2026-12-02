@@ -82,7 +82,7 @@ class _UserOnboardingScreenState extends State<UserOnboardingScreen> {
           MaterialPageRoute(builder: (context) => const MainNavigation()),
           (route) => false,
         );
-        
+
         // Show success message
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(

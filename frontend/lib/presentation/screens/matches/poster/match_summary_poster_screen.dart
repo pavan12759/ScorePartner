@@ -1081,7 +1081,8 @@ class _CustomizeSheetState extends State<_CustomizeSheet> {
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            Text(label, style: TextStyle(color: Colors.white, fontSize: 13.sp)),
+            Expanded(child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: Colors.white, fontSize: 13.sp))),
+            SizedBox(width: 8.w),
             Text(value.round().toString(), style: TextStyle(color: Colors.white70, fontSize: 12.sp)),
           ],
         ),

@@ -5,6 +5,7 @@ import 'package:scorepatner/core/theme/app_theme.dart';
 import 'package:scorepatner/data/models/match_model.dart';
 import 'package:scorepatner/data/models/team_model.dart';
 import 'package:scorepatner/data/services/firebase_data_service.dart';
+import 'package:scorepatner/data/services/test_match_engine.dart';
 import 'package:scorepatner/presentation/screens/teams/team_details_screen.dart';
 import 'package:scorepatner/presentation/widgets/match/pin_live_score_button.dart';
 import 'package:scorepatner/presentation/widgets/team_logo_widget.dart';
@@ -140,60 +141,76 @@ class MatchCard extends StatelessWidget {
                 Row(
                   children: [
                     // Status Pill
-                    Container(
-                      padding: EdgeInsets.symmetric(horizontal: 7.w, vertical: 2.h),
-                      decoration: BoxDecoration(
-                        color: statusBgColor,
-                        borderRadius: BorderRadius.circular(100.r),
-                        border: Border.all(color: statusColor.withOpacity(0.3), width: 0.8),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          if (isLive) ...[
-                            Container(
-                              width: 6.w,
-                              height: 6.h,
-                              decoration: BoxDecoration(
-                                color: statusColor,
-                                shape: BoxShape.circle,
-                              ),
-                            ),
-                            SizedBox(width: 4.w),
-                          ] else ...[
-                            Icon(statusIcon, size: 10.sp, color: statusColor),
-                            SizedBox(width: 3.w),
-                          ],
-                          Text(
-                            statusText,
-                            style: TextStyle(
-                              color: statusColor,
-                              fontSize: 9.sp,
-                              fontWeight: FontWeight.w800,
-                              letterSpacing: 0.4,
-                            ),
+                    Flexible(
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerLeft,
+                        child: Container(
+                          padding: EdgeInsets.symmetric(horizontal: 7.w, vertical: 2.h),
+                          decoration: BoxDecoration(
+                            color: statusBgColor,
+                            borderRadius: BorderRadius.circular(100.r),
+                            border: Border.all(color: statusColor.withOpacity(0.3), width: 0.8),
                           ),
-                        ],
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              if (isLive) ...[
+                                Container(
+                                  width: 6.w,
+                                  height: 6.h,
+                                  decoration: BoxDecoration(
+                                    color: statusColor,
+                                    shape: BoxShape.circle,
+                                  ),
+                                ),
+                                SizedBox(width: 4.w),
+                              ] else ...[
+                                Icon(statusIcon, size: 10.sp, color: statusColor),
+                                SizedBox(width: 3.w),
+                              ],
+                              Text(
+                                statusText,
+                                style: TextStyle(
+                                  color: statusColor,
+                                  fontSize: 9.sp,
+                                  fontWeight: FontWeight.w800,
+                                  letterSpacing: 0.4,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
                       ),
                     ),
 
                     const Spacer(),
 
                     // Format Badge (e.g., T20 • 20 Ov)
-                    Container(
-                      padding: EdgeInsets.symmetric(horizontal: 6.w, vertical: 2.h),
-                      decoration: BoxDecoration(
-                        color: th.dividerColor.withOpacity(0.4),
-                        borderRadius: BorderRadius.circular(100.r),
-                      ),
-                      child: Text(
-                        m.oversPerSide > 0
-                            ? '${m.matchFormat.isNotEmpty ? m.matchFormat : "Match"} • ${m.oversPerSide} Ov'
-                            : (m.matchFormat.isNotEmpty ? m.matchFormat : 'Match'),
-                        style: TextStyle(
-                          fontSize: 9.sp,
-                          fontWeight: FontWeight.w600,
-                          color: th.textSecondary,
+                    Flexible(
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerRight,
+                        child: Container(
+                          padding: EdgeInsets.symmetric(horizontal: 6.w, vertical: 2.h),
+                          decoration: BoxDecoration(
+                            color: th.dividerColor.withOpacity(0.4),
+                            borderRadius: BorderRadius.circular(100.r),
+                          ),
+                          child: Text(
+                            m.matchFormat == 'Test'
+                                ? (isLive
+                                    ? 'Test • ${TestMatchEngine.daySessionLabel(m)}'
+                                    : 'Test • ${m.matchDurationDays}-Day')
+                                : (m.oversPerSide > 0
+                                    ? '${m.matchFormat.isNotEmpty ? m.matchFormat : "Match"} • ${m.oversPerSide} Ov'
+                                    : (m.matchFormat.isNotEmpty ? m.matchFormat : 'Match')),
+                            style: TextStyle(
+                              fontSize: 9.sp,
+                              fontWeight: FontWeight.w600,
+                              color: th.textSecondary,
+                            ),
+                          ),
                         ),
                       ),
                     ),
@@ -227,6 +244,8 @@ class MatchCard extends StatelessWidget {
                       _buildTeamRow(
                         context,
                         th,
+                        match: m,
+                        teamKey: 'team1',
                         teamId: m.team1Id,
                         teamName: m.team1Name,
                         score: m.team1Score,
@@ -246,6 +265,8 @@ class MatchCard extends StatelessWidget {
                       _buildTeamRow(
                         context,
                         th,
+                        match: m,
+                        teamKey: 'team2',
                         teamId: m.team2Id,
                         teamName: m.team2Name,
                         score: m.team2Score,
@@ -313,46 +334,51 @@ class MatchCard extends StatelessWidget {
                 Row(
                   children: [
                     Expanded(
+                      flex: 3,
                       child: Row(
                         children: [
                           Icon(Icons.location_on_outlined, size: 12.sp, color: th.textSecondary),
                           SizedBox(width: 3.w),
                           Expanded(
-                            child: FittedBox(
-                              fit: BoxFit.scaleDown,
-                              alignment: Alignment.centerLeft,
-                              child: Text(
-                                m.ground.isNotEmpty
-                                    ? (m.location.isNotEmpty ? '${m.ground}, ${m.location}' : m.ground)
-                                    : (m.location.isNotEmpty ? m.location : 'Cricket Ground'),
-                                style: TextStyle(
-                                  fontSize: 10.5.sp,
-                                  color: th.textSecondary,
-                                ),
-                                maxLines: 1,
+                            child: Text(
+                              m.ground.isNotEmpty
+                                  ? (m.location.isNotEmpty ? '${m.ground}, ${m.location}' : m.ground)
+                                  : (m.location.isNotEmpty ? m.location : 'Cricket Ground'),
+                              style: TextStyle(
+                                fontSize: 10.5.sp,
+                                color: th.textSecondary,
                               ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
                             ),
                           ),
                         ],
                       ),
                     ),
                     SizedBox(width: 6.w),
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(Icons.calendar_today_outlined, size: 10.sp, color: th.textSecondary),
-                        SizedBox(width: 3.w),
-                        Text(
-                          DateFormat('d MMM').format(m.scheduledDate),
-                          style: TextStyle(
-                            fontSize: 10.5.sp,
-                            color: th.textSecondary,
-                            fontWeight: FontWeight.w500,
-                          ),
+                    Flexible(
+                      flex: 2,
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerRight,
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(Icons.calendar_today_outlined, size: 10.sp, color: th.textSecondary),
+                            SizedBox(width: 3.w),
+                            Text(
+                              DateFormat('d MMM').format(m.scheduledDate),
+                              style: TextStyle(
+                                fontSize: 10.5.sp,
+                                color: th.textSecondary,
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                            SizedBox(width: 4.w),
+                            Icon(Icons.arrow_forward_ios_rounded, size: 9.sp, color: th.textSecondary.withOpacity(0.6)),
+                          ],
                         ),
-                        SizedBox(width: 4.w),
-                        Icon(Icons.arrow_forward_ios_rounded, size: 9.sp, color: th.textSecondary.withOpacity(0.6)),
-                      ],
+                      ),
                     ),
                   ],
                 ),
@@ -367,6 +393,8 @@ class MatchCard extends StatelessWidget {
   Widget _buildTeamRow(
     BuildContext context,
     ThemeHelper th, {
+    required MatchModel match,
+    required String teamKey,
     required String teamId,
     required String teamName,
     required TeamScore score,
@@ -374,6 +402,13 @@ class MatchCard extends StatelessWidget {
     required bool isWinner,
     required bool isUpcoming,
   }) {
+    final isTest = match.matchFormat == 'Test';
+    final testInns = isTest
+        ? TestMatchEngine.resolveInnings(match).where((i) => i.teamKey == teamKey).toList()
+        : const <TestInningsData>[];
+    final hasAnyPlay = isTest
+        ? (testInns.isNotEmpty || isBatting || score.runs > 0 || score.wickets > 0 || score.overs > 0)
+        : (isBatting || score.runs > 0 || score.wickets > 0 || score.overs > 0.0);
     return FutureBuilder<TeamModel?>(
       future: _getTeam(teamId),
       builder: (context, snapshot) {
@@ -405,24 +440,22 @@ class MatchCard extends StatelessWidget {
 
             // Team Name & Badges
             Expanded(
+              flex: 3,
               child: GestureDetector(
                 behavior: HitTestBehavior.opaque,
                 onTap: hasProfile ? navigateToTeamProfile : null,
                 child: Row(
                   children: [
                     Flexible(
-                      child: FittedBox(
-                        fit: BoxFit.scaleDown,
-                        alignment: Alignment.centerLeft,
-                        child: Text(
-                          teamName,
-                          style: TextStyle(
-                            fontSize: 13.sp,
-                            fontWeight: isWinner || isBatting ? FontWeight.w800 : FontWeight.w600,
-                            color: isWinner ? (th.isDark ? Colors.amberAccent : AppTheme.primaryOrange) : th.textPrimary,
-                          ),
-                          maxLines: 1,
+                      child: Text(
+                        teamName,
+                        style: TextStyle(
+                          fontSize: 13.sp,
+                          fontWeight: isWinner || isBatting ? FontWeight.w800 : FontWeight.w600,
+                          color: isWinner ? (th.isDark ? Colors.amberAccent : AppTheme.primaryOrange) : th.textPrimary,
                         ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                       ),
                     ),
                     if (isWinner) ...[
@@ -461,52 +494,84 @@ class MatchCard extends StatelessWidget {
             SizedBox(width: 6.w),
 
             // Score Display
-            FittedBox(
-              fit: BoxFit.scaleDown,
-              alignment: Alignment.centerRight,
-              child: isUpcoming
-                  ? Text(
-                      '-',
-                      style: TextStyle(
-                        fontSize: 13.sp,
-                        fontWeight: FontWeight.w600,
-                        color: th.textSecondary,
-                      ),
-                    )
-                  : (!isBatting && score.runs == 0 && score.wickets == 0 && score.overs == 0.0)
-                      ? Text(
-                          'Yet to bat',
-                          style: TextStyle(
-                            fontSize: 11.sp,
-                            fontWeight: FontWeight.w600,
-                            fontStyle: FontStyle.italic,
-                            color: th.textSecondary.withOpacity(0.85),
-                          ),
-                        )
-                      : Row(
-                          mainAxisSize: MainAxisSize.min,
-                          crossAxisAlignment: CrossAxisAlignment.baseline,
-                          textBaseline: TextBaseline.alphabetic,
-                          children: [
-                            Text(
-                              '${score.runs}/${score.wickets}',
-                              style: TextStyle(
-                                fontSize: 13.5.sp,
-                                fontWeight: FontWeight.w800,
-                                color: isWinner ? (th.isDark ? Colors.amberAccent : AppTheme.primaryOrange) : th.textPrimary,
-                              ),
-                            ),
-                            SizedBox(width: 3.w),
-                            Text(
-                              '(${score.overs})',
-                              style: TextStyle(
-                                fontSize: 10.sp,
-                                fontWeight: FontWeight.w500,
-                                color: th.textSecondary,
-                              ),
-                            ),
-                          ],
+            Flexible(
+              flex: 2,
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerRight,
+                child: isUpcoming
+                    ? Text(
+                        '-',
+                        style: TextStyle(
+                          fontSize: 13.sp,
+                          fontWeight: FontWeight.w600,
+                          color: th.textSecondary,
                         ),
+                      )
+                    : !hasAnyPlay
+                        ? Text(
+                            'Yet to bat',
+                            style: TextStyle(
+                              fontSize: 11.sp,
+                              fontWeight: FontWeight.w600,
+                              fontStyle: FontStyle.italic,
+                              color: th.textSecondary.withOpacity(0.85),
+                            ),
+                          )
+                        : isTest
+                            ? Row(
+                                mainAxisSize: MainAxisSize.min,
+                                crossAxisAlignment: CrossAxisAlignment.baseline,
+                                textBaseline: TextBaseline.alphabetic,
+                                children: [
+                                  Text(
+                                    TestMatchEngine.groupedTeamScoreDisplay(match, teamKey),
+                                    style: TextStyle(
+                                      fontSize: 13.sp,
+                                      fontWeight: FontWeight.w800,
+                                      color: isWinner
+                                          ? (th.isDark ? Colors.amberAccent : AppTheme.primaryOrange)
+                                          : th.textPrimary,
+                                    ),
+                                  ),
+                                  if (isBatting) ...[
+                                    SizedBox(width: 3.w),
+                                    Text(
+                                      '(${score.oversDisplay})',
+                                      style: TextStyle(
+                                        fontSize: 10.sp,
+                                        fontWeight: FontWeight.w500,
+                                        color: th.textSecondary,
+                                      ),
+                                    ),
+                                  ],
+                                ],
+                              )
+                            : Row(
+                                mainAxisSize: MainAxisSize.min,
+                                crossAxisAlignment: CrossAxisAlignment.baseline,
+                                textBaseline: TextBaseline.alphabetic,
+                                children: [
+                                  Text(
+                                    score.scoreDisplay,
+                                    style: TextStyle(
+                                      fontSize: 13.5.sp,
+                                      fontWeight: FontWeight.w800,
+                                      color: isWinner ? (th.isDark ? Colors.amberAccent : AppTheme.primaryOrange) : th.textPrimary,
+                                    ),
+                                  ),
+                                  SizedBox(width: 3.w),
+                                  Text(
+                                    '(${score.oversDisplay})',
+                                    style: TextStyle(
+                                      fontSize: 10.sp,
+                                      fontWeight: FontWeight.w500,
+                                      color: th.textSecondary,
+                                    ),
+                                  ),
+                                ],
+                              ),
+              ),
             ),
           ],
         );
@@ -521,7 +586,10 @@ class MatchCard extends StatelessWidget {
 
     if (isLive) {
       color = AppTheme.primaryOrange;
-      if (m.currentInnings == 2 && m.target != null && m.target! > 0) {
+      if (m.matchFormat == 'Test') {
+        final sit = TestMatchEngine.computeSituation(m);
+        message = sit.headline;
+      } else if (m.currentInnings == 2 && m.target != null && m.target! > 0) {
         final runsReq = m.runsRequired;
         final ballsRem = m.ballsRemaining;
         if (runsReq <= 0) {
@@ -539,18 +607,24 @@ class MatchCard extends StatelessWidget {
       icon = Icons.sports_cricket_outlined;
     } else if (isCompleted) {
       color = const Color(0xFF2E7D32);
-      final winner = m.winnerTeam;
-      final margin = m.winningMargin;
-      if (winner == 'Match Tied') {
-        message = 'Match Tied';
-      } else if (winner != null && winner.isNotEmpty) {
-        message = margin.isNotEmpty ? '$winner won by $margin' : '$winner won';
-      } else if (m.result != null && m.result!.winner.isNotEmpty) {
-        message = m.result!.margin.isNotEmpty
-            ? '${m.result!.winner} won by ${m.result!.margin}'
-            : '${m.result!.winner} won';
+      if (m.matchFormat == 'Test') {
+        message = TestMatchEngine.formatMatchResult(m);
       } else {
-        message = 'Match Completed';
+        final winner = m.winnerTeam;
+        final margin = m.winningMargin;
+        if (winner == 'Match Tied') {
+          message = 'Match Tied';
+        } else if (winner == 'Match Drawn') {
+          message = 'Match Drawn';
+        } else if (winner != null && winner.isNotEmpty) {
+          message = margin.isNotEmpty ? '$winner won by $margin' : '$winner won';
+        } else if (m.result != null && m.result!.winner.isNotEmpty) {
+          message = m.result!.margin.isNotEmpty
+              ? '${m.result!.winner} won by ${m.result!.margin}'
+              : '${m.result!.winner} won';
+        } else {
+          message = 'Match Completed';
+        }
       }
       icon = Icons.emoji_events_rounded;
     } else {
@@ -572,37 +646,41 @@ class MatchCard extends StatelessWidget {
           Icon(icon, size: 12.sp, color: color),
           SizedBox(width: 5.w),
           Expanded(
-            child: FittedBox(
-              fit: BoxFit.scaleDown,
-              alignment: Alignment.centerLeft,
-              child: Text(
-                message,
-                style: TextStyle(
-                  fontSize: 10.sp,
-                  fontWeight: FontWeight.w700,
-                  color: color,
-                ),
-                maxLines: 1,
+            flex: 3,
+            child: Text(
+              message,
+              style: TextStyle(
+                fontSize: 10.sp,
+                fontWeight: FontWeight.w700,
+                color: color,
               ),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
             ),
           ),
           if (isCompleted && m.result?.manOfMatch != null && m.result!.manOfMatch.isNotEmpty) ...[
             SizedBox(width: 4.w),
-            Container(
-              padding: EdgeInsets.symmetric(horizontal: 5.w, vertical: 1.5.h),
-              decoration: BoxDecoration(
-                color: Colors.amber.withOpacity(0.15),
-                borderRadius: BorderRadius.circular(4.r),
-              ),
-              child: Text(
-                'POTM: ${m.result!.manOfMatch}',
-                style: TextStyle(
-                  fontSize: 8.5.sp,
-                  fontWeight: FontWeight.w700,
-                  color: Colors.amber[800],
+            Flexible(
+              flex: 2,
+              child: Align(
+                alignment: Alignment.centerRight,
+                child: Container(
+                  padding: EdgeInsets.symmetric(horizontal: 5.w, vertical: 1.5.h),
+                  decoration: BoxDecoration(
+                    color: Colors.amber.withOpacity(0.15),
+                    borderRadius: BorderRadius.circular(4.r),
+                  ),
+                  child: Text(
+                    'POTM: ${m.result!.manOfMatch}',
+                    style: TextStyle(
+                      fontSize: 8.5.sp,
+                      fontWeight: FontWeight.w700,
+                      color: Colors.amber[800],
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
                 ),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
               ),
             ),
           ],

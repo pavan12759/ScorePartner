@@ -199,7 +199,7 @@ class _AIChatScreenState extends State<AIChatScreen> {
               Padding(
                 padding: EdgeInsets.only(left: 36.w),
                 child: Column(
-                  children: message.entities.map((entity) {
+                  children: (message.entities ?? []).map((entity) {
                     return _buildEntityCard(context, entity);
                   }).toList(),
                 ),

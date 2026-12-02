@@ -5,6 +5,7 @@ import '../models/match_model.dart';
 import '../models/match_performance.dart';
 import 'match_stats_calculator.dart';
 import 'firebase_data_service.dart';
+import 'test_match_engine.dart';
 import '../../presentation/widgets/mvp_calculator_widget.dart';
 
 class StatsService {
@@ -108,7 +109,11 @@ class StatsService {
       const uuid = Uuid();
 
       // 1. Batter Milestones (Fifty / Century)
-      final allBatters = [...match.team1Score.batters, ...match.team2Score.batters];
+      final allBatters = match.matchFormat == 'Test'
+          ? TestMatchEngine.resolveInnings(match)
+              .expand((inn) => inn.score.batters)
+              .toList()
+          : [...match.team1Score.batters, ...match.team2Score.batters];
       for (final batter in allBatters) {
         if (batter.runs >= 50 && batter.playerId.isNotEmpty && validPlayerIds.contains(batter.playerId)) {
           final isCentury = batter.runs >= 100;
@@ -126,7 +131,11 @@ class StatsService {
       }
 
       // 2. Bowler Milestones (Wickets)
-      final allBowlers = [...match.team1Score.bowlers, ...match.team2Score.bowlers];
+      final allBowlers = match.matchFormat == 'Test'
+          ? TestMatchEngine.resolveInnings(match)
+              .expand((inn) => inn.bowlers)
+              .toList()
+          : [...match.team1Score.bowlers, ...match.team2Score.bowlers];
       for (final bowler in allBowlers) {
         if (bowler.wickets >= 3 && bowler.playerId.isNotEmpty && validPlayerIds.contains(bowler.playerId)) {
           automaticHighlights.add(MatchHighlight(

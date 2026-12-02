@@ -293,7 +293,6 @@ class _MyTournamentsScreenState extends State<MyTournamentsScreen> {
                         ],
                       ),
                     ),
-                    SizedBox(width: 8.w),
                     // Ball type badge
                     Container(
                       padding: EdgeInsets.symmetric(horizontal: 8.w, vertical: 4.h),
@@ -310,24 +309,21 @@ class _MyTournamentsScreenState extends State<MyTournamentsScreen> {
                         ),
                       ),
                     ),
-                    SizedBox(width: 6.w),
                     // Format badge
-                    Flexible(
-                      child: Container(
-                        padding: EdgeInsets.symmetric(horizontal: 8.w, vertical: 4.h),
-                        decoration: BoxDecoration(
-                          color: th.dividerColor.withOpacity(0.5),
-                          borderRadius: BorderRadius.circular(100.r),
-                        ),
-                        child: FittedBox(
-                          fit: BoxFit.scaleDown,
-                          child: Text(
-                            '${tournament.overs} Ov • ${tournament.format.toUpperCase()}',
-                            style: TextStyle(
-                              fontSize: 10.sp,
-                              fontWeight: FontWeight.w600,
-                              color: th.textSecondary,
-                            ),
+                    Container(
+                      padding: EdgeInsets.symmetric(horizontal: 8.w, vertical: 4.h),
+                      decoration: BoxDecoration(
+                        color: th.dividerColor.withOpacity(0.5),
+                        borderRadius: BorderRadius.circular(100.r),
+                      ),
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(
+                          '${tournament.overs} Ov • ${tournament.format.toUpperCase()}',
+                          style: TextStyle(
+                            fontSize: 10.sp,
+                            fontWeight: FontWeight.w600,
+                            color: th.textSecondary,
                           ),
                         ),
                       ),

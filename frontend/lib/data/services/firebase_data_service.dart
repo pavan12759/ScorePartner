@@ -18,6 +18,7 @@ import 'star_calculator.dart';
 import 'api_service.dart';
 import 'notification_service.dart';
 import 'match_stats_calculator.dart';
+import 'test_match_engine.dart';
 import '../../core/utils/location_utils.dart';
 
 /// Firebase Data Service - Connects to Firestore for all data operations
@@ -2053,71 +2054,93 @@ class FirebaseDataService {
         final winnerName = match.result?.winner;
         
         bool isTie = false;
+        bool isDraw = false;
         bool isTeam1Winner = false;
         bool isTeam2Winner = false;
-        
+
         if (winnerName != null) {
-           if (winnerName == match.team1Name) {
-             isTeam1Winner = true;
-           } else if (winnerName == match.team2Name) {
-             isTeam2Winner = true;
-           } else if (winnerName.toLowerCase().contains('tie')) {
-             isTie = true;
-           }
+          final lowerWinner = winnerName.toLowerCase();
+          if (winnerName == match.team1Name || match.winnerTeamId == t1) {
+            isTeam1Winner = true;
+          } else if (winnerName == match.team2Name || match.winnerTeamId == t2) {
+            isTeam2Winner = true;
+          } else if (lowerWinner.contains('tie')) {
+            isTie = true;
+          } else if (lowerWinner.contains('draw')) {
+            isDraw = true;
+          }
         }
-        
+
         if (isTeam1Winner) {
           updatedS1 = updatedS1.copyWith(
             won: updatedS1.won + 1,
-            points: updatedS1.points + 2
+            points: updatedS1.points + 2,
           );
           updatedS2 = updatedS2.copyWith(
-            lost: updatedS2.lost + 1
+            lost: updatedS2.lost + 1,
           );
         } else if (isTeam2Winner) {
           updatedS2 = updatedS2.copyWith(
             won: updatedS2.won + 1,
-            points: updatedS2.points + 2
+            points: updatedS2.points + 2,
           );
           updatedS1 = updatedS1.copyWith(
-            lost: updatedS1.lost + 1
+            lost: updatedS1.lost + 1,
           );
-        } else if (isTie) {
+        } else if (isTie || isDraw) {
           updatedS1 = updatedS1.copyWith(
             tied: updatedS1.tied + 1,
-            points: updatedS1.points + 1
+            points: updatedS1.points + 1,
           );
           updatedS2 = updatedS2.copyWith(
             tied: updatedS2.tied + 1,
-            points: updatedS2.points + 1
+            points: updatedS2.points + 1,
           );
         } else {
           // No Result / Abandoned
           updatedS1 = updatedS1.copyWith(
             noResult: updatedS1.noResult + 1,
-            points: updatedS1.points + 1
+            points: updatedS1.points + 1,
           );
           updatedS2 = updatedS2.copyWith(
             noResult: updatedS2.noResult + 1,
-            points: updatedS2.points + 1
+            points: updatedS2.points + 1,
           );
         }
-        
-        // NRR: Simplified to runs scored / balls faced (approx)
-        // For Team 1
+
+        // Aggregate runs and balls across all innings (essential for Test NRR/scoring)
+        int t1Runs = match.team1Score.runs;
+        int t1Balls = _matchesBalls(match.team1Score);
+        int t2Runs = match.team2Score.runs;
+        int t2Balls = _matchesBalls(match.team2Score);
+        if (match.matchFormat == 'Test') {
+          t1Runs = 0;
+          t1Balls = 0;
+          t2Runs = 0;
+          t2Balls = 0;
+          for (final inn in TestMatchEngine.resolveInnings(match)) {
+            if (inn.teamKey == 'team1') {
+              t1Runs += inn.score.runs;
+              t1Balls += _matchesBalls(inn.score);
+            } else {
+              t2Runs += inn.score.runs;
+              t2Balls += _matchesBalls(inn.score);
+            }
+          }
+        }
+
         updatedS1 = updatedS1.copyWith(
-          runsFor: updatedS1.runsFor + match.team1Score.runs,
-          ballsFor: updatedS1.ballsFor + _matchesBalls(match.team1Score),
-          runsAgainst: updatedS1.runsAgainst + match.team2Score.runs,
-          ballsAgainst: updatedS1.ballsAgainst + _matchesBalls(match.team2Score)
+          runsFor: updatedS1.runsFor + t1Runs,
+          ballsFor: updatedS1.ballsFor + t1Balls,
+          runsAgainst: updatedS1.runsAgainst + t2Runs,
+          ballsAgainst: updatedS1.ballsAgainst + t2Balls,
         );
-        
-        // For Team 2
+
         updatedS2 = updatedS2.copyWith(
-          runsFor: updatedS2.runsFor + match.team2Score.runs,
-          ballsFor: updatedS2.ballsFor + _matchesBalls(match.team2Score),
-          runsAgainst: updatedS2.runsAgainst + match.team1Score.runs,
-          ballsAgainst: updatedS2.ballsAgainst + _matchesBalls(match.team1Score)
+          runsFor: updatedS2.runsFor + t2Runs,
+          ballsFor: updatedS2.ballsFor + t2Balls,
+          runsAgainst: updatedS2.runsAgainst + t1Runs,
+          ballsAgainst: updatedS2.ballsAgainst + t1Balls,
         );
         
         // Update map

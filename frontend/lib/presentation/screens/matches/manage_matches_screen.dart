@@ -323,44 +323,54 @@ class _ManageMatchesScreenState extends State<ManageMatchesScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Container(
-                      padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 4.h),
-                      decoration: BoxDecoration(
-                        color: statusColor,
-                        borderRadius: BorderRadius.circular(12.r),
-                      ),
-                      child: Text(
-                        statusText,
-                        style: TextStyle(
-                          color: ThemeHelper.of(context).cardBg,
-                          fontSize: 10.sp,
-                          fontWeight: FontWeight.bold,
+                    Flexible(
+                      child: Container(
+                        padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 4.h),
+                        decoration: BoxDecoration(
+                          color: statusColor,
+                          borderRadius: BorderRadius.circular(12.r),
+                        ),
+                        child: Text(
+                          statusText,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: ThemeHelper.of(context).cardBg,
+                            fontSize: 10.sp,
+                            fontWeight: FontWeight.bold,
+                          ),
                         ),
                       ),
                     ),
-                    const Spacer(),
+                    SizedBox(width: 8.w),
                     // Creator badge usually implicit here, but let's keep it consistent
-                    Container(
-                      padding: EdgeInsets.symmetric(horizontal: 8.w, vertical: 4.h),
-                      decoration: BoxDecoration(
-                        color: AppTheme.primaryOrange.withOpacity(0.1),
-                        borderRadius: BorderRadius.circular(12.r),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(Icons.admin_panel_settings, size: 12.sp, color: AppTheme.primaryOrange),
-                          SizedBox(width: 4.w),
-                          Text(
-                            'Admin',
-                            style: TextStyle(
-                              fontSize: 10.sp,
-                              fontWeight: FontWeight.w600,
-                              color: AppTheme.primaryOrange,
-                            ),
+                    Flexible(
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Container(
+                          padding: EdgeInsets.symmetric(horizontal: 8.w, vertical: 4.h),
+                          decoration: BoxDecoration(
+                            color: AppTheme.primaryOrange.withOpacity(0.1),
+                            borderRadius: BorderRadius.circular(12.r),
                           ),
-                        ],
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(Icons.admin_panel_settings, size: 12.sp, color: AppTheme.primaryOrange),
+                              SizedBox(width: 4.w),
+                              Text(
+                                'Admin',
+                                style: TextStyle(
+                                  fontSize: 10.sp,
+                                  fontWeight: FontWeight.w600,
+                                  color: AppTheme.primaryOrange,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
                       ),
                     ),
                     if (isCreator)
@@ -435,9 +445,11 @@ class _ManageMatchesScreenState extends State<ManageMatchesScreen> {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                     Expanded(child: Text(match.team1Name, style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16.sp))),
+                     Expanded(child: Text(match.team1Name, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16.sp))),
+                     SizedBox(width: 8.w),
                      Text('vs', style: TextStyle(color: ThemeHelper.of(context).textSecondary, fontWeight: FontWeight.bold)),
-                     Expanded(child: Text(match.team2Name, textAlign: TextAlign.right, style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16.sp))),
+                     SizedBox(width: 8.w),
+                     Expanded(child: Text(match.team2Name, maxLines: 2, overflow: TextOverflow.ellipsis, textAlign: TextAlign.right, style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16.sp))),
                   ],
                 ),
                  SizedBox(height: 8.h),
@@ -446,8 +458,9 @@ class _ManageMatchesScreenState extends State<ManageMatchesScreen> {
                    Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                         Text('${match.team1Score.runs}/${match.team1Score.wickets} (${match.team1Score.overs})', style: TextStyle(fontWeight: FontWeight.w600)),
-                         Text('${match.team2Score.runs}/${match.team2Score.wickets} (${match.team2Score.overs})', style: TextStyle(fontWeight: FontWeight.w600)),
+                         Flexible(child: FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: Text('${match.team1Score.runs}/${match.team1Score.wickets} (${match.team1Score.overs})', style: TextStyle(fontWeight: FontWeight.w600)))),
+                         SizedBox(width: 8.w),
+                         Flexible(child: FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerRight, child: Text('${match.team2Score.runs}/${match.team2Score.wickets} (${match.team2Score.overs})', style: TextStyle(fontWeight: FontWeight.w600)))),
                       ],
                    ),
                  
@@ -456,6 +469,8 @@ class _ManageMatchesScreenState extends State<ManageMatchesScreen> {
                      padding: EdgeInsets.only(top: 8.h),
                      child: Text(
                        '${match.result!.winner} won by ${match.result!.margin}',
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
                         style: TextStyle(color: AppTheme.primaryOrange, fontSize: 12.sp, fontWeight: FontWeight.bold),
                      ),
                    ),
@@ -463,10 +478,10 @@ class _ManageMatchesScreenState extends State<ManageMatchesScreen> {
                 SizedBox(height: 12.h),
                 Row(
                   children: [
-                    _buildInfoChip(Icons.location_on_outlined, match.location),
-                    SizedBox(width: 16.w),
+                    Flexible(child: _buildInfoChip(Icons.location_on_outlined, match.location)),
+                    SizedBox(width: 12.w),
                     _buildInfoChip(Icons.calendar_today_outlined, '${match.scheduledDate.day}/${match.scheduledDate.month}'),
-                    Spacer(),
+                    const Spacer(),
                     IconButton(
                       icon: Icon(Icons.share, size: 20.sp, color: ThemeHelper.of(context).textSecondary),
                       padding: EdgeInsets.zero,
@@ -491,9 +506,13 @@ class _ManageMatchesScreenState extends State<ManageMatchesScreen> {
       children: [
         Icon(icon, size: 14.sp, color: ThemeHelper.of(context).textSecondary),
         SizedBox(width: 4.w),
-        Text(
-          text,
-          style: TextStyle(color: ThemeHelper.of(context).textSecondary, fontSize: 12.sp),
+        Flexible(
+          child: Text(
+            text,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(color: ThemeHelper.of(context).textSecondary, fontSize: 12.sp),
+          ),
         ),
       ],
     );

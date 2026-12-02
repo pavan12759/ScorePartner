@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:scorepatner/core/theme/app_theme.dart';
 import 'package:scorepatner/data/models/match_model.dart';
+import 'package:scorepatner/data/services/test_match_engine.dart';
 
 /// MVP (Most Valuable Player) data for a single player
 class MvpEntry {
@@ -38,60 +39,87 @@ List<MvpEntry> calculateMvpRatings(MatchModel match) {
     playerData.putIfAbsent(id, () => _MvpAccumulator(name: name, team: team));
   }
 
-  final team1ScoreToUse = match.isSuperOver && match.mainMatchScores != null
-      ? match.mainMatchScores!['team1']!
-      : match.team1Score;
-  final team2ScoreToUse = match.isSuperOver && match.mainMatchScores != null
-      ? match.mainMatchScores!['team2']!
-      : match.team2Score;
+  if (match.matchFormat == 'Test') {
+    for (final inn in TestMatchEngine.resolveInnings(match)) {
+      for (final batter in inn.score.batters) {
+        if (batter.playerId.isEmpty) continue;
+        _ensurePlayer(batter.playerId, batter.playerName, inn.teamName);
+        final p = playerData[batter.playerId]!;
+        p.runs += batter.runs;
+        p.balls += batter.balls;
+        p.fours += batter.fours;
+        p.sixes += batter.sixes;
+        p.isOut = p.isOut || batter.isOut;
+      }
+      final bowlTeam = inn.teamKey == 'team1' ? match.team2Name : match.team1Name;
+      for (final bowler in inn.bowlers) {
+        if (bowler.playerId.isEmpty) continue;
+        _ensurePlayer(bowler.playerId, bowler.playerName, bowlTeam);
+        final p = playerData[bowler.playerId]!;
+        p.wickets += bowler.wickets;
+        p.runsConceded += bowler.runs;
+        p.maidens += bowler.maidens;
+        p.oversBowled += bowler.overs + (bowler.balls / 6);
+        p.dotBalls = _countDotBalls(match, bowler.playerId);
+      }
+    }
+  } else {
+    final team1ScoreToUse = match.isSuperOver && match.mainMatchScores != null
+        ? match.mainMatchScores!['team1']!
+        : match.team1Score;
+    final team2ScoreToUse = match.isSuperOver && match.mainMatchScores != null
+        ? match.mainMatchScores!['team2']!
+        : match.team2Score;
 
-  // --- Process batting stats ---
-  for (var batter in team1ScoreToUse.batters) {
-    if (batter.playerId.isEmpty) continue;
-    _ensurePlayer(batter.playerId, batter.playerName, match.team1Name);
-    final p = playerData[batter.playerId]!;
-    p.runs = batter.runs;
-    p.balls = batter.balls;
-    p.fours = batter.fours;
-    p.sixes = batter.sixes;
-    p.isOut = batter.isOut;
-  }
-  for (var batter in team2ScoreToUse.batters) {
-    if (batter.playerId.isEmpty) continue;
-    _ensurePlayer(batter.playerId, batter.playerName, match.team2Name);
-    final p = playerData[batter.playerId]!;
-    p.runs = batter.runs;
-    p.balls = batter.balls;
-    p.fours = batter.fours;
-    p.sixes = batter.sixes;
-    p.isOut = batter.isOut;
-  }
+    // --- Process batting stats ---
+    for (var batter in team1ScoreToUse.batters) {
+      if (batter.playerId.isEmpty) continue;
+      _ensurePlayer(batter.playerId, batter.playerName, match.team1Name);
+      final p = playerData[batter.playerId]!;
+      p.runs = batter.runs;
+      p.balls = batter.balls;
+      p.fours = batter.fours;
+      p.sixes = batter.sixes;
+      p.isOut = batter.isOut;
+    }
+    for (var batter in team2ScoreToUse.batters) {
+      if (batter.playerId.isEmpty) continue;
+      _ensurePlayer(batter.playerId, batter.playerName, match.team2Name);
+      final p = playerData[batter.playerId]!;
+      p.runs = batter.runs;
+      p.balls = batter.balls;
+      p.fours = batter.fours;
+      p.sixes = batter.sixes;
+      p.isOut = batter.isOut;
+    }
 
-  // --- Process bowling stats ---
-  for (var bowler in team1ScoreToUse.bowlers) {
-    if (bowler.playerId.isEmpty) continue;
-    // Bowlers from team1Score bowled against team1 — they belong to team2
-    _ensurePlayer(bowler.playerId, bowler.playerName, match.team2Name);
-    final p = playerData[bowler.playerId]!;
-    p.wickets = bowler.wickets;
-    p.runsConceded = bowler.runs;
-    p.maidens = bowler.maidens;
-    p.oversBowled = bowler.overs + (bowler.balls / 6);
-    p.dotBalls = _countDotBalls(match, bowler.playerId);
-  }
-  for (var bowler in team2ScoreToUse.bowlers) {
-    if (bowler.playerId.isEmpty) continue;
-    _ensurePlayer(bowler.playerId, bowler.playerName, match.team1Name);
-    final p = playerData[bowler.playerId]!;
-    p.wickets = bowler.wickets;
-    p.runsConceded = bowler.runs;
-    p.maidens = bowler.maidens;
-    p.oversBowled = bowler.overs + (bowler.balls / 6);
-    p.dotBalls = _countDotBalls(match, bowler.playerId);
+    // --- Process bowling stats ---
+    for (var bowler in team1ScoreToUse.bowlers) {
+      if (bowler.playerId.isEmpty) continue;
+      // Bowlers from team1Score bowled against team1 — they belong to team2
+      _ensurePlayer(bowler.playerId, bowler.playerName, match.team2Name);
+      final p = playerData[bowler.playerId]!;
+      p.wickets = bowler.wickets;
+      p.runsConceded = bowler.runs;
+      p.maidens = bowler.maidens;
+      p.oversBowled = bowler.overs + (bowler.balls / 6);
+      p.dotBalls = _countDotBalls(match, bowler.playerId);
+    }
+    for (var bowler in team2ScoreToUse.bowlers) {
+      if (bowler.playerId.isEmpty) continue;
+      _ensurePlayer(bowler.playerId, bowler.playerName, match.team1Name);
+      final p = playerData[bowler.playerId]!;
+      p.wickets = bowler.wickets;
+      p.runsConceded = bowler.runs;
+      p.maidens = bowler.maidens;
+      p.oversBowled = bowler.overs + (bowler.balls / 6);
+      p.dotBalls = _countDotBalls(match, bowler.playerId);
+    }
   }
 
   // --- Process fielding from ball events ---
   for (var ball in match.ballByBall) {
+    if (ball.isSystemEvent || ball.battingTeam == 'SYSTEM') continue;
     if (ball.wicket != null) {
       final w = ball.wicket!;
       final fId = w.fielderId ?? '';
@@ -153,6 +181,7 @@ List<MvpEntry> calculateMvpRatings(MatchModel match) {
 
 int _countDotBalls(MatchModel match, String bowlerId) {
   return match.ballByBall.where((b) =>
+    !b.isSystemEvent && b.battingTeam != 'SYSTEM' &&
     b.bowlerId == bowlerId && b.totalRuns == 0 && b.wicket == null && b.isLegalBall
   ).length;
 }
@@ -230,16 +259,20 @@ class MvpRatingCard extends StatelessWidget {
               children: [
                 Icon(Icons.star, color: Colors.white, size: 20.sp),
                 SizedBox(width: 8.w),
-                Text(
-                  'MVP RATINGS',
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontWeight: FontWeight.w900,
-                    fontSize: 14.sp,
-                    letterSpacing: 1,
+                Expanded(
+                  child: Text(
+                    'MVP RATINGS',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.w900,
+                      fontSize: 14.sp,
+                      letterSpacing: 1,
+                    ),
                   ),
                 ),
-                const Spacer(),
+                SizedBox(width: 8.w),
                 Container(
                   padding: EdgeInsets.symmetric(horizontal: 8.w, vertical: 2.h),
                   decoration: BoxDecoration(
@@ -321,15 +354,19 @@ class MvpRatingCard extends StatelessWidget {
                                 ),
                                 if (mvp.isManOfMatch) ...[
                                   SizedBox(width: 6.w),
-                                  Container(
-                                    padding: EdgeInsets.symmetric(horizontal: 6.w, vertical: 1.h),
-                                    decoration: BoxDecoration(
-                                      color: Colors.amber,
-                                      borderRadius: BorderRadius.circular(8.r),
-                                    ),
-                                    child: Text(
-                                      'MOM',
-                                      style: TextStyle(color: Colors.white, fontSize: 8.sp, fontWeight: FontWeight.bold),
+                                  Flexible(
+                                    child: Container(
+                                      padding: EdgeInsets.symmetric(horizontal: 6.w, vertical: 1.h),
+                                      decoration: BoxDecoration(
+                                        color: Colors.amber,
+                                        borderRadius: BorderRadius.circular(8.r),
+                                      ),
+                                      child: Text(
+                                        'MOM',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(color: Colors.white, fontSize: 8.sp, fontWeight: FontWeight.bold),
+                                      ),
                                     ),
                                   ),
                                 ],
@@ -338,26 +375,34 @@ class MvpRatingCard extends StatelessWidget {
                             SizedBox(height: 2.h),
                             Text(
                               _buildPerformanceSummary(mvp),
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
                               style: TextStyle(fontSize: 10.sp, color: Colors.grey[600]),
                             ),
                           ],
                         ),
                       ),
+                      SizedBox(width: 8.w),
                       // Score
-                      Container(
-                        padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 4.h),
-                        decoration: BoxDecoration(
-                          color: index == 0
-                              ? Colors.amber.withOpacity(0.15)
-                              : AppTheme.primaryOrange.withOpacity(0.1),
-                          borderRadius: BorderRadius.circular(12.r),
-                        ),
-                        child: Text(
-                          mvp.mvpPoints.toStringAsFixed(0),
-                          style: TextStyle(
-                            fontWeight: FontWeight.w900,
-                            fontSize: 14.sp,
-                            color: index == 0 ? Colors.amber.shade800 : AppTheme.primaryOrange,
+                      Flexible(
+                        child: Container(
+                          padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 4.h),
+                          decoration: BoxDecoration(
+                            color: index == 0
+                                ? Colors.amber.withOpacity(0.15)
+                                : AppTheme.primaryOrange.withOpacity(0.1),
+                            borderRadius: BorderRadius.circular(12.r),
+                          ),
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Text(
+                              mvp.mvpPoints.toStringAsFixed(0),
+                              style: TextStyle(
+                                fontWeight: FontWeight.w900,
+                                fontSize: 14.sp,
+                                color: index == 0 ? Colors.amber.shade800 : AppTheme.primaryOrange,
+                              ),
+                            ),
                           ),
                         ),
                       ),

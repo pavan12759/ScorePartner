@@ -1,4 +1,4 @@
-﻿import 'package:flutter/material.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:scorepatner/data/models/match_model.dart';
 
@@ -205,25 +205,37 @@ class _DlsCalculatorCardState extends State<DlsCalculatorCard> {
                 children: [
                   Icon(Icons.cloud, color: Colors.white, size: 20.sp),
                   SizedBox(width: 8.w),
-                  Text(
-                    'DLS CALCULATOR',
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontWeight: FontWeight.w900,
-                      fontSize: 14.sp,
-                      letterSpacing: 1,
+                  Expanded(
+                    flex: 2,
+                    child: Text(
+                      'DLS CALCULATOR',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w900,
+                        fontSize: 14.sp,
+                        letterSpacing: 1,
+                      ),
                     ),
                   ),
-                  const Spacer(),
-                  Container(
-                    padding: EdgeInsets.symmetric(horizontal: 8.w, vertical: 2.h),
-                    decoration: BoxDecoration(
-                      color: Colors.white.withOpacity(0.2),
-                      borderRadius: BorderRadius.circular(10.r),
-                    ),
-                    child: Text(
-                      'RAIN DELAY',
-                      style: TextStyle(color: Colors.white, fontSize: 9.sp, fontWeight: FontWeight.bold),
+                  SizedBox(width: 8.w),
+                  Flexible(
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Container(
+                        padding: EdgeInsets.symmetric(horizontal: 8.w, vertical: 2.h),
+                        decoration: BoxDecoration(
+                          color: Colors.white.withOpacity(0.2),
+                          borderRadius: BorderRadius.circular(10.r),
+                        ),
+                        child: Text(
+                          'RAIN DELAY',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(color: Colors.white, fontSize: 9.sp, fontWeight: FontWeight.bold),
+                        ),
+                      ),
                     ),
                   ),
                   SizedBox(width: 8.w),
@@ -269,15 +281,20 @@ class _DlsCalculatorCardState extends State<DlsCalculatorCard> {
                         ),
                       ),
                       SizedBox(width: 12.w),
-                      ElevatedButton(
-                        onPressed: _calculate,
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: Colors.teal.shade600,
-                          foregroundColor: Colors.white,
-                          padding: EdgeInsets.symmetric(horizontal: 20.w, vertical: 12.h),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12.r)),
+                      Flexible(
+                        child: ElevatedButton(
+                          onPressed: _calculate,
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: Colors.teal.shade600,
+                            foregroundColor: Colors.white,
+                            padding: EdgeInsets.symmetric(horizontal: 16.w, vertical: 12.h),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12.r)),
+                          ),
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Text('CALCULATE', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12.sp)),
+                          ),
                         ),
-                        child: Text('CALCULATE', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12.sp)),
                       ),
                     ],
                   ),
@@ -299,9 +316,9 @@ class _DlsCalculatorCardState extends State<DlsCalculatorCard> {
                           Row(
                             mainAxisAlignment: MainAxisAlignment.spaceAround,
                             children: [
-                              _buildResultStat('REVISED TARGET', '$_revisedTarget', Colors.teal.shade700),
+                              Expanded(child: _buildResultStat('REVISED TARGET', '$_revisedTarget', Colors.teal.shade700)),
                               Container(width: 1.w, height: 40.h, color: Colors.teal.shade200),
-                              _buildResultStat('PAR SCORE', '${_parScore ?? "-"}', Colors.green.shade700),
+                              Expanded(child: _buildResultStat('PAR SCORE', '${_parScore ?? "-"}', Colors.green.shade700)),
                             ],
                           ),
                           SizedBox(height: 12.h),
@@ -335,12 +352,18 @@ class _DlsCalculatorCardState extends State<DlsCalculatorCard> {
   Widget _buildResultStat(String label, String value, Color color) {
     return Column(
       children: [
-        Text(
-          value,
-          style: TextStyle(fontSize: 28.sp, fontWeight: FontWeight.w900, color: color),
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text(
+            value,
+            style: TextStyle(fontSize: 28.sp, fontWeight: FontWeight.w900, color: color),
+          ),
         ),
         Text(
           label,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          textAlign: TextAlign.center,
           style: TextStyle(fontSize: 9.sp, fontWeight: FontWeight.bold, color: color.withOpacity(0.7), letterSpacing: 0.5),
         ),
       ],

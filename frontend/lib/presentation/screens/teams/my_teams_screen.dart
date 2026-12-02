@@ -234,14 +234,19 @@ class _MyTeamsScreenState extends State<MyTeamsScreen> {
                                       child: Row(
                                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                                         children: [
-                                          Text(
-                                            '${_filteredTeams.length} ${_filteredTeams.length == 1 ? "Team" : "Teams"}',
-                                            style: TextStyle(
-                                              fontSize: 14.sp,
-                                              fontWeight: FontWeight.w600,
-                                              color: ThemeHelper.of(context).textSecondary,
+                                          Flexible(
+                                            child: Text(
+                                              '${_filteredTeams.length} ${_filteredTeams.length == 1 ? "Team" : "Teams"}',
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: TextStyle(
+                                                fontSize: 14.sp,
+                                                fontWeight: FontWeight.w600,
+                                                color: ThemeHelper.of(context).textSecondary,
+                                              ),
                                             ),
                                           ),
+                                          SizedBox(width: 8.w),
                                           InkWell(
                                             onTap: _navigateToCreateTeam,
                                             borderRadius: BorderRadius.circular(20.r),
@@ -518,58 +523,67 @@ class _MyTeamsScreenState extends State<MyTeamsScreen> {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Row(
-                      children: [
-                        if (isCaptain)
-                          Container(
-                            padding: EdgeInsets.symmetric(horizontal: 8.w, vertical: 3.h),
-                            decoration: BoxDecoration(
-                              color: AppTheme.primaryOrange.withOpacity(0.12),
-                              borderRadius: BorderRadius.circular(8.r),
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(Icons.star, size: 12.sp, color: AppTheme.primaryOrange),
-                                SizedBox(width: 4.w),
-                                Text(
-                                  'Captain',
-                                  style: TextStyle(
-                                    fontSize: 11.sp,
-                                    fontWeight: FontWeight.bold,
-                                    color: AppTheme.primaryOrange,
+                    Expanded(
+                      child: Row(
+                        children: [
+                          if (isCaptain)
+                            Container(
+                              padding: EdgeInsets.symmetric(horizontal: 8.w, vertical: 3.h),
+                              decoration: BoxDecoration(
+                                color: AppTheme.primaryOrange.withOpacity(0.12),
+                                borderRadius: BorderRadius.circular(8.r),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(Icons.star, size: 12.sp, color: AppTheme.primaryOrange),
+                                  SizedBox(width: 4.w),
+                                  Text(
+                                    'Captain',
+                                    style: TextStyle(
+                                      fontSize: 11.sp,
+                                      fontWeight: FontWeight.bold,
+                                      color: AppTheme.primaryOrange,
+                                    ),
                                   ),
+                                ],
+                              ),
+                            )
+                          else if (isPlayer)
+                            Flexible(
+                              child: Container(
+                                padding: EdgeInsets.symmetric(horizontal: 8.w, vertical: 3.h),
+                                decoration: BoxDecoration(
+                                  color: Colors.blue.withOpacity(0.12),
+                                  borderRadius: BorderRadius.circular(8.r),
                                 ),
-                              ],
-                            ),
-                          )
-                        else if (isPlayer)
-                          Container(
-                            padding: EdgeInsets.symmetric(horizontal: 8.w, vertical: 3.h),
-                            decoration: BoxDecoration(
-                              color: Colors.blue.withOpacity(0.12),
-                              borderRadius: BorderRadius.circular(8.r),
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(Icons.sports_cricket, size: 12.sp, color: Colors.blue),
-                                SizedBox(width: 4.w),
-                                Text(
-                                  playerMembership.role.isNotEmpty
-                                      ? 'Player • ${playerMembership.role}'
-                                      : 'Player',
-                                  style: TextStyle(
-                                    fontSize: 11.sp,
-                                    fontWeight: FontWeight.bold,
-                                    color: Colors.blue,
-                                  ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(Icons.sports_cricket, size: 12.sp, color: Colors.blue),
+                                    SizedBox(width: 4.w),
+                                    Flexible(
+                                      child: Text(
+                                        playerMembership.role.isNotEmpty
+                                            ? 'Player • ${playerMembership.role}'
+                                            : 'Player',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontSize: 11.sp,
+                                          fontWeight: FontWeight.bold,
+                                          color: Colors.blue,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
                                 ),
-                              ],
+                              ),
                             ),
-                          ),
-                      ],
+                        ],
+                      ),
                     ),
+                    SizedBox(width: 8.w),
                     Text(
                       '${team.players.length} Players',
                       style: TextStyle(
@@ -642,11 +656,12 @@ class _MyTeamsScreenState extends State<MyTeamsScreen> {
       builder: (context) => Dialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16.r)),
         child: Container(
-          width: 320.w, // Explicit width for stability on Web
+          constraints: BoxConstraints(maxWidth: 320.w),
           padding: EdgeInsets.all(24.w),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
               Text(
                 team.name,
                 style: TextStyle(fontSize: 20.sp, fontWeight: FontWeight.bold),
@@ -749,6 +764,7 @@ class _MyTeamsScreenState extends State<MyTeamsScreen> {
                 ],
               ),
             ],
+            ),
           ),
         ),
       ),

@@ -92,20 +92,22 @@ class _TournamentJoinRequestsScreenState extends State<TournamentJoinRequestsScr
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('Reject Team'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text('Are you sure you want to reject ${request.teamName}?'),
-            SizedBox(height: 12.h),
-            TextField(
-              controller: reasonController,
-              decoration: const InputDecoration(
-                labelText: 'Reason (Optional)',
-                border: OutlineInputBorder(),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text('Are you sure you want to reject ${request.teamName}?'),
+              SizedBox(height: 12.h),
+              TextField(
+                controller: reasonController,
+                decoration: const InputDecoration(
+                  labelText: 'Reason (Optional)',
+                  border: OutlineInputBorder(),
+                ),
+                maxLines: 2,
               ),
-              maxLines: 2,
-            ),
-          ],
+            ],
+          ),
         ),
         actions: [
           TextButton(
@@ -140,6 +142,8 @@ class _TournamentJoinRequestsScreenState extends State<TournamentJoinRequestsScr
             const Text('Join Requests', style: TextStyle(fontWeight: FontWeight.bold)),
             Text(
               widget.tournament.name,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
               style: TextStyle(fontSize: 12.sp, fontWeight: FontWeight.normal),
             ),
           ],

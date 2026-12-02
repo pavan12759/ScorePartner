@@ -316,6 +316,8 @@ class MatchSummaryPosterCard extends StatelessWidget {
           Expanded(child: _buildTeamScoreColumn(
             teamName: data.team1Name,
             score: data.team1Score,
+            teamKey: 'team1',
+            overrideScoreLine: data.team1TestScoreLine,
             logoUrl: team1LogoUrl,
             isWinner: data.winnerTeamName != null &&
                 data.team1Name.toLowerCase() ==
@@ -331,6 +333,8 @@ class MatchSummaryPosterCard extends StatelessWidget {
           Expanded(child: _buildTeamScoreColumn(
             teamName: data.team2Name,
             score: data.team2Score,
+            teamKey: 'team2',
+            overrideScoreLine: data.team2TestScoreLine,
             logoUrl: team2LogoUrl,
             isWinner: data.winnerTeamName != null &&
                 data.team2Name.toLowerCase() ==
@@ -344,13 +348,29 @@ class MatchSummaryPosterCard extends StatelessWidget {
   Widget _buildTeamScoreColumn({
     required String teamName,
     required dynamic score,
+    required String teamKey,
+    String? overrideScoreLine,
     String? logoUrl,
     bool isWinner = false,
   }) {
-    final runs = score.runs;
-    final wickets = score.wickets;
+    final scoreText = (overrideScoreLine != null && overrideScoreLine.isNotEmpty)
+        ? overrideScoreLine
+        : score.scoreDisplay as String;
     final oversDisplay = score.oversDisplay;
-    final scoreSize = 22.0 * customization.scoreFontSizeMultiplier;
+    final scoreSize = (overrideScoreLine != null && overrideScoreLine.contains('&') ? 16.0 : 22.0) * customization.scoreFontSizeMultiplier;
+    final teamTestInns = data.matchFormat == 'Test'
+        ? data.testInnings.where((i) => i.teamKey == teamKey).toList()
+        : const [];
+    final String subLine;
+    if (data.matchFormat == 'Test' && teamTestInns.isNotEmpty) {
+      subLine = teamTestInns
+          .map((i) => '${i.ordinalLabel}: ${i.scoreWithDeclared} (${i.score.oversDisplay})')
+          .join(' • ');
+    } else if (data.matchFormat == 'Test') {
+      subLine = data.testDaySessionLabel ?? 'Test Match';
+    } else {
+      subLine = '$oversDisplay Overs';
+    }
 
     return Column(
       children: [
@@ -375,22 +395,28 @@ class MatchSummaryPosterCard extends StatelessWidget {
         ),
         const SizedBox(height: 4),
         // Score
-        Text(
-          '$runs/$wickets',
-          style: _textStyle(
-            size: scoreSize,
-            weight: customization.scoreFontWeight,
-            color: isWinner ? theme.scoreHighlightColor : theme.textPrimaryColor,
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text(
+            scoreText,
+            style: _textStyle(
+              size: scoreSize,
+              weight: customization.scoreFontWeight,
+              color: isWinner ? theme.scoreHighlightColor : theme.textPrimaryColor,
+            ),
           ),
         ),
-        // Overs
+        // Overs / Format info
         Text(
-          '$oversDisplay Overs',
+          subLine,
           style: _textStyle(
-            size: 10,
+            size: 9.5,
             weight: FontWeight.w500,
             color: theme.textSecondaryColor,
           ),
+          textAlign: TextAlign.center,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
         ),
         if (isWinner) ...[
           const SizedBox(height: 4),
@@ -424,7 +450,10 @@ class MatchSummaryPosterCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _buildSectionHeader('⭐', 'TOP BATTERS'),
+          _buildSectionHeader(
+            '⭐',
+            data.matchFormat == 'Test' ? 'TOP BATTERS (BOTH INNINGS)' : 'TOP BATTERS',
+          ),
           const SizedBox(height: 12),
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -482,7 +511,7 @@ class MatchSummaryPosterCard extends StatelessWidget {
                 overflow: TextOverflow.ellipsis,
                 maxLines: 1,
               ),
-              if (isTop) ...[
+              if (isTop || batter.inningsBreakdown != null) ...[
                 const SizedBox(height: 2),
                 Text(
                   batter.detailDisplay,
@@ -517,7 +546,10 @@ class MatchSummaryPosterCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _buildSectionHeader('🔥', 'TOP BOWLERS'),
+          _buildSectionHeader(
+            '🔥',
+            data.matchFormat == 'Test' ? 'TOP BOWLERS (BOTH INNINGS)' : 'TOP BOWLERS',
+          ),
           const SizedBox(height: 12),
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -593,7 +625,7 @@ class MatchSummaryPosterCard extends StatelessWidget {
                 overflow: TextOverflow.ellipsis,
                 maxLines: 1,
               ),
-              if (isTop) ...[
+              if (isTop || bowler.inningsBreakdown != null) ...[
                 const SizedBox(height: 2),
                 Text(
                   bowler.detailDisplay,
@@ -685,14 +717,19 @@ class MatchSummaryPosterCard extends StatelessWidget {
           ],
           const SizedBox(height: 8),
           // Performance summary
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
+          Wrap(
+            alignment: WrapAlignment.center,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 8,
+            runSpacing: 4,
             children: [
               if (data.manOfMatchBatting != null) ...[
                 Text(
-                  data.manOfMatchBatting!.scoreDisplay,
+                  data.manOfMatchBatting!.inningsBreakdown != null
+                      ? '${data.manOfMatchBatting!.scoreDisplay} (${data.manOfMatchBatting!.inningsBreakdown})'
+                      : data.manOfMatchBatting!.scoreDisplay,
                   style: _textStyle(
-                    size: 14,
+                    size: 13,
                     weight: FontWeight.w700,
                     color: theme.scoreHighlightColor,
                   ),
@@ -700,23 +737,22 @@ class MatchSummaryPosterCard extends StatelessWidget {
               ],
               if (data.manOfMatchBatting != null &&
                   data.manOfMatchBowling != null) ...[
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 8),
-                  child: Text(
-                    '+',
-                    style: _textStyle(
-                      size: 12,
-                      weight: FontWeight.w600,
-                      color: theme.textSecondaryColor,
-                    ),
+                Text(
+                  '+',
+                  style: _textStyle(
+                    size: 12,
+                    weight: FontWeight.w600,
+                    color: theme.textSecondaryColor,
                   ),
                 ),
               ],
               if (data.manOfMatchBowling != null) ...[
                 Text(
-                  data.manOfMatchBowling!.figuresDisplay,
+                  data.manOfMatchBowling!.inningsBreakdown != null
+                      ? '${data.manOfMatchBowling!.figuresDisplay} (${data.manOfMatchBowling!.inningsBreakdown})'
+                      : data.manOfMatchBowling!.figuresDisplay,
                   style: _textStyle(
-                    size: 14,
+                    size: 13,
                     weight: FontWeight.w700,
                     color: theme.scoreHighlightColor,
                   ),

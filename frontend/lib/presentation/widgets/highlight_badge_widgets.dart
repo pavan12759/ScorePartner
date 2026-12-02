@@ -113,27 +113,38 @@ class HighlightBadgeCard extends StatelessWidget {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Row(
-                      children: [
-                        Icon(Icons.sports_cricket, color: Colors.amber, size: 18.sp),
-                        SizedBox(width: 4.w),
-                        Text(
-                          'ScorePartner'.toUpperCase(),
-                          style: TextStyle(
-                            color: Colors.white,
-                            fontSize: 12.sp,
-                            fontWeight: FontWeight.w900,
-                            letterSpacing: 1.5,
+                    Expanded(
+                      child: Row(
+                        children: [
+                          Icon(Icons.sports_cricket, color: Colors.amber, size: 18.sp),
+                          SizedBox(width: 4.w),
+                          Flexible(
+                            child: Text(
+                              'ScorePartner'.toUpperCase(),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontSize: 12.sp,
+                                fontWeight: FontWeight.w900,
+                                letterSpacing: 1.5,
+                              ),
+                            ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
-                    Text(
-                      date,
-                      style: TextStyle(
-                        color: Colors.white.withOpacity(0.6),
-                        fontSize: 11.sp,
-                        fontWeight: FontWeight.bold,
+                    SizedBox(width: 8.w),
+                    Flexible(
+                      child: Text(
+                        date,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: Colors.white.withOpacity(0.6),
+                          fontSize: 11.sp,
+                          fontWeight: FontWeight.bold,
+                        ),
                       ),
                     ),
                   ],

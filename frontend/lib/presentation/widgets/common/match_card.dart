@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:scorepatner/data/models/match_model.dart';
+import 'package:scorepatner/data/services/test_match_engine.dart';
 import 'package:scorepatner/core/theme/app_theme.dart';
 
 class MatchCard extends StatelessWidget {
@@ -66,24 +67,29 @@ class MatchCard extends StatelessWidget {
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                           ),
-                          if (match!.status == 'live') ...[
+                          if (match!.status == 'live' || match!.status == 'completed') ...[
                             SizedBox(height: 6.h),
                             Text(
-                              '${match!.team1Score.runs}/${match!.team1Score.wickets}',
+                              match!.matchFormat == 'Test'
+                                  ? TestMatchEngine.groupedTeamScoreDisplay(match!, 'team1')
+                                  : match!.team1Score.scoreDisplay,
                               style: TextStyle(
-                                fontSize: 20.sp,
+                                fontSize: match!.matchFormat == 'Test' ? 16.sp : 20.sp,
                                 fontWeight: FontWeight.bold,
                                 color: Colors.black,
                               ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
                             ),
-                            Text(
-                              '(${match!.team1Score.overs.toStringAsFixed(1)} ov)',
-                              style: TextStyle(
-                                fontSize: 11.sp,
-                                color: AppTheme.primaryOrange,
-                                fontWeight: FontWeight.bold,
+                            if (match!.matchFormat != 'Test' || match!.currentBattingTeam == 'team1')
+                              Text(
+                                '(${match!.team1Score.oversDisplay} ov)',
+                                style: TextStyle(
+                                  fontSize: 11.sp,
+                                  color: AppTheme.primaryOrange,
+                                  fontWeight: FontWeight.bold,
+                                ),
                               ),
-                            ),
                           ],
                         ],
                       ),
@@ -118,24 +124,29 @@ class MatchCard extends StatelessWidget {
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                           ),
-                          if (match!.status == 'live') ...[
+                          if (match!.status == 'live' || match!.status == 'completed') ...[
                             SizedBox(height: 6.h),
                             Text(
-                              '${match!.team2Score.runs}/${match!.team2Score.wickets}',
+                              match!.matchFormat == 'Test'
+                                  ? TestMatchEngine.groupedTeamScoreDisplay(match!, 'team2')
+                                  : match!.team2Score.scoreDisplay,
                               style: TextStyle(
-                                fontSize: 20.sp,
+                                fontSize: match!.matchFormat == 'Test' ? 16.sp : 20.sp,
                                 fontWeight: FontWeight.bold,
                                 color: Colors.black,
                               ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
                             ),
-                            Text(
-                              '(${match!.team2Score.overs.toStringAsFixed(1)} ov)',
-                              style: TextStyle(
-                                fontSize: 11.sp,
-                                color: AppTheme.primaryOrange,
-                                fontWeight: FontWeight.bold,
+                            if (match!.matchFormat != 'Test' || match!.currentBattingTeam == 'team2')
+                              Text(
+                                '(${match!.team2Score.oversDisplay} ov)',
+                                style: TextStyle(
+                                  fontSize: 11.sp,
+                                  color: AppTheme.primaryOrange,
+                                  fontWeight: FontWeight.bold,
+                                ),
                               ),
-                            ),
                           ],
                         ],
                       ),

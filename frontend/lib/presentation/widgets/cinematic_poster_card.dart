@@ -1,4 +1,4 @@
-﻿import 'dart:convert';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
@@ -227,28 +227,39 @@ class _CinematicPosterCardState extends State<CinematicPosterCard> with SingleTi
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
-        Row(
-          children: [
-            Icon(Icons.sports_cricket, color: Colors.amber, size: 14.sp),
-            SizedBox(width: 4.w),
-            Text(
-              'ScorePartner'.toUpperCase(),
-              style: GoogleFonts.outfit(
-                color: Colors.white,
-                fontSize: 10.sp,
-                fontWeight: FontWeight.w900,
-                letterSpacing: 1.5,
+        Expanded(
+          child: Row(
+            children: [
+              Icon(Icons.sports_cricket, color: Colors.amber, size: 14.sp),
+              SizedBox(width: 4.w),
+              Flexible(
+                child: Text(
+                  'ScorePartner'.toUpperCase(),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: GoogleFonts.outfit(
+                    color: Colors.white,
+                    fontSize: 10.sp,
+                    fontWeight: FontWeight.w900,
+                    letterSpacing: 1.5,
+                  ),
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
-        Text(
-          widget.date.toUpperCase(),
-          style: GoogleFonts.outfit(
-            color: Colors.white.withOpacity(0.55),
-            fontSize: 9.sp,
-            fontWeight: FontWeight.w800,
-            letterSpacing: 0.5,
+        SizedBox(width: 8.w),
+        Flexible(
+          child: Text(
+            widget.date.toUpperCase(),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: GoogleFonts.outfit(
+              color: Colors.white.withOpacity(0.55),
+              fontSize: 9.sp,
+              fontWeight: FontWeight.w800,
+              letterSpacing: 0.5,
+            ),
           ),
         ),
       ],

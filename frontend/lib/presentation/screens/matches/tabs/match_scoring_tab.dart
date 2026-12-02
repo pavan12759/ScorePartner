@@ -7,12 +7,14 @@ import '../../../../core/theme/app_theme.dart';
 import '../../../../data/models/match_model.dart';
 import '../../../../data/services/match_service.dart';
 import '../../../../data/services/firebase_data_service.dart';
+import '../../../../data/services/test_match_engine.dart';
 import '../../../providers/scoring_provider.dart';
 import '../../../widgets/player_selection_dialogs.dart';
 import '../../../widgets/match_initialization_dialog.dart';
 import '../../matches/match_highlights_generator_screen.dart';
 import '../../../widgets/dialogs/super_over_tie_dialog.dart';
 import '../poster/match_summary_poster_screen.dart';
+import '../match_summary_screen.dart';
 
 
 class MatchScoringTab extends StatefulWidget {
@@ -28,6 +30,7 @@ class _MatchScoringTabState extends State<MatchScoringTab> {
   bool _hasCheckedInitialization = false;
   int _lastCompletedOver = -1;
   bool _inningsEndDialogShown = false;
+  bool _followOnDialogShown = false;
   bool _matchEndDialogShown = false;
   int _lastInnings = 1;
   
@@ -143,11 +146,17 @@ class _MatchScoringTabState extends State<MatchScoringTab> {
     final currentBowler = bowlingScore.bowlers.firstWhere((b) => b.isBowling, 
         orElse: () => BowlerStats(playerId: '', playerName: 'Select Bowler'));
     
-    // Get this over balls
-    final thisOverBalls = match.ballByBall.where((b) => 
-      b.overNumber == match.currentOver && 
-      b.battingTeam == (match.currentBattingTeam == 'team1' ? match.team1Id : match.team2Id)
-    ).toList();
+    // Get this over balls (innings-scoped so Test 1st & 2nd innings overs never mix)
+    final thisOverBalls = (match.matchFormat == 'Test'
+            ? TestMatchEngine.ballsForInnings(match, match.currentInnings)
+            : match.ballByBall.where((b) =>
+                !b.isSystemEvent &&
+                b.battingTeam ==
+                    (match.currentBattingTeam == 'team1'
+                        ? match.team1Id
+                        : match.team2Id)))
+        .where((b) => b.overNumber == match.currentOver)
+        .toList();
 
     return SingleChildScrollView(
       child: Column(
@@ -181,6 +190,9 @@ class _MatchScoringTabState extends State<MatchScoringTab> {
               ),
             ],
           ),
+
+          if (match.matchFormat == 'Test' && match.status != 'completed')
+            _buildTestScorerControlStrip(context, match),
           
           // Current Players Section
           _buildPlayersSection(context, match, striker, nonStriker, currentBowler, score, bowlingScore, thisOverBalls),
@@ -216,10 +228,14 @@ class _MatchScoringTabState extends State<MatchScoringTab> {
     
     // Check if batters are playing
     final hasPlayingBatters = score.batters.any((b) => b.isPlaying && !b.isOut);
-    final hasBowling = bowlingScore.bowlers.any((b) => b.isBowling);
-    
+
+    if (match.matchFormat == 'Test' &&
+        (match.followOnDecisionPending || match.playState != 'in_play')) {
+      return;
+    }
+
     // If no batters playing and match has no current progress (0 balls), show initialization dialog
-    if (!hasPlayingBatters && match.currentOver == 0 && match.currentBall == 0) {
+    if (!hasPlayingBatters && match.currentOver == 0 && match.currentBall == 0 && match.status != 'completed') {
       _hasCheckedInitialization = true;
       
       WidgetsBinding.instance.addPostFrameCallback((_) async {
@@ -339,34 +355,44 @@ class _MatchScoringTabState extends State<MatchScoringTab> {
       ));
     }
     
-    // Update batting score
+    // Update batting & bowling scores atomically via ScoringProvider
     final updatedBattingScore = score.copyWith(batters: updatedBatters);
-    
-    // Update bowling score
     final updatedBowlingScore = bowlingScore.copyWith(bowlers: updatedBowlers);
-    
-    // Save to Firebase
-    await FirebaseDataService.instance.updateMatch(match.id, {
-      isTeam1Batting ? 'team1Score' : 'team2Score': updatedBattingScore.toMap(),
-      isTeam1Batting ? 'team2Score' : 'team1Score': updatedBowlingScore.toMap(),
-    });
+    final provider = context.read<ScoringProvider>();
+    await provider.persistPlayersAndScores(
+      match,
+      team1Score: isTeam1Batting ? updatedBattingScore : updatedBowlingScore,
+      team2Score: isTeam1Batting ? updatedBowlingScore : updatedBattingScore,
+      strikerId: players['strikerId'],
+      nonStrikerId: players['nonStrikerId'],
+      bowlerId: players['bowlerId'],
+    );
   }
   
-  /// Check if innings has ended and prompt for transition
+  /// Check if innings has ended and prompt for follow-on decision or transition
   void _checkInningsEnd(BuildContext context, MatchModel match) {
     if (match.matchFormat == 'Test') {
-       if (match.currentInnings < 4 && !_inningsEndDialogShown) {
-         final isTeam1Batting = match.currentBattingTeam == 'team1';
-         final score = isTeam1Batting ? match.team1Score : match.team2Score;
-         final isAllOut = score.wickets >= 10; // Simple check for now
-         
-         if (isAllOut) {
-            _inningsEndDialogShown = true;
-            WidgetsBinding.instance.addPostFrameCallback((_) {
-              _showInningsEndDialog(context, match, score);
-            });
-         }
-       }
+      if (match.followOnDecisionPending && !_followOnDialogShown && match.status != 'completed') {
+        _followOnDialogShown = true;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _showFollowOnDecisionDialog(context, match);
+        });
+      } else if (!match.followOnDecisionPending) {
+        _followOnDialogShown = false;
+      }
+
+      if (match.playState == 'innings_break' &&
+          match.currentInnings < 4 &&
+          !match.followOnDecisionPending &&
+          !_inningsEndDialogShown &&
+          match.status != 'completed') {
+        final isTeam1Batting = match.currentBattingTeam == 'team1';
+        final score = isTeam1Batting ? match.team1Score : match.team2Score;
+        _inningsEndDialogShown = true;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _showInningsEndDialog(context, match, score);
+        });
+      }
     } else {
       // Limited Overs Logic
       // Check for end of 1st innings
@@ -388,11 +414,11 @@ class _MatchScoringTabState extends State<MatchScoringTab> {
     
     // Reset flag on innings change
     if (match.currentInnings != _lastInnings) {
-      // Transition just happened (e.g. 1->2, or 3->4)
       _lastInnings = match.currentInnings;
-      _inningsEndDialogShown = false; // Reset for potential use if needed
-      _hasCheckedInitialization = false; // Allow initialization check for new innings
-      _lastCompletedOver = -1; // Reset for new innings
+      _inningsEndDialogShown = false;
+      _followOnDialogShown = false;
+      _hasCheckedInitialization = false;
+      _lastCompletedOver = -1;
     }
   }
 
@@ -429,9 +455,10 @@ class _MatchScoringTabState extends State<MatchScoringTab> {
               ],
             ),
           ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
               // Celebration Animation
               SizedBox(
                 height: 180.h,
@@ -466,7 +493,18 @@ class _MatchScoringTabState extends State<MatchScoringTab> {
                   color: AppTheme.primaryOrange,
                 ),
               ),
-              if (!isTied && margin.isNotEmpty) ...[
+              if (match.matchFormat == 'Test') ...[
+                SizedBox(height: 8.h),
+                Text(
+                  TestMatchEngine.formatMatchResult(match),
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 16.sp,
+                    fontWeight: FontWeight.w500,
+                    color: Colors.orange,
+                  ),
+                ),
+              ] else if (!isTied && margin.isNotEmpty) ...[
                 SizedBox(height: 8.h),
                 Text(
                   'won by $margin',
@@ -488,13 +526,65 @@ class _MatchScoringTabState extends State<MatchScoringTab> {
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.spaceAround,
                   children: [
-                    _buildTeamFinalScore(match.team1Name, match.team1Score),
+                    _buildTeamFinalScore(
+                      match.team1Name,
+                      match.team1Score,
+                      overrideScore: match.matchFormat == 'Test'
+                          ? TestMatchEngine.groupedTeamScoreDisplay(match, 'team1')
+                          : null,
+                    ),
                     Container(height: 30.h, width: 1.w, color: ThemeHelper.of(context).dividerColor),
-                    _buildTeamFinalScore(match.team2Name, match.team2Score),
+                    _buildTeamFinalScore(
+                      match.team2Name,
+                      match.team2Score,
+                      overrideScore: match.matchFormat == 'Test'
+                          ? TestMatchEngine.groupedTeamScoreDisplay(match, 'team2')
+                          : null,
+                    ),
                   ],
                 ),
               ),
-              SizedBox(height: 32.h),
+              if (match.matchFormat == 'Test') ...[
+                Builder(builder: (_) {
+                  final declaredMom = (match.result?.manOfMatch ?? '').trim();
+                  final agg = declaredMom.isNotEmpty
+                      ? TestMatchEngine.findPlayerAggregate(match, declaredMom)
+                      : TestMatchEngine.calculateManOfMatch(match, winnerTeamId: match.winnerTeamId);
+                  final momName = declaredMom.isNotEmpty ? declaredMom : (agg?.playerName ?? '');
+                  if (momName.isEmpty) return const SizedBox.shrink();
+                  final details = <String>[
+                    if (agg != null && agg.momBattingSummary.isNotEmpty) agg.momBattingSummary,
+                    if (agg != null && agg.momBowlingSummary.isNotEmpty) agg.momBowlingSummary,
+                  ].join(' • ');
+                  return Container(
+                    margin: EdgeInsets.only(top: 14.h),
+                    padding: EdgeInsets.symmetric(horizontal: 14.w, vertical: 10.h),
+                    decoration: BoxDecoration(
+                      color: Colors.amber.withOpacity(0.14),
+                      borderRadius: BorderRadius.circular(12.r),
+                      border: Border.all(color: Colors.amber.withOpacity(0.45)),
+                    ),
+                    child: Column(
+                      children: [
+                        Text(
+                          'PLAYER OF THE MATCH: ${momName.toUpperCase()}',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(fontSize: 12.sp, fontWeight: FontWeight.w800, color: Colors.amber[900]),
+                        ),
+                        if (details.isNotEmpty) ...[
+                          SizedBox(height: 3.h),
+                          Text(
+                            details,
+                            textAlign: TextAlign.center,
+                            style: TextStyle(fontSize: 11.sp, fontWeight: FontWeight.w600, color: ThemeHelper.of(context).textSecondary),
+                          ),
+                        ],
+                      ],
+                    ),
+                  );
+                }),
+              ],
+              SizedBox(height: 24.h),
               if (FirebaseAuth.instance.currentUser != null &&
                   (match.createdBy == FirebaseAuth.instance.currentUser!.uid ||
                    match.adminIds.contains(FirebaseAuth.instance.currentUser!.uid))) ...[
@@ -545,6 +635,29 @@ class _MatchScoringTabState extends State<MatchScoringTab> {
                   ),
                 ),
               ),
+              SizedBox(height: 10.h),
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton.icon(
+                  onPressed: () {
+                    Navigator.pop(ctx);
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (context) => MatchSummaryScreen(matchId: match.id),
+                      ),
+                    );
+                  },
+                  icon: const Icon(Icons.summarize_outlined),
+                  label: const Text('MATCH SUMMARY SHEET'),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: Colors.teal,
+                    side: const BorderSide(color: Colors.teal, width: 2),
+                    padding: EdgeInsets.symmetric(vertical: 14.h),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12.r)),
+                  ),
+                ),
+              ),
               SizedBox(height: 12.h),
               SizedBox(
                 width: double.infinity,
@@ -567,13 +680,14 @@ class _MatchScoringTabState extends State<MatchScoringTab> {
                 ),
               ),
             ],
+            ),
           ),
         ),
       ),
     );
   }
 
-  Widget _buildTeamFinalScore(String name, TeamScore score) {
+  Widget _buildTeamFinalScore(String name, TeamScore score, {String? overrideScore}) {
     return Column(
       children: [
         Text(
@@ -582,7 +696,7 @@ class _MatchScoringTabState extends State<MatchScoringTab> {
         ),
         SizedBox(height: 4.h),
         Text(
-          '${score.runs}/${score.wickets}',
+          overrideScore ?? score.scoreDisplay,
           style: TextStyle(fontSize: 18.sp, fontWeight: FontWeight.bold),
         ),
       ],
@@ -592,7 +706,7 @@ class _MatchScoringTabState extends State<MatchScoringTab> {
   void _showInningsEndDialog(BuildContext context, MatchModel match, TeamScore score) {
     final isTeam1Batting = match.currentBattingTeam == 'team1';
     final teamName = isTeam1Batting ? match.team1Name : match.team2Name;
-    
+
     showDialog(
       context: context,
       barrierDismissible: false,
@@ -601,8 +715,84 @@ class _MatchScoringTabState extends State<MatchScoringTab> {
         score: score,
         teamName: teamName,
         onStartSecondInnings: () {
-          context.read<ScoringProvider>().changeInnings(match);
+          final provider = context.read<ScoringProvider>();
+          if (match.matchFormat == 'Test') {
+            provider.startNextInnings(match);
+          } else {
+            provider.changeInnings(match);
+          }
         },
+      ),
+    );
+  }
+
+  void _showFollowOnDecisionDialog(BuildContext context, MatchModel match) {
+    final provider = context.read<ScoringProvider>();
+    final innings = TestMatchEngine.resolveInnings(match);
+    if (innings.length < 2) return;
+    final inn1 = innings[0];
+    final inn2 = innings[1];
+    final lead = inn1.runs - inn2.runs;
+    final threshold = TestMatchEngine.followOnThresholdForDuration(
+      matchDurationDays: match.matchDurationDays,
+      firstPlayDay: match.firstPlayDay,
+    );
+
+    final th = ThemeHelper.of(context);
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: th.cardBg,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16.r)),
+        title: Row(
+          children: [
+            const Icon(Icons.gavel, color: Colors.amber),
+            SizedBox(width: 8.w),
+            Expanded(child: Text('Follow-On Decision', style: TextStyle(fontWeight: FontWeight.bold, color: th.textPrimary))),
+          ],
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('${inn1.teamName} – 1st Innings: ${inn1.scoreWithDeclared}',
+                style: TextStyle(fontWeight: FontWeight.w600, color: th.textPrimary)),
+            SizedBox(height: 4.h),
+            Text('${inn2.teamName} – 1st Innings: ${inn2.scoreWithDeclared}',
+                style: TextStyle(fontWeight: FontWeight.w600, color: th.textPrimary)),
+            SizedBox(height: 10.h),
+            Container(
+              padding: EdgeInsets.all(10.w),
+              decoration: BoxDecoration(
+                color: Colors.amber.withOpacity(0.12),
+                borderRadius: BorderRadius.circular(10.r),
+              ),
+              child: Text(
+                '${inn1.teamName} lead by $lead runs (min $threshold required for a ${match.effectiveDaysForFollowOn}-day match).\n\nOnce confirmed, the follow-on decision cannot be reversed.',
+                style: TextStyle(fontSize: 12.5.sp, color: th.textPrimary),
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          OutlinedButton(
+            onPressed: () async {
+              Navigator.pop(ctx);
+              await provider.decideFollowOn(match, enforce: false);
+            },
+            style: OutlinedButton.styleFrom(foregroundColor: th.textPrimary, side: BorderSide(color: th.borderColor)),
+            child: Text('${inn1.teamName} Bat Again'),
+          ),
+          ElevatedButton(
+            onPressed: () async {
+              Navigator.pop(ctx);
+              await provider.decideFollowOn(match, enforce: true);
+            },
+            style: ElevatedButton.styleFrom(backgroundColor: Colors.amber[800], foregroundColor: Colors.white),
+            child: const Text('Enforce Follow-On'),
+          ),
+        ],
       ),
     );
   }
@@ -690,23 +880,25 @@ class _MatchScoringTabState extends State<MatchScoringTab> {
         
         if (result != null && context.mounted) {
           provider.changeBowler(
-            result.playerId, 
-            bowlerName: result.playerName, 
+            result.playerId,
+            bowlerName: result.playerName,
             matchId: match.id,
           );
-          
-          // Update bowling state in Firebase
+
           final updatedBowlers = availableBowlers.map((b) {
             if (b.playerId == result.playerId) {
               return b.copyWith(isBowling: true);
             }
             return b.copyWith(isBowling: false);
           }).toList();
-          
-          await FirebaseDataService.instance.updateMatch(match.id, {
-            'currentBowlerId': result.playerId,
-            isTeam1Batting ? 'team2Score' : 'team1Score': bowlingScore.copyWith(bowlers: updatedBowlers).toMap(),
-          });
+
+          final updatedBowlScore = bowlingScore.copyWith(bowlers: updatedBowlers);
+          await provider.persistPlayersAndScores(
+            match,
+            team1Score: isTeam1Batting ? null : updatedBowlScore,
+            team2Score: isTeam1Batting ? updatedBowlScore : null,
+            bowlerId: result.playerId,
+          );
         }
       });
     } else if (_lastCompletedOver < 0) {
@@ -744,24 +936,53 @@ class _MatchScoringTabState extends State<MatchScoringTab> {
     final crr = match.currentRunRate;
     
     return Padding(
-      padding: EdgeInsets.fromLTRB(12, 16, 12, 0),
+      padding: EdgeInsets.fromLTRB(12, 8, 12, 0),
       child: Column(
         children: [
-          // Header Texts
-          Text(
-            '${match.team1Name} vs ${match.team2Name}'.toUpperCase(),
-            style: TextStyle(
-              color: ThemeHelper.of(context).cardBg,
-              fontSize: 16.sp,
-              fontWeight: FontWeight.bold,
-              letterSpacing: 0.5,
+          // Header Texts (padded right so top-right action buttons never overlap)
+          Padding(
+            padding: EdgeInsets.symmetric(horizontal: 64.w),
+            child: Text(
+              '${match.team1Name} vs ${match.team2Name}'.toUpperCase(),
+              textAlign: TextAlign.center,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: ThemeHelper.of(context).cardBg,
+                fontSize: 15.sp,
+                fontWeight: FontWeight.bold,
+                letterSpacing: 0.5,
+              ),
             ),
           ),
-          SizedBox(height: 4.h),
+          SizedBox(height: 3.h),
           Text(
-            match.matchType.toUpperCase(),
-            style: TextStyle(color: Colors.white.withOpacity(0.7), fontSize: 11.sp, letterSpacing: 1),
+            match.matchFormat == 'Test'
+                ? TestMatchEngine.daySessionLabel(match).toUpperCase()
+                : match.matchType.toUpperCase(),
+            textAlign: TextAlign.center,
+            style: TextStyle(color: Colors.white.withOpacity(0.9), fontSize: 11.sp, fontWeight: FontWeight.w600, letterSpacing: 1),
           ),
+          if (match.matchFormat == 'Test') ...[
+            SizedBox(height: 4.h),
+            GestureDetector(
+              onTap: () => _showDaySessionSheet(context, match),
+              child: Container(
+                padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 3.h),
+                decoration: BoxDecoration(
+                  color: Colors.black38,
+                  borderRadius: BorderRadius.circular(10.r),
+                  border: Border.all(color: Colors.amberAccent.withOpacity(0.35)),
+                ),
+                child: Text(
+                  'Day ${match.currentDay} of ${match.maxScheduledDays} • ${TestMatchEngine.computeSituation(match).headline}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(color: Colors.amberAccent, fontSize: 11.sp, fontWeight: FontWeight.w600),
+                ),
+              ),
+            ),
+          ],
           if (match.currentPowerplay != null) ...[
             SizedBox(height: 8.h),
             Container(
@@ -789,7 +1010,7 @@ class _MatchScoringTabState extends State<MatchScoringTab> {
             ),
           ],
           
-          SizedBox(height: 16.h),
+          SizedBox(height: 10.h),
           
           // Main Score Card
           Stack(
@@ -798,7 +1019,7 @@ class _MatchScoringTabState extends State<MatchScoringTab> {
             children: [
               Container(
                 margin: EdgeInsets.only(bottom: 12.h),
-                padding: EdgeInsets.fromLTRB(16, 24, 16, 28),
+                padding: EdgeInsets.fromLTRB(14, 18, 14, 24),
                 decoration: BoxDecoration(
                   color: ThemeHelper.of(context).cardBg,
                   borderRadius: BorderRadius.circular(16.r),
@@ -820,12 +1041,26 @@ class _MatchScoringTabState extends State<MatchScoringTab> {
                             textBaseline: TextBaseline.alphabetic,
                             children: [
                               Text('${score.runs}', style: TextStyle(color: Colors.green, fontSize: 44.sp, fontWeight: FontWeight.bold, height: 1.1)),
-                              Text('/${score.wickets}', style: TextStyle(color: ThemeHelper.of(context).textPrimary, fontSize: 24.sp, fontWeight: FontWeight.bold)),
+                              Text('/${score.wickets}${score.isDeclared ? 'd' : ''}', style: TextStyle(color: ThemeHelper.of(context).textPrimary, fontSize: 24.sp, fontWeight: FontWeight.bold)),
                             ],
                           ),
                           Text('${score.oversDisplay} Overs', style: TextStyle(color: Colors.green, fontWeight: FontWeight.bold, fontSize: 12.sp)),
-                          SizedBox(height: 8.h),
-                          Text('CRR ${crr.toStringAsFixed(2)}', style: TextStyle(color: ThemeHelper.of(context).textSecondary, fontSize: 11.sp, fontWeight: FontWeight.w600)),
+                          SizedBox(height: 6.h),
+                          if (match.matchFormat == 'Test') ...[
+                            Builder(builder: (_) {
+                              final teamInn = TestMatchEngine.resolveInnings(match)
+                                  .where((i) => i.teamKey == match.currentBattingTeam && i.inningsNumber < match.currentInnings)
+                                  .toList();
+                              if (teamInn.isEmpty) {
+                                return Text('CRR ${crr.toStringAsFixed(2)}', style: TextStyle(color: ThemeHelper.of(context).textSecondary, fontSize: 11.sp, fontWeight: FontWeight.w600));
+                              }
+                              return Text(
+                                '1st Inn: ${teamInn.first.scoreWithDeclared}',
+                                style: TextStyle(color: ThemeHelper.of(context).textSecondary, fontSize: 11.sp, fontWeight: FontWeight.w600),
+                              );
+                            }),
+                          ] else
+                            Text('CRR ${crr.toStringAsFixed(2)}', style: TextStyle(color: ThemeHelper.of(context).textSecondary, fontSize: 11.sp, fontWeight: FontWeight.w600)),
                         ],
                       ),
                     ),
@@ -851,7 +1086,40 @@ class _MatchScoringTabState extends State<MatchScoringTab> {
                         children: [
                           Text(bowlingTeamName, style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14.sp, color: ThemeHelper.of(context).textPrimary)),
                           SizedBox(height: 8.h),
-                          if (match.currentInnings == 1) ...[
+                          if (match.matchFormat == 'Test') ...[
+                            Builder(builder: (_) {
+                              final bowlInns = TestMatchEngine.resolveInnings(match)
+                                  .where((i) => i.teamKey == match.bowlingTeam)
+                                  .toList();
+                              if (bowlInns.isEmpty) {
+                                return Column(
+                                  children: [
+                                    Text('--', style: TextStyle(color: ThemeHelper.of(context).textPrimary, fontSize: 36.sp, fontWeight: FontWeight.bold, height: 1.1, letterSpacing: -1)),
+                                    Text('Yet to bat', style: TextStyle(color: ThemeHelper.of(context).textSecondary, fontSize: 12.sp, fontWeight: FontWeight.w600)),
+                                  ],
+                                );
+                              }
+                              final summary = TestMatchEngine.groupedTeamScoreDisplay(match, match.bowlingTeam);
+                              final latestBowlInn = bowlInns.last;
+                              return Column(
+                                children: [
+                                  FittedBox(
+                                    fit: BoxFit.scaleDown,
+                                    child: Text(
+                                      summary,
+                                      style: TextStyle(color: ThemeHelper.of(context).textPrimary, fontSize: 26.sp, fontWeight: FontWeight.bold, height: 1.2),
+                                    ),
+                                  ),
+                                  Text('${latestBowlInn.score.oversDisplay} Overs', style: TextStyle(color: ThemeHelper.of(context).textSecondary, fontWeight: FontWeight.bold, fontSize: 12.sp)),
+                                  SizedBox(height: 6.h),
+                                  Text(
+                                    'Inn: ${latestBowlInn.score.runs}',
+                                    style: TextStyle(color: ThemeHelper.of(context).textSecondary, fontSize: 11.sp, fontWeight: FontWeight.w600),
+                                  ),
+                                ],
+                              );
+                            }),
+                          ] else if (match.currentInnings == 1) ...[
                             Text('--', style: TextStyle(color: ThemeHelper.of(context).textPrimary, fontSize: 36.sp, fontWeight: FontWeight.bold, height: 1.1, letterSpacing: -1)),
                             Text('Yet to bat', style: TextStyle(color: ThemeHelper.of(context).textSecondary, fontSize: 12.sp, fontWeight: FontWeight.w600)),
                             SizedBox(height: 8.h),
@@ -888,7 +1156,9 @@ class _MatchScoringTabState extends State<MatchScoringTab> {
                     boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.15), blurRadius: 4, offset: Offset(0, 2))],
                   ),
                   child: Text(
-                    _getInningsLabel(match.currentInnings, match.matchFormat).toUpperCase(),
+                    match.matchFormat == 'Test'
+                        ? TestMatchEngine.currentInningsLabel(match).toUpperCase()
+                        : _getInningsLabel(match.currentInnings, match.matchFormat).toUpperCase(),
                     style: TextStyle(color: ThemeHelper.of(context).cardBg, fontSize: 11.sp, fontWeight: FontWeight.bold, letterSpacing: 0.5),
                   ),
                 ),
@@ -964,20 +1234,23 @@ class _MatchScoringTabState extends State<MatchScoringTab> {
               ],
             ),
             child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
               children: [
-                _buildStatColumnCricbuzz('CRR', crr.toStringAsFixed(2)),
+                Expanded(child: _buildStatColumnCricbuzz('CRR', crr.toStringAsFixed(2))),
                 Container(height: 36.h, width: 1.w, color: ThemeHelper.of(context).dividerColor),
-                _buildStatColumnCricbuzz(
-                  'EXTRAS', 
-                  '${score.extras.total}', 
-                  subtext: '(B ${score.extras.byes}, LB ${score.extras.legByes}, WD ${score.extras.wides}, NB ${score.extras.noBalls})'
+                Expanded(
+                  flex: 2,
+                  child: _buildStatColumnCricbuzz(
+                    'EXTRAS',
+                    '${score.extras.total}',
+                    subtext: '(B ${score.extras.byes}, LB ${score.extras.legByes}, WD ${score.extras.wides}, NB ${score.extras.noBalls})',
+                  ),
                 ),
                 Container(height: 36.h, width: 1.w, color: ThemeHelper.of(context).dividerColor),
-                if (match.matchFormat == 'Test')
-                  _buildTestMatchStatus(match)
-                else
-                  _buildStatColumnCricbuzz('OVERS', '${match.oversPerSide}'),
+                Expanded(
+                  child: match.matchFormat == 'Test'
+                      ? _buildTestMatchStatus(match)
+                      : _buildStatColumnCricbuzz('OVERS', '${match.oversPerSide}'),
+                ),
               ],
             ),
           ),
@@ -994,10 +1267,19 @@ class _MatchScoringTabState extends State<MatchScoringTab> {
       children: [
         Text(label, style: TextStyle(color: ThemeHelper.of(context).textSecondary, fontSize: 10.sp, fontWeight: FontWeight.w600, letterSpacing: 0.5)),
         SizedBox(height: 2.h),
-        Text(value, style: TextStyle(color: ThemeHelper.of(context).textPrimary, fontSize: 16.sp, fontWeight: FontWeight.bold)),
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text(value, style: TextStyle(color: ThemeHelper.of(context).textPrimary, fontSize: 16.sp, fontWeight: FontWeight.bold)),
+        ),
         if (subtext != null) ...[
           SizedBox(height: 2.h),
-          Text(subtext, style: TextStyle(color: ThemeHelper.of(context).textSecondary, fontSize: 9.sp, fontWeight: FontWeight.w500)),
+          Padding(
+            padding: EdgeInsets.symmetric(horizontal: 4.w),
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(subtext, style: TextStyle(color: ThemeHelper.of(context).textSecondary, fontSize: 9.sp, fontWeight: FontWeight.w500)),
+            ),
+          ),
         ]
       ],
     );
@@ -1014,46 +1296,455 @@ class _MatchScoringTabState extends State<MatchScoringTab> {
   }
 
   Widget _buildTestMatchStatus(MatchModel match) {
-    String label = 'STATUS';
-    String value = '-';
-    
-    final isTeam1Batting = match.currentBattingTeam == 'team1';
-    final currentScore = isTeam1Batting ? match.team1Score : match.team2Score;
-    
-    if (match.currentInnings == 1) {
-      label = '1ST INNS';
-      value = 'InProgress';
-    } else if (match.currentInnings == 2) {
-      // Trail/Lead against opponent 1st innings
-      final opponent1stInn = (isTeam1Batting ? match.team2FirstInningsScore?.runs : match.team1FirstInningsScore?.runs) ?? 0;
-      final diff = currentScore.runs - opponent1stInn;
-      if (diff < 0) {
-        label = 'TRAIL BY';
-        value = '${-diff}';
-      } else {
-        label = 'LEAD BY';
-        value = '$diff';
-      }
-    } else if (match.currentInnings == 3) {
-      final batting1stInn = (isTeam1Batting ? match.team1FirstInningsScore?.runs : match.team2FirstInningsScore?.runs) ?? 0;
-      final opponent1stInn = (isTeam1Batting ? match.team2FirstInningsScore?.runs : match.team1FirstInningsScore?.runs) ?? 0;
-      
-      final lead = (batting1stInn + currentScore.runs) - opponent1stInn;
-      if (lead < 0) {
-        label = 'TRAIL BY';
-        value = '${-lead}';
-      } else {
-        label = 'LEAD BY';
-        value = '$lead';
-      }
-    } else if (match.currentInnings == 4) {
-      final target = match.target ?? 0;
-      final runsNeeded = target > 0 ? target - currentScore.runs : 0;
+    final sit = TestMatchEngine.computeSituation(match);
+    String label = 'SESSION';
+    String value = 'D${match.currentDay} S${match.currentSession}';
+
+    if (match.currentInnings == 4 && sit.runsNeededToWin != null) {
       label = 'NEED';
-      value = '${runsNeeded > 0 ? runsNeeded : 0}';
+      value = '${sit.runsNeededToWin}';
+    } else if (match.currentInnings > 1) {
+      if (sit.battingLead == 0) {
+        label = 'LEVEL';
+        value = '0';
+      } else if (sit.battingLead > 0) {
+        label = 'LEAD BY';
+        value = '${sit.battingLead}';
+      } else {
+        label = 'TRAIL BY';
+        value = '${-sit.battingLead}';
+      }
     }
 
-    return _buildStatColumnCricbuzz(label, value);
+    return InkWell(
+      onTap: () => _showDaySessionSheet(context, match),
+      borderRadius: BorderRadius.circular(8.r),
+      child: Padding(
+        padding: EdgeInsets.symmetric(horizontal: 6.w, vertical: 2.h),
+        child: _buildStatColumnCricbuzz(
+          label,
+          value,
+          subtext: 'Day ${match.currentDay} • S${match.currentSession}',
+        ),
+      ),
+    );
+  }
+
+  Widget _buildTestScorerControlStrip(BuildContext context, MatchModel match) {
+    final provider = context.read<ScoringProvider>();
+    final isStumps = match.playState == 'stumps';
+    final isPaused = match.playState == 'lunch' ||
+        match.playState == 'tea' ||
+        match.playState == 'drinks' ||
+        match.playState == 'rain_delay' ||
+        match.playState == 'bad_light';
+
+    return Container(
+      width: double.infinity,
+      margin: EdgeInsets.fromLTRB(12.w, 4.h, 12.w, 8.h),
+      padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 8.h),
+      decoration: BoxDecoration(
+        color: _cardDark,
+        borderRadius: BorderRadius.circular(12.r),
+        border: Border.all(color: Colors.white24),
+      ),
+      child: Wrap(
+        spacing: 8.w,
+        runSpacing: 6.h,
+        alignment: WrapAlignment.spaceBetween,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          Material(
+            color: const Color(0xFF23322E),
+            borderRadius: BorderRadius.circular(20.r),
+            child: InkWell(
+              onTap: () => _showDaySessionSheet(context, match),
+              borderRadius: BorderRadius.circular(20.r),
+              child: Container(
+                padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 6.h),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(20.r),
+                  border: Border.all(color: Colors.amberAccent.withOpacity(0.55)),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.schedule, size: 14.sp, color: Colors.amberAccent),
+                    SizedBox(width: 5.w),
+                    ConstrainedBox(
+                      constraints: BoxConstraints(maxWidth: 165.w),
+                      child: Text(
+                        TestMatchEngine.daySessionLabel(match),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 11.sp,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                    SizedBox(width: 2.w),
+                    Icon(Icons.arrow_drop_down, size: 16.sp, color: Colors.amberAccent),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          if (isPaused)
+            ElevatedButton.icon(
+              onPressed: () => provider.manageSession(match, playState: 'in_play'),
+              icon: const Icon(Icons.play_arrow, size: 16),
+              label: Text('Resume', style: TextStyle(fontSize: 11.sp, fontWeight: FontWeight.bold)),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: _successGreen,
+                foregroundColor: Colors.white,
+                padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 6.h),
+                minimumSize: Size.zero,
+              ),
+            )
+          else
+            Wrap(
+              spacing: 6.w,
+              runSpacing: 6.h,
+              children: [
+                if (!isStumps && match.isBallDeadForDeclaration && match.currentInnings <= 4)
+                  OutlinedButton.icon(
+                    onPressed: () => _showInningsChangeDialog(context, provider, match),
+                    icon: const Icon(Icons.flag_outlined, size: 15, color: Colors.orangeAccent),
+                    label: Text('Declare', style: TextStyle(color: Colors.orangeAccent, fontSize: 11.sp, fontWeight: FontWeight.bold)),
+                    style: OutlinedButton.styleFrom(
+                      backgroundColor: Colors.orange.withOpacity(0.12),
+                      side: const BorderSide(color: Colors.orangeAccent),
+                      padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 6.h),
+                      minimumSize: Size.zero,
+                    ),
+                  ),
+                if (!isStumps)
+                  OutlinedButton.icon(
+                    onPressed: () => _confirmStumpsDialog(context, match),
+                    icon: const Icon(Icons.nights_stay_outlined, size: 15, color: Colors.amberAccent),
+                    label: Text('End Day', style: TextStyle(color: Colors.amberAccent, fontSize: 11.sp, fontWeight: FontWeight.bold)),
+                    style: OutlinedButton.styleFrom(
+                      backgroundColor: Colors.amber.withOpacity(0.12),
+                      side: const BorderSide(color: Colors.amberAccent),
+                      padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 6.h),
+                      minimumSize: Size.zero,
+                    ),
+                  ),
+              ],
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSessionSheetPill({
+    required BuildContext context,
+    required String label,
+    required bool selected,
+    required VoidCallback onTap,
+    IconData? icon,
+    Color activeColor = const Color(0xFFFF8D48),
+  }) {
+    final th = ThemeHelper.of(context);
+    return Material(
+      color: selected ? activeColor : th.containerColor,
+      borderRadius: BorderRadius.circular(20.r),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(20.r),
+        child: Container(
+          padding: EdgeInsets.symmetric(horizontal: 12.w, vertical: 8.h),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(20.r),
+            border: Border.all(
+              color: selected ? activeColor : th.borderColor,
+            ),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (icon != null) ...[
+                Icon(icon, size: 15.sp, color: selected ? Colors.white : activeColor),
+                SizedBox(width: 6.w),
+              ],
+              Text(
+                label,
+                style: TextStyle(
+                  color: selected ? Colors.white : th.textPrimary,
+                  fontSize: 12.sp,
+                  fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _showDaySessionSheet(BuildContext context, MatchModel match) async {
+    final provider = context.read<ScoringProvider>();
+    final th = ThemeHelper.of(context);
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: th.cardBg,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20.r))),
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: EdgeInsets.fromLTRB(16.w, 12.h, 16.w, 16.h),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Center(
+                  child: Container(
+                    width: 40.w,
+                    height: 4.h,
+                    margin: EdgeInsets.only(bottom: 12.h),
+                    decoration: BoxDecoration(
+                      color: th.dividerColor,
+                      borderRadius: BorderRadius.circular(2.r),
+                    ),
+                  ),
+                ),
+                Text(
+                  'Day ${match.currentDay} of ${match.maxScheduledDays} • Session Management',
+                  style: TextStyle(fontSize: 16.sp, fontWeight: FontWeight.bold, color: th.textPrimary),
+                ),
+                SizedBox(height: 4.h),
+                Text(
+                  'Current Status: ${TestMatchEngine.daySessionLabel(match)}',
+                  style: TextStyle(fontSize: 12.sp, color: AppTheme.primaryOrange, fontWeight: FontWeight.w700),
+                ),
+                SizedBox(height: 14.h),
+                Text('Match Day', style: TextStyle(fontSize: 12.sp, fontWeight: FontWeight.w700, color: th.textSecondary)),
+                SizedBox(height: 8.h),
+                Wrap(
+                  spacing: 8.w,
+                  runSpacing: 8.h,
+                  children: List.generate(match.maxScheduledDays, (i) => i + 1).map((day) {
+                    final selected = match.currentDay == day;
+                    final label = (match.reserveDays > 0 && day > match.matchDurationDays)
+                        ? 'Day $day (Reserve)'
+                        : 'Day $day';
+                    return _buildSessionSheetPill(
+                      context: ctx,
+                      label: label,
+                      selected: selected,
+                      icon: Icons.calendar_today,
+                      onTap: () async {
+                        Navigator.pop(ctx);
+                        await provider.manageSession(match, dayNumber: day, playState: 'in_play');
+                      },
+                    );
+                  }).toList(),
+                ),
+                SizedBox(height: 14.h),
+                Text('Active Session', style: TextStyle(fontSize: 12.sp, fontWeight: FontWeight.w700, color: th.textSecondary)),
+                SizedBox(height: 8.h),
+                Wrap(
+                  spacing: 8.w,
+                  runSpacing: 8.h,
+                  children: [1, 2, 3].map((sess) {
+                    final selected = match.currentSession == sess && match.playState == 'in_play';
+                    return _buildSessionSheetPill(
+                      context: ctx,
+                      label: 'Session $sess (${TestMatchEngine.sessionTimeOfDay(sess)})',
+                      selected: selected,
+                      icon: selected ? Icons.check_circle : Icons.schedule,
+                      onTap: () async {
+                        Navigator.pop(ctx);
+                        await provider.manageSession(match, sessionNumber: sess, playState: 'in_play');
+                      },
+                    );
+                  }).toList(),
+                ),
+                SizedBox(height: 16.h),
+                Text('Play State, Breaks & Interruptions', style: TextStyle(fontSize: 12.sp, fontWeight: FontWeight.w700, color: th.textSecondary)),
+                SizedBox(height: 8.h),
+                Wrap(
+                  spacing: 8.w,
+                  runSpacing: 8.h,
+                  children: [
+                    ('in_play', 'In Play / Resume', Icons.play_arrow, _successGreen),
+                    ('lunch', 'Lunch Break', Icons.restaurant, Colors.orange),
+                    ('tea', 'Tea Break', Icons.free_breakfast, Colors.orange),
+                    ('drinks', 'Drinks', Icons.local_drink, Colors.orange),
+                    ('rain_delay', 'Rain Delay', Icons.cloudy_snowing, Colors.lightBlue),
+                    ('bad_light', 'Bad Light', Icons.wb_twilight, Colors.amber),
+                  ].map((item) {
+                    final active = match.playState == item.$1;
+                    return _buildSessionSheetPill(
+                      context: ctx,
+                      label: item.$2,
+                      selected: active,
+                      icon: item.$3,
+                      activeColor: item.$4,
+                      onTap: () async {
+                        Navigator.pop(ctx);
+                        await provider.manageSession(match, playState: item.$1);
+                      },
+                    );
+                  }).toList(),
+                ),
+                SizedBox(height: 16.h),
+                Divider(color: th.dividerColor),
+                Text('Day & Match Actions', style: TextStyle(fontSize: 12.sp, fontWeight: FontWeight.w700, color: th.textSecondary)),
+                SizedBox(height: 4.h),
+                if (match.playState != 'stumps')
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: const Icon(Icons.nights_stay, color: Colors.amber),
+                    title: Text('End Day ${match.currentDay} – Stumps', style: TextStyle(color: th.textPrimary, fontWeight: FontWeight.w600)),
+                    subtitle: Text('Pause scoring and preserve exact match position', style: TextStyle(color: th.textSecondary, fontSize: 12.sp)),
+                    onTap: () {
+                      Navigator.pop(ctx);
+                      _confirmStumpsDialog(context, match);
+                    },
+                  )
+                else ...[
+                  if (match.currentDay < match.maxScheduledDays)
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: const Icon(Icons.wb_sunny, color: Colors.orange),
+                      title: Text('Start Day ${match.currentDay + 1}', style: TextStyle(color: th.textPrimary, fontWeight: FontWeight.w600)),
+                      subtitle: Text('Begin Session 1 (Morning) and restore state', style: TextStyle(color: th.textSecondary, fontSize: 12.sp)),
+                      onTap: () {
+                        Navigator.pop(ctx);
+                        _confirmStartNextDayDialog(context, match);
+                      },
+                    ),
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: const Icon(Icons.undo, color: Colors.blue),
+                    title: Text('Reopen Day ${match.stumpsDay ?? match.currentDay}', style: TextStyle(color: th.textPrimary, fontWeight: FontWeight.w600)),
+                    subtitle: Text('Continue play if Stumps was tapped early', style: TextStyle(color: th.textSecondary, fontSize: 12.sp)),
+                    onTap: () {
+                      Navigator.pop(ctx);
+                      _confirmReopenDayDialog(context, match);
+                    },
+                  ),
+                ],
+                if (match.playState != 'stumps' && match.isBallDeadForDeclaration && match.currentInnings <= 4)
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: const Icon(Icons.flag, color: Colors.orange),
+                    title: Text('Declare Innings', style: TextStyle(color: th.textPrimary, fontWeight: FontWeight.w600)),
+                    subtitle: Text(
+                      'Close ${TestMatchEngine.currentInningsLabel(match)} as ${(match.currentBattingTeam == 'team1' ? match.team1Score : match.team2Score).runs}/${(match.currentBattingTeam == 'team1' ? match.team1Score : match.team2Score).wickets}d',
+                      style: TextStyle(color: th.textSecondary, fontSize: 12.sp),
+                    ),
+                    onTap: () {
+                      Navigator.pop(ctx);
+                      _showInningsChangeDialog(context, provider, match);
+                    },
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _confirmStumpsDialog(BuildContext context, MatchModel match) async {
+    final provider = context.read<ScoringProvider>();
+    final sit = TestMatchEngine.computeSituation(match);
+    final th = ThemeHelper.of(context);
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: th.cardBg,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16.r)),
+        title: Text('End Day ${match.currentDay} – Stumps?', style: TextStyle(color: th.textPrimary, fontWeight: FontWeight.bold)),
+        content: Text(
+          'Scoring will be locked until Day ${match.currentDay + 1} begins or you reopen Day ${match.currentDay}.\n\nCurrent state: ${sit.headline}',
+          style: TextStyle(color: th.textSecondary),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: Text('CANCEL', style: TextStyle(color: th.textSecondary)),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            style: ElevatedButton.styleFrom(backgroundColor: Colors.amber[800], foregroundColor: Colors.white),
+            child: const Text('CONFIRM STUMPS'),
+          ),
+        ],
+      ),
+    );
+    if (confirm == true) {
+      await provider.endDayStumps(match);
+    }
+  }
+
+  Future<void> _confirmStartNextDayDialog(BuildContext context, MatchModel match) async {
+    final provider = context.read<ScoringProvider>();
+    final nextDay = match.currentDay + 1;
+    final th = ThemeHelper.of(context);
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: th.cardBg,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16.r)),
+        title: Text('Start Day $nextDay?', style: TextStyle(color: th.textPrimary, fontWeight: FontWeight.bold)),
+        content: Text(
+          'Resume play on Day $nextDay – Session 1 (Morning) with the exact saved batters, bowler, score, and innings?',
+          style: TextStyle(color: th.textSecondary),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: Text('CANCEL', style: TextStyle(color: th.textSecondary)),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            style: ElevatedButton.styleFrom(backgroundColor: AppTheme.primaryOrange, foregroundColor: Colors.white),
+            child: Text('START DAY $nextDay'),
+          ),
+        ],
+      ),
+    );
+    if (confirm == true) {
+      await provider.startNextDay(match, targetDay: nextDay);
+    }
+  }
+
+  Future<void> _confirmReopenDayDialog(BuildContext context, MatchModel match) async {
+    final provider = context.read<ScoringProvider>();
+    final day = match.stumpsDay ?? match.currentDay;
+    final th = ThemeHelper.of(context);
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: th.cardBg,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16.r)),
+        title: Text('Reopen Day $day?', style: TextStyle(color: th.textPrimary, fontWeight: FontWeight.bold)),
+        content: Text(
+          'Unlock scoring and resume Day $day (${TestMatchEngine.sessionName(match.currentSession)})?',
+          style: TextStyle(color: th.textSecondary),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: Text('CANCEL', style: TextStyle(color: th.textSecondary)),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            style: ElevatedButton.styleFrom(backgroundColor: Colors.blue, foregroundColor: Colors.white),
+            child: const Text('REOPEN PLAY'),
+          ),
+        ],
+      ),
+    );
+    if (confirm == true) {
+      await provider.reopenDay(match);
+    }
   }
   
   Widget _buildGlassStatCard(String label, String value, Color color) {
@@ -1160,7 +1851,6 @@ class _MatchScoringTabState extends State<MatchScoringTab> {
                           child: Row(
                             children: thisOverBalls.map((b) => _buildMiniBallCircle(b)).toList(),
                           ),
-          ),
                         ),
                       ),
                     ],
@@ -1443,14 +2133,18 @@ class _MatchScoringTabState extends State<MatchScoringTab> {
       final existingBatter = currentScore.batters.where((b) => b.playerId == batter.playerId).firstOrNull;
       
       if (existingBatter == null || isNew) {
-        // Add new player to match batters
+        // Add new player to match batters via ScoringProvider
         final newBatter = batter.copyWith(isPlaying: true, isOnStrike: type == 'striker');
         final updatedBatters = [...currentScore.batters.where((b) => b.playerId != batter.playerId), newBatter];
         final updatedScore = currentScore.copyWith(batters: updatedBatters);
-        
-        await FirebaseDataService.instance.updateMatch(match.id, {
-          isTeam1Batting ? 'team1Score' : 'team2Score': updatedScore.toMap(),
-        });
+
+        await provider.persistPlayersAndScores(
+          match,
+          team1Score: isTeam1Batting ? updatedScore : null,
+          team2Score: isTeam1Batting ? null : updatedScore,
+          strikerId: type == 'striker' ? batter.playerId : null,
+          nonStrikerId: type == 'striker' ? null : batter.playerId,
+        );
       }
       
       if (type == 'striker') {
@@ -1512,14 +2206,17 @@ class _MatchScoringTabState extends State<MatchScoringTab> {
       final existingBowler = currentScore.bowlers.where((b) => b.playerId == bowler.playerId).firstOrNull;
       
       if (existingBowler == null || isNew) {
-        // Add new bowler to match
+        // Add new bowler to match via ScoringProvider
         final newBowler = bowler.copyWith(isBowling: true);
         final updatedBowlers = [...currentScore.bowlers.where((b) => b.playerId != bowler.playerId), newBowler];
         final updatedScore = currentScore.copyWith(bowlers: updatedBowlers);
-        
-        await FirebaseDataService.instance.updateMatch(match.id, {
-          isTeam1Bowling ? 'team1Score' : 'team2Score': updatedScore.toMap(),
-        });
+
+        await provider.persistPlayersAndScores(
+          match,
+          team1Score: isTeam1Bowling ? updatedScore : null,
+          team2Score: isTeam1Bowling ? null : updatedScore,
+          bowlerId: bowler.playerId,
+        );
       }
       
       provider.setCurrentPlayers(
@@ -1732,7 +2429,7 @@ class _MatchScoringTabState extends State<MatchScoringTab> {
     TeamScore bowlingScore,
   ) {
     final isTestMatch = match.matchFormat == 'Test';
-    // Check end conditions
+    // Check end & pause conditions
     final maxWickets = (!isTestMatch && match.currentInnings > 2) ? 2 : 10; // Super Over = 2 wickets
     final isAllOut = battingScore.wickets >= maxWickets;
     final areOversComplete = !match.isUnlimitedOvers && match.oversPerSide > 0 && battingScore.overs >= match.oversPerSide;
@@ -1741,6 +2438,187 @@ class _MatchScoringTabState extends State<MatchScoringTab> {
         battingScore.runs >= match.target!;
     final matchFinished = match.status == 'completed';
     final isSuperOver = !isTestMatch && match.currentInnings >= 3;
+
+    if (isTestMatch && !matchFinished && match.playState == 'stumps') {
+      final sDay = match.stumpsDay ?? match.currentDay;
+      final sit = TestMatchEngine.computeSituation(match);
+      return Container(
+        margin: EdgeInsets.all(12.w),
+        padding: EdgeInsets.all(20.w),
+        decoration: BoxDecoration(
+          gradient: LinearGradient(colors: [_cardDark, _stadiumBlack], begin: Alignment.topCenter, end: Alignment.bottomCenter),
+          borderRadius: BorderRadius.circular(16.r),
+          border: Border.all(color: Colors.amberAccent.withOpacity(0.4)),
+        ),
+        child: Column(
+          children: [
+            Icon(Icons.nights_stay, color: Colors.amberAccent, size: 32.sp),
+            SizedBox(height: 8.h),
+            Text(
+              'STUMPS – DAY $sDay',
+              style: TextStyle(fontSize: 18.sp, fontWeight: FontWeight.bold, color: Colors.amberAccent, letterSpacing: 1.5),
+            ),
+            SizedBox(height: 6.h),
+            Text(
+              sit.headline,
+              textAlign: TextAlign.center,
+              style: TextStyle(color: Colors.white70, fontSize: 13.sp),
+            ),
+            SizedBox(height: 16.h),
+            if (sDay < match.maxScheduledDays) ...[
+              SizedBox(
+                width: double.infinity,
+                child: _buildNeonButton(
+                  'START DAY ${sDay + 1} – SESSION 1',
+                  () => _confirmStartNextDayDialog(context, match),
+                  _glowOrange,
+                ),
+              ),
+              SizedBox(height: 10.h),
+            ],
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton(
+                    onPressed: () => _confirmReopenDayDialog(context, match),
+                    style: OutlinedButton.styleFrom(side: const BorderSide(color: Colors.white54), foregroundColor: Colors.white),
+                    child: Text('Reopen Day $sDay', maxLines: 1, overflow: TextOverflow.ellipsis),
+                  ),
+                ),
+                SizedBox(width: 10.w),
+                Expanded(
+                  child: OutlinedButton(
+                    onPressed: () => _showEndMatchDialog(context, match),
+                    style: OutlinedButton.styleFrom(side: const BorderSide(color: Colors.redAccent), foregroundColor: Colors.redAccent),
+                    child: const Text('End / Draw', maxLines: 1, overflow: TextOverflow.ellipsis),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      );
+    }
+
+    if (isTestMatch && !matchFinished && match.followOnDecisionPending) {
+      final innings = TestMatchEngine.resolveInnings(match);
+      final inn1 = innings.isNotEmpty ? innings[0] : null;
+      final inn2 = innings.length >= 2 ? innings[1] : null;
+      final lead = inn1 != null && inn2 != null ? inn1.runs - inn2.runs : 0;
+      return Container(
+        margin: EdgeInsets.all(12.w),
+        padding: EdgeInsets.all(20.w),
+        decoration: BoxDecoration(
+          gradient: LinearGradient(colors: [_cardDark, _stadiumBlack], begin: Alignment.topCenter, end: Alignment.bottomCenter),
+          borderRadius: BorderRadius.circular(16.r),
+          border: Border.all(color: Colors.amber.withOpacity(0.5)),
+        ),
+        child: Column(
+          children: [
+            Text(
+              'FOLLOW-ON AVAILABLE',
+              style: TextStyle(fontSize: 18.sp, fontWeight: FontWeight.bold, color: Colors.amber, letterSpacing: 1.5),
+            ),
+            SizedBox(height: 6.h),
+            Text(
+              '${inn1?.teamName ?? ''} lead by $lead runs (threshold ${match.followOnThreshold}). Choice is irreversible once confirmed.',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: Colors.white70, fontSize: 12.sp),
+            ),
+            SizedBox(height: 16.h),
+            SizedBox(
+              width: double.infinity,
+              child: _buildNeonButton(
+                'ENFORCE FOLLOW-ON',
+                () => _showFollowOnDecisionDialog(context, match),
+                Colors.amber[800]!,
+              ),
+            ),
+            SizedBox(height: 10.h),
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton(
+                onPressed: () => provider.decideFollowOn(match, enforce: false),
+                style: OutlinedButton.styleFrom(side: BorderSide(color: _glowOrange), foregroundColor: Colors.white),
+                child: Text('${inn1?.teamName ?? 'Team 1'} Bat 2nd Innings'),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    if (isTestMatch &&
+        !matchFinished &&
+        (match.playState == 'lunch' ||
+            match.playState == 'tea' ||
+            match.playState == 'drinks' ||
+            match.playState == 'rain_delay' ||
+            match.playState == 'bad_light')) {
+      return Container(
+        margin: EdgeInsets.all(12.w),
+        padding: EdgeInsets.all(20.w),
+        decoration: BoxDecoration(
+          gradient: LinearGradient(colors: [_cardDark, _stadiumBlack], begin: Alignment.topCenter, end: Alignment.bottomCenter),
+          borderRadius: BorderRadius.circular(16.r),
+          border: Border.all(color: Colors.lightBlueAccent.withOpacity(0.4)),
+        ),
+        child: Column(
+          children: [
+            const Icon(Icons.pause_circle_outline, color: Colors.lightBlueAccent, size: 34),
+            SizedBox(height: 8.h),
+            Text(
+              TestMatchEngine.daySessionLabel(match).toUpperCase(),
+              style: TextStyle(fontSize: 16.sp, fontWeight: FontWeight.bold, color: Colors.white, letterSpacing: 1.2),
+            ),
+            SizedBox(height: 6.h),
+            Text(
+              'Scoring is paused during break/interruption.',
+              style: TextStyle(color: Colors.white70, fontSize: 12.sp),
+            ),
+            SizedBox(height: 16.h),
+            SizedBox(
+              width: double.infinity,
+              child: _buildNeonButton(
+                'RESUME PLAY',
+                () => provider.manageSession(match, playState: 'in_play'),
+                _successGreen,
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    if (isTestMatch && !matchFinished && match.playState == 'innings_break') {
+      final nextOrd = match.currentInnings == 1
+          ? '${match.bowlingTeam == 'team1' ? match.team1Name : match.team2Name} – 1st Innings'
+          : 'Next Innings';
+      return Container(
+        padding: EdgeInsets.all(24.w),
+        decoration: BoxDecoration(
+          gradient: LinearGradient(colors: [_cardDark, _stadiumBlack], begin: Alignment.topCenter, end: Alignment.bottomCenter),
+        ),
+        child: Column(
+          children: [
+            Text(
+              '${TestMatchEngine.currentInningsLabel(match).toUpperCase()} COMPLETE\n${battingScore.scoreDisplay}',
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 18.sp, fontWeight: FontWeight.bold, color: _liveRed, letterSpacing: 1.5),
+            ),
+            SizedBox(height: 16.h),
+            SizedBox(
+              width: double.infinity,
+              child: _buildNeonButton(
+                'START $nextOrd'.toUpperCase(),
+                () => provider.startNextInnings(match),
+                _glowOrange,
+              ),
+            ),
+          ],
+        ),
+      );
+    }
     
     // Determine the result state for display
     if (matchFinished || isAllOut || areOversComplete || targetReached) {
@@ -2033,7 +2911,7 @@ class _MatchScoringTabState extends State<MatchScoringTab> {
       onTap: onTap,
       behavior: HitTestBehavior.opaque,
       child: Container(
-        padding: EdgeInsets.symmetric(vertical: 14.h),
+        padding: EdgeInsets.symmetric(vertical: 14.h, horizontal: 4.w),
         decoration: BoxDecoration(
           color: bgColor,
           borderRadius: BorderRadius.circular(8.r),
@@ -2043,23 +2921,27 @@ class _MatchScoringTabState extends State<MatchScoringTab> {
               BoxShadow(color: bgColor.withOpacity(0.3), blurRadius: 4, offset: Offset(0, 2)),
           ],
         ),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            if (icon != null) ...[
-              Icon(icon, color: textColor, size: 16.sp),
-              SizedBox(width: 6.w),
-            ],
-            Text(
-              label,
-              style: TextStyle(
-                color: textColor,
-                fontSize: 13.sp,
-                fontWeight: FontWeight.bold,
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (icon != null) ...[
+                Icon(icon, color: textColor, size: 16.sp),
+                SizedBox(width: 6.w),
+              ],
+              Text(
+                label,
+                style: TextStyle(
+                  color: textColor,
+                  fontSize: 13.sp,
+                  fontWeight: FontWeight.bold,
+                ),
+                textAlign: TextAlign.center,
               ),
-              textAlign: TextAlign.center,
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -2476,13 +3358,17 @@ class _MatchScoringTabState extends State<MatchScoringTab> {
         updatedBatters.add(newBatter);
       }
       
-      // Save to Firebase
+      // Save to Firebase via ScoringProvider
       final updatedScore = battingScore.copyWith(batters: updatedBatters);
-      await FirebaseDataService.instance.updateMatch(match.id, {
-        isTeam1Batting ? 'team1Score' : 'team2Score': updatedScore.toMap(),
-        'currentStrikerId': newBatterIsOnStrike ? newBatter.playerId : remainingPlayer.playerId,
-        'currentNonStrikerId': newBatterIsOnStrike ? remainingPlayer.playerId : newBatter.playerId,
-      });
+      final newStrikerId = newBatterIsOnStrike ? newBatter.playerId : remainingPlayer.playerId;
+      final newNonStrikerId = newBatterIsOnStrike ? remainingPlayer.playerId : newBatter.playerId;
+      await provider.persistPlayersAndScores(
+        match,
+        team1Score: isTeam1Batting ? updatedScore : null,
+        team2Score: isTeam1Batting ? null : updatedScore,
+        strikerId: newStrikerId,
+        nonStrikerId: newNonStrikerId,
+      );
       
       // Update provider
       provider.setCurrentPlayers(
@@ -2520,9 +3406,12 @@ class _MatchScoringTabState extends State<MatchScoringTab> {
     
     if (!context.mounted) return;
     
+    final th = ThemeHelper.of(context);
     showModalBottomSheet(
       context: context,
-      shape: RoundedRectangleBorder(
+      isScrollControlled: true,
+      backgroundColor: th.cardBg,
+      shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
       builder: (ctx) => Container(
@@ -2533,28 +3422,55 @@ class _MatchScoringTabState extends State<MatchScoringTab> {
           children: [
             ListTile(
               leading: Icon(Icons.repeat, color: AppTheme.primaryOrange),
-              title: const Text('End Over'),
-              subtitle: const Text('Change to next bowler'),
+              title: Text('End Over', style: TextStyle(color: th.textPrimary, fontWeight: FontWeight.w600)),
+              subtitle: Text('Change to next bowler', style: TextStyle(color: th.textSecondary)),
               onTap: () {
                 Navigator.pop(context);
                 _showEndOverDialog(context, match);
               },
             ),
-            // Allow declaring/changing innings if not the final innings
-            if (match.matchFormat == 'Test' ? match.currentInnings < 4 : match.currentInnings == 1)
+            if (match.matchFormat == 'Test') ...[
               ListTile(
-                leading: Icon(Icons.flag, color: Colors.orange),
-                title: Text(match.matchFormat == 'Test' ? 'Declare Innings' : 'Change Innings'),
-                subtitle: const Text('End current innings manually'),
+                leading: const Icon(Icons.schedule, color: Colors.amber),
+                title: Text('Day & Session Controls', style: TextStyle(color: th.textPrimary, fontWeight: FontWeight.w600)),
+                subtitle: Text(TestMatchEngine.daySessionLabel(match), style: TextStyle(color: th.textSecondary)),
+                onTap: () {
+                  Navigator.pop(context);
+                  _showDaySessionSheet(context, match);
+                },
+              ),
+              if (match.playState != 'stumps')
+                ListTile(
+                  leading: const Icon(Icons.nights_stay, color: Colors.amber),
+                  title: Text('End Day ${match.currentDay} / Stumps', style: TextStyle(color: th.textPrimary, fontWeight: FontWeight.w600)),
+                  subtitle: Text('Close play for the day and pause scoring', style: TextStyle(color: th.textSecondary)),
+                  onTap: () {
+                    Navigator.pop(context);
+                    _confirmStumpsDialog(context, match);
+                  },
+                ),
+            ],
+            // Allow declaring/changing innings if permitted
+            if (match.matchFormat == 'Test'
+                ? match.isBallDeadForDeclaration && match.currentInnings <= 4
+                : match.currentInnings == 1)
+              ListTile(
+                leading: const Icon(Icons.flag, color: Colors.orange),
+                title: Text(match.matchFormat == 'Test' ? 'Declare Innings' : 'Change Innings', style: TextStyle(color: th.textPrimary, fontWeight: FontWeight.w600)),
+                subtitle: Text(match.matchFormat == 'Test'
+                    ? 'Close innings as ${match.currentBattingTeam == 'team1' ? match.team1Score.runs : match.team2Score.runs}/${match.currentBattingTeam == 'team1' ? match.team1Score.wickets : match.team2Score.wickets}d'
+                    : 'End current innings manually',
+                  style: TextStyle(color: th.textSecondary),
+                ),
                 onTap: () async {
                   Navigator.pop(context);
                   _showInningsChangeDialog(context, provider, match);
                 },
               ),
             ListTile(
-              leading: Icon(Icons.flag, color: Colors.red),
-              title: const Text('End Match'),
-              subtitle: const Text('Complete the match with result'),
+              leading: const Icon(Icons.flag, color: Colors.red),
+              title: Text('End Match', style: TextStyle(color: th.textPrimary, fontWeight: FontWeight.w600)),
+              subtitle: Text('Complete the match with result', style: TextStyle(color: th.textSecondary)),
               onTap: () {
                 Navigator.pop(context);
                 _showEndMatchDialog(context, match);
@@ -2574,6 +3490,11 @@ class _MatchScoringTabState extends State<MatchScoringTab> {
     final isTestMatch = match.matchFormat == 'Test';
 
     if (isTestMatch) {
+      final err = TestMatchEngine.declarationValidationError(match);
+      if (err != null) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(err)));
+        return;
+      }
       final confirm = await showDialog<bool>(
         context: context,
         builder: (ctx) => AlertDialog(
@@ -2583,11 +3504,11 @@ class _MatchScoringTabState extends State<MatchScoringTab> {
             children: [
               const Icon(Icons.flag, color: Colors.orange),
               SizedBox(width: 8.w),
-              Text('Declare Innings', style: TextStyle(color: ThemeHelper.of(context).textPrimary, fontWeight: FontWeight.bold)),
+              Text('Declare Innings?', style: TextStyle(color: ThemeHelper.of(context).textPrimary, fontWeight: FontWeight.bold)),
             ],
           ),
           content: Text(
-            'Are you sure you want to declare $battingTeamName\'s innings at ${battingScore.runs}/${battingScore.wickets} (${battingScore.oversDisplay} Overs)?',
+            'Declare ${TestMatchEngine.currentInningsLabel(match)} closed at ${battingScore.runs}/${battingScore.wickets}d (${battingScore.oversDisplay} overs)?\n\nNo remaining batters will be marked out.',
             style: TextStyle(color: ThemeHelper.of(context).textSecondary, fontSize: 14.sp),
           ),
           actions: [
@@ -2598,17 +3519,17 @@ class _MatchScoringTabState extends State<MatchScoringTab> {
             ElevatedButton(
               onPressed: () => Navigator.pop(ctx, true),
               style: ElevatedButton.styleFrom(backgroundColor: AppTheme.primaryOrange),
-              child: const Text('DECLARE', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+              child: const Text('CONFIRM DECLARE', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
             ),
           ],
         ),
       );
 
       if (confirm == true) {
-        await provider.changeInnings(match, isDeclaration: true);
-        if (context.mounted) {
+        final res = await provider.declareInnings(match);
+        if (context.mounted && res != null) {
           ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('Innings declared! Innings ${match.currentInnings + 1} started.')),
+            SnackBar(content: Text(res.announcement ?? '$battingTeamName declared ${battingScore.runs}/${battingScore.wickets}d.')),
           );
         }
       }
@@ -2661,48 +3582,68 @@ class _MatchScoringTabState extends State<MatchScoringTab> {
               if (isTest) ...[
                 ListTile(
                   leading: const Icon(Icons.handshake, color: Colors.blue),
-                  title: const Text('Declare Match Drawn'),
-                  subtitle: const Text('Match ended with no time/overs left'),
+                  title: const Text('Match Drawn'),
+                  subtitle: const Text('End Test match as a draw (time expired)'),
                   onTap: () async {
                     Navigator.pop(ctx);
                     await provider.endMatchManually(match, resultType: 'draw');
                   },
                 ),
+                ListTile(
+                  leading: const Icon(Icons.gavel, color: Colors.deepOrange),
+                  title: Text('${match.team1Name} Won (Conceded / Forfeited)'),
+                  subtitle: Text('${match.team2Name} conceded or forfeited the match'),
+                  onTap: () async {
+                    Navigator.pop(ctx);
+                    await provider.endMatchManually(match, resultType: 'conceded', winnerTeamId: match.team1Id);
+                  },
+                ),
+                ListTile(
+                  leading: const Icon(Icons.gavel, color: Colors.deepOrange),
+                  title: Text('${match.team2Name} Won (Conceded / Forfeited)'),
+                  subtitle: Text('${match.team1Name} conceded or forfeited the match'),
+                  onTap: () async {
+                    Navigator.pop(ctx);
+                    await provider.endMatchManually(match, resultType: 'conceded', winnerTeamId: match.team2Id);
+                  },
+                ),
               ],
               ListTile(
                 leading: const Icon(Icons.balance, color: Colors.amber),
-                title: const Text('Declare Match Tied'),
-                subtitle: const Text('Scores are level and match has ended'),
+                title: const Text('Match Tied'),
+                subtitle: const Text('Aggregate scores are level at end of play'),
                 onTap: () async {
                   Navigator.pop(ctx);
                   await provider.endMatchManually(match, resultType: 'tie');
                 },
               ),
-              ListTile(
-                leading: const Icon(Icons.emoji_events, color: AppTheme.primaryOrange),
-                title: Text('${match.team1Name} Won'),
-                subtitle: const Text('Declare Team 1 as winner'),
-                onTap: () async {
-                  Navigator.pop(ctx);
-                  await provider.endMatchManually(match, resultType: 'winner', winnerTeamId: match.team1Id);
-                },
-              ),
-              ListTile(
-                leading: const Icon(Icons.emoji_events, color: AppTheme.primaryOrange),
-                title: Text('${match.team2Name} Won'),
-                subtitle: const Text('Declare Team 2 as winner'),
-                onTap: () async {
-                  Navigator.pop(ctx);
-                  await provider.endMatchManually(match, resultType: 'winner', winnerTeamId: match.team2Id);
-                },
-              ),
+              if (!isTest) ...[
+                ListTile(
+                  leading: const Icon(Icons.emoji_events, color: AppTheme.primaryOrange),
+                  title: Text('${match.team1Name} Won'),
+                  subtitle: const Text('Declare Team 1 as winner'),
+                  onTap: () async {
+                    Navigator.pop(ctx);
+                    await provider.endMatchManually(match, resultType: 'winner', winnerTeamId: match.team1Id);
+                  },
+                ),
+                ListTile(
+                  leading: const Icon(Icons.emoji_events, color: AppTheme.primaryOrange),
+                  title: Text('${match.team2Name} Won'),
+                  subtitle: const Text('Declare Team 2 as winner'),
+                  onTap: () async {
+                    Navigator.pop(ctx);
+                    await provider.endMatchManually(match, resultType: 'winner', winnerTeamId: match.team2Id);
+                  },
+                ),
+              ],
               ListTile(
                 leading: const Icon(Icons.cancel_outlined, color: Colors.red),
-                title: const Text('Abandon Match'),
-                subtitle: const Text('Rain, bad light or called off'),
+                title: const Text('Abandon Match / No Result'),
+                subtitle: const Text('Rain, bad light, or called off without result'),
                 onTap: () async {
                   Navigator.pop(ctx);
-                  await provider.endMatchManually(match, resultType: 'abandoned');
+                  await provider.endMatchManually(match, resultType: 'no_result');
                 },
               ),
             ],

@@ -1,4 +1,5 @@
 import 'match_model.dart';
+import '../services/test_match_engine.dart';
 
 /// Read-only data class that extracts poster-ready content from a MatchModel.
 /// This NEVER mutates match data — it is purely a presentation layer.
@@ -23,6 +24,10 @@ class MatchSummaryPosterData {
   // Multi-innings (Test cricket)
   final TeamScore? team1FirstInningsScore;
   final TeamScore? team2FirstInningsScore;
+  final String? team1TestScoreLine;
+  final String? team2TestScoreLine;
+  final String? testDaySessionLabel;
+  final List<TestInningsData> testInnings;
 
   // Top performers from the MAIN match
   final List<TopBatterData> team1TopBatters;
@@ -66,6 +71,10 @@ class MatchSummaryPosterData {
     required this.team2Score,
     this.team1FirstInningsScore,
     this.team2FirstInningsScore,
+    this.team1TestScoreLine,
+    this.team2TestScoreLine,
+    this.testDaySessionLabel,
+    this.testInnings = const [],
     required this.team1TopBatters,
     required this.team2TopBatters,
     required this.team1TopBowlers,
@@ -102,38 +111,105 @@ class MatchSummaryPosterData {
       hadSuperOver = false;
     }
 
-    // Extract top batters from MAIN match (combine both innings)
+    // Extract top batters & bowlers from MAIN match
     final allBatters = <TopBatterData>[];
-    for (final batter in mainTeam1Score.batters) {
-      if (batter.runs > 0 || batter.balls > 0) {
+    final allBowlers = <TopBowlerData>[];
+    final List<TestInningsData> resolvedTestInnings =
+        match.matchFormat == 'Test' ? TestMatchEngine.resolveInnings(match) : const [];
+
+    if (match.matchFormat == 'Test') {
+      // Combine each player's stats across BOTH innings in Test cricket
+      for (final agg in TestMatchEngine.topBatters(match)) {
         allBatters.add(TopBatterData(
-          playerName: batter.playerName,
-          playerId: batter.playerId,
-          teamName: match.team1Name,
-          runs: batter.runs,
-          balls: batter.balls,
-          fours: batter.fours,
-          sixes: batter.sixes,
-          strikeRate: batter.strikeRate,
-          isOut: batter.isOut,
+          playerName: agg.playerName,
+          playerId: agg.playerId,
+          teamName: agg.teamName,
+          runs: agg.totalRuns,
+          balls: agg.totalBalls,
+          fours: agg.totalFours,
+          sixes: agg.totalSixes,
+          strikeRate: agg.strikeRate,
+          isOut: agg.allInningsOut,
+          inningsBreakdown: agg.battingInnings.length > 1 ? agg.battingBreakdown : null,
         ));
       }
-    }
-    for (final batter in mainTeam2Score.batters) {
-      if (batter.runs > 0 || batter.balls > 0) {
-        allBatters.add(TopBatterData(
-          playerName: batter.playerName,
-          playerId: batter.playerId,
-          teamName: match.team2Name,
-          runs: batter.runs,
-          balls: batter.balls,
-          fours: batter.fours,
-          sixes: batter.sixes,
-          strikeRate: batter.strikeRate,
-          isOut: batter.isOut,
+      for (final agg in TestMatchEngine.topBowlers(match)) {
+        allBowlers.add(TopBowlerData(
+          playerName: agg.playerName,
+          playerId: agg.playerId,
+          teamName: agg.teamName,
+          wickets: agg.totalWickets,
+          runsConceded: agg.totalRunsConceded,
+          overs: agg.totalOvers,
+          balls: agg.remainderBalls,
+          maidens: agg.totalMaidens,
+          economy: agg.economy,
+          inningsBreakdown: agg.bowlingInnings.length > 1 ? agg.bowlingBreakdown : null,
         ));
       }
+    } else {
+      for (final batter in mainTeam1Score.batters) {
+        if (batter.runs > 0 || batter.balls > 0) {
+          allBatters.add(TopBatterData(
+            playerName: batter.playerName,
+            playerId: batter.playerId,
+            teamName: match.team1Name,
+            runs: batter.runs,
+            balls: batter.balls,
+            fours: batter.fours,
+            sixes: batter.sixes,
+            strikeRate: batter.strikeRate,
+            isOut: batter.isOut,
+          ));
+        }
+      }
+      for (final batter in mainTeam2Score.batters) {
+        if (batter.runs > 0 || batter.balls > 0) {
+          allBatters.add(TopBatterData(
+            playerName: batter.playerName,
+            playerId: batter.playerId,
+            teamName: match.team2Name,
+            runs: batter.runs,
+            balls: batter.balls,
+            fours: batter.fours,
+            sixes: batter.sixes,
+            strikeRate: batter.strikeRate,
+            isOut: batter.isOut,
+          ));
+        }
+      }
+      for (final bowler in mainTeam1Score.bowlers) {
+        if (bowler.wickets > 0 || bowler.runs > 0) {
+          allBowlers.add(TopBowlerData(
+            playerName: bowler.playerName,
+            playerId: bowler.playerId,
+            teamName: match.team2Name,
+            wickets: bowler.wickets,
+            runsConceded: bowler.runs,
+            overs: bowler.overs,
+            balls: bowler.balls,
+            maidens: bowler.maidens,
+            economy: bowler.economy,
+          ));
+        }
+      }
+      for (final bowler in mainTeam2Score.bowlers) {
+        if (bowler.wickets > 0 || bowler.runs > 0) {
+          allBowlers.add(TopBowlerData(
+            playerName: bowler.playerName,
+            playerId: bowler.playerId,
+            teamName: match.team1Name,
+            wickets: bowler.wickets,
+            runsConceded: bowler.runs,
+            overs: bowler.overs,
+            balls: bowler.balls,
+            maidens: bowler.maidens,
+            economy: bowler.economy,
+          ));
+        }
+      }
     }
+
     // Sort by runs descending, then by strike rate
     allBatters.sort((a, b) {
       final runComp = b.runs.compareTo(a.runs);
@@ -141,39 +217,6 @@ class MatchSummaryPosterData {
       return b.strikeRate.compareTo(a.strikeRate);
     });
 
-    // Extract top bowlers from MAIN match
-    final allBowlers = <TopBowlerData>[];
-    // Team1's bowlers bowl to team2, and vice versa
-    for (final bowler in mainTeam1Score.bowlers) {
-      if (bowler.wickets > 0 || bowler.runs > 0) {
-        allBowlers.add(TopBowlerData(
-          playerName: bowler.playerName,
-          playerId: bowler.playerId,
-          teamName: match.team1Name,
-          wickets: bowler.wickets,
-          runsConceded: bowler.runs,
-          overs: bowler.overs,
-          balls: bowler.balls,
-          maidens: bowler.maidens,
-          economy: bowler.economy,
-        ));
-      }
-    }
-    for (final bowler in mainTeam2Score.bowlers) {
-      if (bowler.wickets > 0 || bowler.runs > 0) {
-        allBowlers.add(TopBowlerData(
-          playerName: bowler.playerName,
-          playerId: bowler.playerId,
-          teamName: match.team2Name,
-          wickets: bowler.wickets,
-          runsConceded: bowler.runs,
-          overs: bowler.overs,
-          balls: bowler.balls,
-          maidens: bowler.maidens,
-          economy: bowler.economy,
-        ));
-      }
-    }
     // Sort: most wickets first, then best economy
     allBowlers.sort((a, b) {
       final wicketComp = b.wickets.compareTo(a.wickets);
@@ -190,14 +233,20 @@ class MatchSummaryPosterData {
     // Determine winner team name
     final winnerTeamName = match.winnerTeam;
 
-    // Man of the Match
-    final momName = match.result?.manOfMatch ?? '';
+    // Man of the Match (auto-computed across BOTH innings on Test if missing)
+    String momName = (match.result?.manOfMatch ?? '').trim();
+    if (momName.isEmpty && match.matchFormat == 'Test') {
+      momName = TestMatchEngine.calculateManOfMatch(
+            match,
+            winnerTeamId: match.winnerTeamId,
+          )?.playerName ??
+          '';
+    }
     String momTeam = '';
     TopBatterData? momBatting;
     TopBowlerData? momBowling;
 
     if (momName.isNotEmpty) {
-      // Find MOM in batters
       final momBatter = allBatters.where(
         (b) => b.playerName.toLowerCase() == momName.toLowerCase(),
       );
@@ -205,7 +254,6 @@ class MatchSummaryPosterData {
         momBatting = momBatter.first;
         momTeam = momBatter.first.teamName;
       }
-      // Find MOM in bowlers
       final momBowler = allBowlers.where(
         (b) => b.playerName.toLowerCase() == momName.toLowerCase(),
       );
@@ -223,6 +271,7 @@ class MatchSummaryPosterData {
       soTeam2 = match.team2Score;
     }
 
+    final isTest = match.matchFormat == 'Test';
     return MatchSummaryPosterData(
       matchTitle: match.matchName,
       tournamentName: match.tournamentName,
@@ -238,6 +287,10 @@ class MatchSummaryPosterData {
       team2Score: mainTeam2Score,
       team1FirstInningsScore: match.team1FirstInningsScore,
       team2FirstInningsScore: match.team2FirstInningsScore,
+      team1TestScoreLine: isTest ? TestMatchEngine.groupedTeamScoreDisplay(match, 'team1') : null,
+      team2TestScoreLine: isTest ? TestMatchEngine.groupedTeamScoreDisplay(match, 'team2') : null,
+      testDaySessionLabel: isTest ? TestMatchEngine.daySessionLabel(match) : null,
+      testInnings: resolvedTestInnings,
       team1TopBatters: allBatters.where((b) => b.teamName == match.team1Name).take(3).toList(),
       team2TopBatters: allBatters.where((b) => b.teamName == match.team2Name).take(3).toList(),
       team1TopBowlers: allBowlers.where((b) => b.teamName == match.team1Name).take(3).toList(),
@@ -257,6 +310,9 @@ class MatchSummaryPosterData {
   }
 
   static String _buildResultText(MatchModel match, bool hadSuperOver) {
+    if (match.matchFormat == 'Test') {
+      return TestMatchEngine.formatMatchResult(match).toUpperCase();
+    }
     final winner = match.winnerTeam;
     final margin = match.winningMargin;
 
@@ -264,10 +320,18 @@ class MatchSummaryPosterData {
       return 'MATCH COMPLETED';
     }
 
+    if (winner.toLowerCase().contains('draw')) {
+      return 'MATCH DRAWN';
+    }
+
     if (winner.toLowerCase().contains('tied') ||
-        winner.toLowerCase().contains('tie') ||
-        winner.toLowerCase().contains('draw')) {
+        winner.toLowerCase().contains('tie')) {
       return 'MATCH TIED';
+    }
+
+    if (winner.toLowerCase().contains('no result') ||
+        winner.toLowerCase().contains('abandon')) {
+      return 'MATCH ABANDONED';
     }
 
     if (hadSuperOver) {
@@ -293,6 +357,7 @@ class TopBatterData {
   final int sixes;
   final double strikeRate;
   final bool isOut;
+  final String? inningsBreakdown;
 
   const TopBatterData({
     required this.playerName,
@@ -304,10 +369,13 @@ class TopBatterData {
     required this.sixes,
     required this.strikeRate,
     required this.isOut,
+    this.inningsBreakdown,
   });
 
   String get scoreDisplay => '$runs ($balls)';
-  String get detailDisplay => '4s: $fours | 6s: $sixes | SR: ${strikeRate.toStringAsFixed(2)}';
+  String get detailDisplay => inningsBreakdown != null
+      ? '$inningsBreakdown | 4s: $fours | 6s: $sixes | SR: ${strikeRate.toStringAsFixed(2)}'
+      : '4s: $fours | 6s: $sixes | SR: ${strikeRate.toStringAsFixed(2)}';
 }
 
 /// Top bowler data for the poster
@@ -321,6 +389,7 @@ class TopBowlerData {
   final int balls;
   final int maidens;
   final double economy;
+  final String? inningsBreakdown;
 
   const TopBowlerData({
     required this.playerName,
@@ -332,9 +401,12 @@ class TopBowlerData {
     required this.balls,
     required this.maidens,
     required this.economy,
+    this.inningsBreakdown,
   });
 
   String get figuresDisplay => '$wickets/$runsConceded';
   String get oversDisplay => '$overs.${balls % 6}';
-  String get detailDisplay => '$oversDisplay ov | Econ: ${economy.toStringAsFixed(2)}';
+  String get detailDisplay => inningsBreakdown != null
+      ? '$inningsBreakdown | $oversDisplay ov | Econ: ${economy.toStringAsFixed(2)}'
+      : '$oversDisplay ov | Econ: ${economy.toStringAsFixed(2)}';
 }

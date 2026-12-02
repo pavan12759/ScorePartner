@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import '../../../data/models/broadcast_model.dart';
+import '../../../core/utils/app_responsive.dart';
 
 /// BroadcastAnalyticsScreen — Post-match & live analytics dashboard
 /// (Peak Viewers, Watch Time, Chat Engagement, Reaction stats, & Highlights).
@@ -29,11 +30,15 @@ class BroadcastAnalyticsScreen extends StatelessWidget {
         padding: EdgeInsets.all(16.w),
         children: [
           // Header Metric Grid
-          GridView.count(
-            crossAxisCount: 2,
-            crossAxisSpacing: 12.w,
-            mainAxisSpacing: 12.h,
-            childAspectRatio: 1.4,
+          GridView(
+            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: AppResponsive.of(context).isDesktop ? 4 : 2,
+              crossAxisSpacing: 12.w,
+              mainAxisSpacing: 12.h,
+              mainAxisExtent: AppResponsive.of(context).hasVeryLargeText
+                  ? 172
+                  : (AppResponsive.of(context).hasLargeText ? 140 : 112),
+            ),
             shrinkWrap: true,
             physics: const NeverScrollableScrollPhysics(),
             children: [
@@ -157,24 +162,35 @@ class BroadcastAnalyticsScreen extends StatelessWidget {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text(
-                title,
-                style: TextStyle(
-                  color: Colors.white54,
-                  fontSize: 9.sp,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: 0.5,
+              Expanded(
+                child: Text(
+                  title,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: Colors.white54,
+                    fontSize: 9.sp,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 0.5,
+                  ),
                 ),
               ),
+              SizedBox(width: 4.w),
               Icon(icon, color: color, size: 18.sp),
             ],
           ),
-          Text(
-            value,
-            style: TextStyle(
-              color: Colors.white,
-              fontSize: 22.sp,
-              fontWeight: FontWeight.w900,
+          Flexible(
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: Text(
+                value,
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: 22.sp,
+                  fontWeight: FontWeight.w900,
+                ),
+              ),
             ),
           ),
         ],
@@ -196,13 +212,23 @@ class BroadcastAnalyticsScreen extends StatelessWidget {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text(
-                label,
-                style: TextStyle(color: Colors.white, fontSize: 13.sp, fontWeight: FontWeight.w600),
+              Expanded(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(color: Colors.white, fontSize: 13.sp, fontWeight: FontWeight.w600),
+                ),
               ),
-              Text(
-                count,
-                style: TextStyle(color: color, fontSize: 11.sp, fontWeight: FontWeight.w700),
+              SizedBox(width: 8.w),
+              Flexible(
+                child: Text(
+                  count,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.end,
+                  style: TextStyle(color: color, fontSize: 11.sp, fontWeight: FontWeight.w700),
+                ),
               ),
             ],
           ),

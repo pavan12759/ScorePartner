@@ -244,11 +244,17 @@ class _TournamentsScreenState extends State<TournamentsScreen> {
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Text(
-                    '${_formatDate(tournament.startDate)} - ${_formatDate(tournament.endDate)}',
-                    style: TextStyle(fontSize: 13.sp, color: ThemeHelper.of(context).textSecondary),
+                  Expanded(
+                    child: Text(
+                      '${_formatDate(tournament.startDate)} - ${_formatDate(tournament.endDate)}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 13.sp, color: ThemeHelper.of(context).textSecondary),
+                    ),
                   ),
+                  SizedBox(width: 8.w),
                   Row(
+                    mainAxisSize: MainAxisSize.min,
                     children: [
                       Icon(Icons.groups, size: 16.sp, color: AppTheme.primaryOrange),
                       SizedBox(width: 4.w),
@@ -274,21 +280,39 @@ class _TournamentsScreenState extends State<TournamentsScreen> {
                     mainAxisAlignment: MainAxisAlignment.spaceAround,
                     children: [
                       if (tournament.prizePool > 0)
-                        Row(
-                          children: [
-                            Icon(Icons.emoji_events, size: 16.sp, color: Colors.amber),
-                            SizedBox(width: 4.w),
-                            Text('₹${tournament.prizePool.toStringAsFixed(0)}',
-                                style: TextStyle(fontWeight: FontWeight.bold)),
-                          ],
+                        Flexible(
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(Icons.emoji_events, size: 16.sp, color: Colors.amber),
+                              SizedBox(width: 4.w),
+                              Flexible(
+                                child: Text(
+                                  '₹${tournament.prizePool.toStringAsFixed(0)}',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(fontWeight: FontWeight.bold),
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
                       if (tournament.entryFee > 0)
-                        Row(
-                          children: [
-                            Icon(Icons.payments, size: 16.sp, color: ThemeHelper.of(context).textSecondary),
-                            SizedBox(width: 4.w),
-                            Text('Entry: ₹${tournament.entryFee.toStringAsFixed(0)}'),
-                          ],
+                        Flexible(
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(Icons.payments, size: 16.sp, color: ThemeHelper.of(context).textSecondary),
+                              SizedBox(width: 4.w),
+                              Flexible(
+                                child: Text(
+                                  'Entry: ₹${tournament.entryFee.toStringAsFixed(0)}',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
                     ],
                   ),

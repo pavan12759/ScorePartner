@@ -1,3 +1,5 @@
+import '../services/test_match_engine.dart';
+
 int _scoreOversToBalls(double overs) {
   final completedOvers = overs.floor();
   final balls = ((overs - completedOvers) * 10).round();
@@ -97,6 +99,21 @@ class MatchModel {
   final TeamScore? team1FirstInningsScore;
   final TeamScore? team2FirstInningsScore;
 
+  // Test Match - Duration, Day/Session, Follow-On & Chronological Innings State
+  final int matchDurationDays;
+  final int reserveDays;
+  final int currentDay;
+  final int currentSession; // 1 = Morning, 2 = Afternoon, 3 = Evening
+  final String playState; // 'in_play', 'lunch', 'tea', 'drinks', 'rain_delay', 'bad_light', 'stumps', 'innings_break', 'follow_on_decision', 'completed'
+  final int? stumpsDay;
+  final String? interruptionReason;
+  final bool followOnEnforced;
+  final bool followOnDecided;
+  final bool followOnDecisionPending;
+  final int? firstPlayDay;
+  final List<TestInningsData> testInnings;
+  final List<MatchTimelineEvent> timelineEvents;
+
   // Geo-coordinates for venue (from Google Places)
   final double? latitude;
   final double? longitude;
@@ -162,6 +179,19 @@ class MatchModel {
     this.highlights = const [],
     this.team1FirstInningsScore,
     this.team2FirstInningsScore,
+    this.matchDurationDays = 5,
+    this.reserveDays = 0,
+    this.currentDay = 1,
+    this.currentSession = 1,
+    this.playState = 'in_play',
+    this.stumpsDay,
+    this.interruptionReason,
+    this.followOnEnforced = false,
+    this.followOnDecided = false,
+    this.followOnDecisionPending = false,
+    this.firstPlayDay,
+    this.testInnings = const [],
+    this.timelineEvents = const [],
     this.latitude,
     this.longitude,
     this.adminIds = const [],
@@ -236,34 +266,118 @@ class MatchModel {
     return currentScore.runs / (ballsBowled / 6.0);
   }
 
+  /// Maximum scheduled days including any permitted reserve days
+  int get maxScheduledDays => matchDurationDays + reserveDays;
+
+  /// Effective playing days used for Law 14 follow-on threshold calculation
+  /// (accounts for any full opening day(s) lost before play commenced).
+  int get effectiveDaysForFollowOn {
+    final scheduled = matchDurationDays > 0 ? matchDurationDays : 5;
+    final lostStart = (firstPlayDay ?? 1) - 1;
+    final remaining = scheduled - (lostStart > 0 ? lostStart : 0);
+    return remaining > 0 ? remaining : 1;
+  }
+
+  /// Minimum 1st-innings lead required to enforce the follow-on under
+  /// MCC Law 14 (5+ days: 200, 3-4 days: 150, 2 days: 100, 1 day: 75).
+  int get followOnThreshold {
+    final days = effectiveDaysForFollowOn;
+    if (days >= 5) return 200;
+    if (days >= 3) return 150;
+    if (days == 2) return 100;
+    return 75;
+  }
+
+  /// Whether play is currently paused at Stumps (end of day's play)
+  bool get isPlayBlockedAtStumps =>
+      matchFormat == 'Test' && playState == 'stumps';
+
+  /// Whether play is currently suspended (stumps or scheduled break/interruption)
+  bool get isPlaySuspended =>
+      matchFormat == 'Test' &&
+      playState != 'in_play' &&
+      playState != 'completed';
+
+  /// Whether a Test innings declaration can be made right now (dead ball, match active)
+  bool get isBallDeadForDeclaration {
+    if (matchFormat != 'Test' || status == 'completed') return false;
+    if (followOnDecisionPending) return false;
+    return playState == 'in_play' ||
+        playState == 'lunch' ||
+        playState == 'tea' ||
+        playState == 'drinks' ||
+        playState == 'rain_delay' ||
+        playState == 'bad_light';
+  }
+
   /// Get total runs scored by a team across all innings
   int getTeamTotalRuns(String team) {
     if (matchFormat != 'Test') {
       return team == 'team1' ? team1Score.runs : team2Score.runs;
     }
+    if (testInnings.isNotEmpty) {
+      int total = 0;
+      for (final inn in testInnings) {
+        if (inn.teamKey == team) {
+          total += inn.score.runs;
+        }
+      }
+      return total;
+    }
     if (team == 'team1') {
-      final inn1 = team1FirstInningsScore?.runs ?? (currentInnings <= 2 && currentBattingTeam == 'team1' ? team1Score.runs : 0);
-      final inn2 = currentInnings >= 3 ? team1Score.runs : 0;
+      final inn1 = team1FirstInningsScore?.runs ??
+          (currentInnings <= 2 && currentBattingTeam == 'team1'
+              ? team1Score.runs
+              : 0);
+      final inn2 = currentInnings >= 3 &&
+              (currentInnings == 4 ||
+                  currentBattingTeam == 'team1' ||
+                  team1FirstInningsScore != null && !followOnEnforced)
+          ? team1Score.runs
+          : 0;
+      // Avoid double-counting when team1 already batted 1st in team1Score during inn 2
+      if (team1FirstInningsScore == null && currentInnings == 2) {
+        return inn1;
+      }
       return inn1 + inn2;
     } else {
-      final inn1 = team2FirstInningsScore?.runs ?? (currentInnings <= 2 && currentBattingTeam == 'team2' ? team2Score.runs : 0);
-      final inn2 = currentInnings >= 3 ? team2Score.runs : 0;
+      final inn1 = team2FirstInningsScore?.runs ??
+          (currentInnings <= 2 && currentBattingTeam == 'team2'
+              ? team2Score.runs
+              : 0);
+      final inn2 = currentInnings >= 3 &&
+              (currentInnings == 4 ||
+                  currentBattingTeam == 'team2' ||
+                  team2FirstInningsScore != null && !followOnEnforced)
+          ? team2Score.runs
+          : 0;
+      if (team2FirstInningsScore == null && currentInnings == 2) {
+        return inn1;
+      }
       return inn1 + inn2;
     }
   }
 
-  /// Whether follow-on can be enforced in a Test match (deficit >= 200 after innings 2)
+  /// Whether follow-on can be enforced in a Test match based on match-duration Law 14 threshold
   bool get canEnforceFollowOn {
-    if (matchFormat != 'Test' || currentInnings != 2) return false;
-    final t1Inn1 = team1FirstInningsScore?.runs ?? (currentBattingTeam == 'team1' ? team1Score.runs : 0);
-    final t2Inn1 = team2FirstInningsScore?.runs ?? (currentBattingTeam == 'team2' ? team2Score.runs : 0);
-    // If team1 batted in inn 1 and team2 is batting in inn 2
-    if (team1FirstInningsScore != null) {
-      return (t1Inn1 - t2Inn1) >= 200;
+    if (matchFormat != 'Test' || followOnDecided) return false;
+    if (currentInnings != 2 && !followOnDecisionPending) return false;
+
+    if (testInnings.length >= 2) {
+      final first = testInnings[0];
+      final second = testInnings[1];
+      return (first.score.runs - second.score.runs) >= followOnThreshold;
     }
-    // If team2 batted in inn 1 and team1 is batting in inn 2
+
+    final t1Inn1 = team1FirstInningsScore?.runs ??
+        (currentBattingTeam == 'team1' ? team1Score.runs : 0);
+    final t2Inn1 = team2FirstInningsScore?.runs ??
+        (currentBattingTeam == 'team2' ? team2Score.runs : 0);
+    if (team1FirstInningsScore != null) {
+      return (t1Inn1 - t2Inn1) >= followOnThreshold;
+    }
     if (team2FirstInningsScore != null) {
-      return (t2Inn1 - t1Inn1) >= 200;
+      return (t2Inn1 - t1Inn1) >= followOnThreshold;
     }
     return false;
   }
@@ -271,6 +385,10 @@ class MatchModel {
   /// Recalculates the entire match state from the ball-by-ball history.
   /// Useful for correcting errors in past balls.
   MatchModel recalculateFromBallByBall() {
+    if (matchFormat == 'Test') {
+      return TestMatchEngine.recalculateTestMatch(this);
+    }
+
     // 1. Reset scores to initial state
     TeamScore newTeam1Score = team1Score.copyWith(
       runs: 0,
@@ -278,7 +396,7 @@ class MatchModel {
       overs: 0,
       extras: Extras(),
       batters: team1Score.batters.map((b) => b.copyWith(
-        runs: 0, balls: 0, fours: 0, sixes: 0, isOut: false, 
+        runs: 0, balls: 0, fours: 0, sixes: 0, isOut: false,
         dismissalType: null, dismissedBy: null, bowlerName: null, fielderName: null,
         isPlaying: false, isOnStrike: false,
       )).toList(),
@@ -293,7 +411,7 @@ class MatchModel {
       overs: 0,
       extras: Extras(),
       batters: team2Score.batters.map((b) => b.copyWith(
-        runs: 0, balls: 0, fours: 0, sixes: 0, isOut: false, 
+        runs: 0, balls: 0, fours: 0, sixes: 0, isOut: false,
         dismissalType: null, dismissedBy: null, bowlerName: null, fielderName: null,
         isPlaying: false, isOnStrike: false,
       )).toList(),
@@ -306,20 +424,26 @@ class MatchModel {
     int newCurrentBall = 0;
     String? strikerId = currentStrikerId;
     String? nonStrikerId = currentNonStrikerId;
+    final Map<String, ({bool isTeam1Bowling, String bowlerId, int legalBalls, int bowlerRuns, bool singleBowler})> overTracker = {};
 
-  // 2. Process each ball chronologically
+    // 2. Process each ball chronologically
     String? lastBattingTeamId;
+    int inningsCounter = 1;
     for (var ball in ballByBall) {
-      bool isTeam1Batting = ball.battingTeam == team1Id;
+      if (ball.isSystemEvent || ball.battingTeam == 'SYSTEM') {
+        continue;
+      }
+      bool isTeam1Batting = ball.battingTeam == team1Id || ball.battingTeam == 'team1';
       String currentBattingTeamId = isTeam1Batting ? team1Id : team2Id;
-      
+
       // Reset over counters when batting team changes (innings change)
       if (lastBattingTeamId != null && lastBattingTeamId != currentBattingTeamId) {
         newCurrentOver = 0;
         newCurrentBall = 0;
+        inningsCounter++;
       }
       lastBattingTeamId = currentBattingTeamId;
-      
+
       TeamScore battingScore = isTeam1Batting ? newTeam1Score : newTeam2Score;
       TeamScore bowlingScore = isTeam1Batting ? newTeam2Score : newTeam1Score;
 
@@ -327,6 +451,17 @@ class MatchModel {
       int totalRuns = ball.runs + ball.extraRuns;
       int bowlerRuns = _runsChargedToBowlerFromBall(ball.runs, ball.extraType, ball.extraRuns);
       bool bowlerGetsWicket = ball.wicket != null && _isBowlerCreditedWicketType(ball.wicket!.type);
+
+      final overKey = '${inningsCounter}_${ball.overNumber}';
+      final prevOver = overTracker[overKey];
+      overTracker[overKey] = (
+        isTeam1Bowling: !isTeam1Batting,
+        bowlerId: prevOver?.bowlerId ?? ball.bowlerId,
+        legalBalls: (prevOver?.legalBalls ?? 0) + (ball.isLegalBall ? 1 : 0),
+        bowlerRuns: (prevOver?.bowlerRuns ?? 0) + bowlerRuns,
+        singleBowler: prevOver == null ? true : (prevOver.singleBowler && prevOver.bowlerId == ball.bowlerId),
+      );
+
       battingScore = battingScore.copyWith(
         runs: battingScore.runs + totalRuns,
         wickets: battingScore.wickets + (ball.wicket != null ? 1 : 0),
@@ -369,14 +504,14 @@ class MatchModel {
               isPlaying: !isOut,
             );
           } else if (ball.wicket != null && batter.playerId == ball.wicket!.playerId) {
-             return batter.copyWith(
-                 isOut: true, 
-                 dismissalType: ball.wicket!.type, 
-                 dismissedBy: ball.wicket!.fielderId,
-                 bowlerName: ball.bowlerName,
-                 fielderName: ball.wicket!.fielderId,
-                 isPlaying: false
-             );
+            return batter.copyWith(
+              isOut: true,
+              dismissalType: ball.wicket!.type,
+              dismissedBy: ball.wicket!.fielderId,
+              bowlerName: ball.bowlerName,
+              fielderName: ball.wicket!.fielderId,
+              isPlaying: false,
+            );
           }
           return batter;
         }).toList(),
@@ -417,13 +552,35 @@ class MatchModel {
         newTeam1Score = bowlingScore;
       }
 
-      // Update strike rotation (Simplified: we'd need more state for perfect accuracy, 
-      // but for basic correction we follow standard rules)
       if (_strikeChangeRunsFromBall(ball).isOdd) {
         String? temp = strikerId;
         strikerId = nonStrikerId;
         nonStrikerId = temp;
       }
+    }
+
+    // Apply maiden over credits
+    final Map<String, int> team1Maidens = {};
+    final Map<String, int> team2Maidens = {};
+    for (final entry in overTracker.values) {
+      if (entry.singleBowler && entry.legalBalls >= 6 && entry.bowlerRuns == 0) {
+        final targetMap = entry.isTeam1Bowling ? team1Maidens : team2Maidens;
+        targetMap[entry.bowlerId] = (targetMap[entry.bowlerId] ?? 0) + 1;
+      }
+    }
+    if (team1Maidens.isNotEmpty) {
+      newTeam1Score = newTeam1Score.copyWith(
+        bowlers: newTeam1Score.bowlers
+            .map((b) => b.copyWith(maidens: team1Maidens[b.playerId] ?? 0))
+            .toList(),
+      );
+    }
+    if (team2Maidens.isNotEmpty) {
+      newTeam2Score = newTeam2Score.copyWith(
+        bowlers: newTeam2Score.bowlers
+            .map((b) => b.copyWith(maidens: team2Maidens[b.playerId] ?? 0))
+            .toList(),
+      );
     }
 
     return copyWith(
@@ -494,6 +651,25 @@ class MatchModel {
       highlights: (data['highlights'] as List<dynamic>?)?.map((e) => MatchHighlight.fromMap(e as Map<String, dynamic>)).toList() ?? [],
       team1FirstInningsScore: data['team1FirstInningsScore'] != null ? TeamScore.fromMap(data['team1FirstInningsScore']) : null,
       team2FirstInningsScore: data['team2FirstInningsScore'] != null ? TeamScore.fromMap(data['team2FirstInningsScore']) : null,
+      matchDurationDays: data['matchDurationDays'] ?? 5,
+      reserveDays: data['reserveDays'] ?? 0,
+      currentDay: data['currentDay'] ?? 1,
+      currentSession: data['currentSession'] ?? 1,
+      playState: data['playState'] ?? ((data['status'] == 'completed') ? 'completed' : 'in_play'),
+      stumpsDay: data['stumpsDay'],
+      interruptionReason: data['interruptionReason'],
+      followOnEnforced: data['followOnEnforced'] ?? false,
+      followOnDecided: data['followOnDecided'] ?? false,
+      followOnDecisionPending: data['followOnDecisionPending'] ?? false,
+      firstPlayDay: data['firstPlayDay'],
+      testInnings: (data['testInnings'] as List<dynamic>?)
+              ?.map((e) => TestInningsData.fromMap(e as Map<String, dynamic>))
+              .toList() ??
+          [],
+      timelineEvents: (data['timelineEvents'] as List<dynamic>?)
+              ?.map((e) => MatchTimelineEvent.fromMap(e as Map<String, dynamic>))
+              .toList() ??
+          [],
       latitude: (data['latitude'] as num?)?.toDouble(),
       longitude: (data['longitude'] as num?)?.toDouble(),
       adminIds: (data['adminIds'] as List<dynamic>?)?.map((e) => e.toString()).toList() ?? [],
@@ -564,6 +740,19 @@ class MatchModel {
       'highlights': highlights.map((e) => e.toMap()).toList(),
       'team1FirstInningsScore': team1FirstInningsScore?.toMap(),
       'team2FirstInningsScore': team2FirstInningsScore?.toMap(),
+      'matchDurationDays': matchDurationDays,
+      'reserveDays': reserveDays,
+      'currentDay': currentDay,
+      'currentSession': currentSession,
+      'playState': playState,
+      'stumpsDay': stumpsDay,
+      'interruptionReason': interruptionReason,
+      'followOnEnforced': followOnEnforced,
+      'followOnDecided': followOnDecided,
+      'followOnDecisionPending': followOnDecisionPending,
+      'firstPlayDay': firstPlayDay,
+      'testInnings': testInnings.map((e) => e.toMap()).toList(),
+      'timelineEvents': timelineEvents.map((e) => e.toMap()).toList(),
       'latitude': latitude,
       'longitude': longitude,
       'adminIds': adminIds,
@@ -630,15 +819,39 @@ class MatchModel {
     List<MatchHighlight>? highlights,
     TeamScore? team1FirstInningsScore,
     TeamScore? team2FirstInningsScore,
+    int? matchDurationDays,
+    int? reserveDays,
+    int? currentDay,
+    int? currentSession,
+    String? playState,
+    int? stumpsDay,
+    String? interruptionReason,
+    bool? followOnEnforced,
+    bool? followOnDecided,
+    bool? followOnDecisionPending,
+    int? firstPlayDay,
+    List<TestInningsData>? testInnings,
+    List<MatchTimelineEvent>? timelineEvents,
     double? latitude,
     double? longitude,
     List<String>? adminIds,
     List<String>? scorerIds,
     List<String>? playerIds,
+    bool? isBroadcasting,
+    String? activeBroadcastId,
     String? youtubeLiveUrl,
     String? youtubeChannelName,
     String? overlayTheme,
     bool? overlayEnabled,
+    bool clearCurrentStriker = false,
+    bool clearCurrentNonStriker = false,
+    bool clearCurrentBowler = false,
+    bool clearCurrentPartnership = false,
+    bool clearTarget = false,
+    bool clearLastWicket = false,
+    bool clearStumpsDay = false,
+    bool clearInterruptionReason = false,
+    bool clearResult = false,
   }) {
     return MatchModel(
       id: id ?? this.id,
@@ -663,17 +876,17 @@ class MatchModel {
       team1Score: team1Score ?? this.team1Score,
       team2Score: team2Score ?? this.team2Score,
       ballByBall: ballByBall ?? this.ballByBall,
-      result: result ?? this.result,
+      result: clearResult ? null : (result ?? this.result),
       createdBy: createdBy ?? this.createdBy,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
-      currentStrikerId: currentStrikerId ?? this.currentStrikerId,
-      currentNonStrikerId: currentNonStrikerId ?? this.currentNonStrikerId,
-      currentBowlerId: currentBowlerId ?? this.currentBowlerId,
-      currentPartnership: currentPartnership ?? this.currentPartnership,
+      currentStrikerId: clearCurrentStriker ? null : (currentStrikerId ?? this.currentStrikerId),
+      currentNonStrikerId: clearCurrentNonStriker ? null : (currentNonStrikerId ?? this.currentNonStrikerId),
+      currentBowlerId: clearCurrentBowler ? null : (currentBowlerId ?? this.currentBowlerId),
+      currentPartnership: clearCurrentPartnership ? null : (currentPartnership ?? this.currentPartnership),
       partnerships: partnerships ?? this.partnerships,
-      target: target ?? this.target,
-      lastWicket: lastWicket ?? this.lastWicket,
+      target: clearTarget ? null : (target ?? this.target),
+      lastWicket: clearLastWicket ? null : (lastWicket ?? this.lastWicket),
       tossWinnerId: tossWinnerId ?? this.tossWinnerId,
       tossDecision: tossDecision ?? this.tossDecision,
       team1CaptainId: team1CaptainId ?? this.team1CaptainId,
@@ -687,16 +900,31 @@ class MatchModel {
       mainMatchScores: mainMatchScores ?? this.mainMatchScores,
       matchFormat: matchFormat ?? this.matchFormat,
       powerplayConfig: powerplayConfig ?? this.powerplayConfig,
-      winnerTeamId: winnerTeamId ?? this.winnerTeamId,
-      winningMarginField: winningMarginField ?? this.winningMarginField,
+      winnerTeamId: clearResult ? null : (winnerTeamId ?? this.winnerTeamId),
+      winningMarginField: clearResult ? null : (winningMarginField ?? this.winningMarginField),
       highlights: highlights ?? this.highlights,
       team1FirstInningsScore: team1FirstInningsScore ?? this.team1FirstInningsScore,
       team2FirstInningsScore: team2FirstInningsScore ?? this.team2FirstInningsScore,
+      matchDurationDays: matchDurationDays ?? this.matchDurationDays,
+      reserveDays: reserveDays ?? this.reserveDays,
+      currentDay: currentDay ?? this.currentDay,
+      currentSession: currentSession ?? this.currentSession,
+      playState: playState ?? this.playState,
+      stumpsDay: clearStumpsDay ? null : (stumpsDay ?? this.stumpsDay),
+      interruptionReason: clearInterruptionReason ? null : (interruptionReason ?? this.interruptionReason),
+      followOnEnforced: followOnEnforced ?? this.followOnEnforced,
+      followOnDecided: followOnDecided ?? this.followOnDecided,
+      followOnDecisionPending: followOnDecisionPending ?? this.followOnDecisionPending,
+      firstPlayDay: firstPlayDay ?? this.firstPlayDay,
+      testInnings: testInnings ?? this.testInnings,
+      timelineEvents: timelineEvents ?? this.timelineEvents,
       latitude: latitude ?? this.latitude,
       longitude: longitude ?? this.longitude,
       adminIds: adminIds ?? this.adminIds,
       scorerIds: scorerIds ?? this.scorerIds,
       playerIds: playerIds ?? this.playerIds,
+      isBroadcasting: isBroadcasting ?? this.isBroadcasting,
+      activeBroadcastId: activeBroadcastId ?? this.activeBroadcastId,
       youtubeLiveUrl: youtubeLiveUrl ?? this.youtubeLiveUrl,
       youtubeChannelName: youtubeChannelName ?? this.youtubeChannelName,
       overlayTheme: overlayTheme ?? this.overlayTheme,
@@ -821,6 +1049,7 @@ class TeamScore {
   final List<BatterStats> batters;
   final List<BowlerStats> bowlers;
   final Extras extras;
+  final bool isDeclared;
 
   const TeamScore({
     this.runs = 0,
@@ -829,6 +1058,7 @@ class TeamScore {
     this.batters = const [],
     this.bowlers = const [],
     this.extras = const Extras(),
+    this.isDeclared = false,
   });
 
   static TeamScore empty() {
@@ -849,6 +1079,7 @@ class TeamScore {
       extras: data['extras'] != null 
           ? Extras.fromMap(data['extras']) 
           : Extras(),
+      isDeclared: data['isDeclared'] ?? false,
     );
   }
 
@@ -860,6 +1091,7 @@ class TeamScore {
       'batters': batters.map((e) => e.toMap()).toList(),
       'bowlers': bowlers.map((e) => e.toMap()).toList(),
       'extras': extras.toMap(),
+      if (isDeclared) 'isDeclared': true,
     };
   }
   
@@ -870,6 +1102,7 @@ class TeamScore {
     List<BatterStats>? batters,
     List<BowlerStats>? bowlers,
     Extras? extras,
+    bool? isDeclared,
   }) {
     return TeamScore(
       runs: runs ?? this.runs,
@@ -878,6 +1111,7 @@ class TeamScore {
       batters: batters ?? this.batters,
       bowlers: bowlers ?? this.bowlers,
       extras: extras ?? this.extras,
+      isDeclared: isDeclared ?? this.isDeclared,
     );
   }
 
@@ -887,6 +1121,19 @@ class TeamScore {
     return '$wholeOvers.$balls';
   }
 
+  /// Primary score display, e.g. "456/7d" when declared or "456/7"
+  String get scoreDisplay => '$runs/$wickets${isDeclared ? 'd' : ''}';
+
+  /// Compact Cricbuzz-style score display ("368" or "368/10" if preferred, "720/9d" if declared)
+  String formatCompact({bool isAllOut = false}) {
+    if (isDeclared) return '$runs/${wickets}d';
+    if (isAllOut || wickets >= 10) return '$runs';
+    return '$runs/$wickets';
+  }
+
+  int get legalBalls => _scoreOversToBalls(overs);
+
+  double get runRate => legalBalls > 0 ? runs / (legalBalls / 6.0) : 0.0;
 }
 
 /// Individual batter statistics for a match
@@ -1171,6 +1418,13 @@ class BallEvent {
   final String commentary;
   final DateTime timestamp;
   final bool isLegalBall; // False for wides and no-balls
+  final int? inningsNumber; // 1..4 chronological match innings number
+  final int? teamInningsNumber; // 1 or 2 for that team
+  final int? dayNumber;
+  final int? sessionNumber;
+  final String? eventType; // null/'ball' or 'system'
+  final String? scoreSnapshot; // e.g. '456/7'
+  final String? situationSnapshot; // e.g. 'India lead by 256 runs'
 
   BallEvent({
     required this.ballNumber,
@@ -1187,7 +1441,22 @@ class BallEvent {
     required this.commentary,
     required this.timestamp,
     bool? isLegalBall,
-  }) : isLegalBall = isLegalBall ?? (extraType != 'wide' && extraType != 'no-ball');
+    this.inningsNumber,
+    this.teamInningsNumber,
+    this.dayNumber,
+    this.sessionNumber,
+    this.eventType,
+    this.scoreSnapshot,
+    this.situationSnapshot,
+  }) : isLegalBall =
+            (battingTeam == 'SYSTEM' ||
+                    (eventType != null && eventType != 'ball'))
+                ? false
+                : (isLegalBall ??
+                    (extraType != 'wide' && extraType != 'no-ball'));
+
+  bool get isSystemEvent =>
+      battingTeam == 'SYSTEM' || (eventType != null && eventType != 'ball');
 
   /// Total runs for this ball (batsman runs + extra runs)
   int get totalRuns => runs + extraRuns;
@@ -1242,6 +1511,13 @@ class BallEvent {
       commentary: data['commentary'] ?? '',
       timestamp: MatchModel._parseDate(data['timestamp']),
       isLegalBall: data['isLegalBall'],
+      inningsNumber: data['inningsNumber'],
+      teamInningsNumber: data['teamInningsNumber'],
+      dayNumber: data['dayNumber'],
+      sessionNumber: data['sessionNumber'],
+      eventType: data['eventType'],
+      scoreSnapshot: data['scoreSnapshot'],
+      situationSnapshot: data['situationSnapshot'],
     );
   }
 
@@ -1261,7 +1537,62 @@ class BallEvent {
       'commentary': commentary,
       'timestamp': timestamp.toIso8601String(),
       'isLegalBall': isLegalBall,
+      if (inningsNumber != null) 'inningsNumber': inningsNumber,
+      if (teamInningsNumber != null) 'teamInningsNumber': teamInningsNumber,
+      if (dayNumber != null) 'dayNumber': dayNumber,
+      if (sessionNumber != null) 'sessionNumber': sessionNumber,
+      if (eventType != null) 'eventType': eventType,
+      if (scoreSnapshot != null) 'scoreSnapshot': scoreSnapshot,
+      if (situationSnapshot != null) 'situationSnapshot': situationSnapshot,
     };
+  }
+
+  BallEvent copyWith({
+    int? ballNumber,
+    int? overNumber,
+    String? battingTeam,
+    String? bowlerId,
+    String? bowlerName,
+    String? batsmanId,
+    String? batsmanName,
+    int? runs,
+    int? extraRuns,
+    String? extraType,
+    Wicket? wicket,
+    String? commentary,
+    DateTime? timestamp,
+    bool? isLegalBall,
+    int? inningsNumber,
+    int? teamInningsNumber,
+    int? dayNumber,
+    int? sessionNumber,
+    String? eventType,
+    String? scoreSnapshot,
+    String? situationSnapshot,
+  }) {
+    return BallEvent(
+      ballNumber: ballNumber ?? this.ballNumber,
+      overNumber: overNumber ?? this.overNumber,
+      battingTeam: battingTeam ?? this.battingTeam,
+      bowlerId: bowlerId ?? this.bowlerId,
+      bowlerName: bowlerName ?? this.bowlerName,
+      batsmanId: batsmanId ?? this.batsmanId,
+      batsmanName: batsmanName ?? this.batsmanName,
+      runs: runs ?? this.runs,
+      extraRuns: extraRuns ?? this.extraRuns,
+      extraType: extraType ?? this.extraType,
+      wicket: wicket ?? this.wicket,
+      commentary: commentary ?? this.commentary,
+      timestamp: timestamp ?? this.timestamp,
+      isLegalBall: isLegalBall ?? this.isLegalBall,
+      inningsNumber: inningsNumber ?? this.inningsNumber,
+      teamInningsNumber: teamInningsNumber ?? this.teamInningsNumber,
+      dayNumber: dayNumber ?? this.dayNumber,
+      sessionNumber: sessionNumber ?? this.sessionNumber,
+      eventType: eventType ?? this.eventType,
+      scoreSnapshot: scoreSnapshot ?? this.scoreSnapshot,
+      situationSnapshot: situationSnapshot ?? this.situationSnapshot,
+    );
   }
 }
 
@@ -1625,6 +1956,206 @@ class MatchHighlight {
       'playerId': playerId,
       'playerName': playerName,
       'createdAt': createdAt.millisecondsSinceEpoch,
+    };
+  }
+}
+
+/// Complete record for a single Test match innings (up to 4 per match).
+/// Keeps per-innings batting score and fielding side bowling figures isolated
+/// so 1st and 2nd innings data never collides regardless of follow-on order.
+class TestInningsData {
+  final int inningsNumber; // Chronological match innings 1..4
+  final String teamKey; // 'team1' or 'team2'
+  final String teamId;
+  final String teamName;
+  final int teamInningsNumber; // 1 or 2 for this team
+  final bool isFollowOn;
+  final String status; // 'in_progress', 'completed', 'declared'
+  final TeamScore score;
+  final List<BowlerStats> bowlers; // Bowling figures of the fielding team in this innings
+  final List<Partnership> partnerships;
+  final int startedDay;
+  final int startedSession;
+  final int? endedDay;
+  final int? endedSession;
+
+  const TestInningsData({
+    required this.inningsNumber,
+    required this.teamKey,
+    required this.teamId,
+    required this.teamName,
+    required this.teamInningsNumber,
+    this.isFollowOn = false,
+    this.status = 'in_progress',
+    this.score = const TeamScore(),
+    this.bowlers = const [],
+    this.partnerships = const [],
+    this.startedDay = 1,
+    this.startedSession = 1,
+    this.endedDay,
+    this.endedSession,
+  });
+
+  bool get isDeclared => status == 'declared' || score.isDeclared;
+  bool get isComplete => status == 'completed' || isDeclared;
+  String get ordinalLabel => teamInningsNumber == 2 ? '2nd' : '1st';
+  String get fullLabel =>
+      '$teamName – $ordinalLabel Innings${isFollowOn ? ' (f/o)' : ''}';
+  String get scoreWithDeclared => '$runs/${score.wickets}${isDeclared ? 'd' : ''}';
+  int get runs => score.runs;
+
+  factory TestInningsData.fromMap(Map<String, dynamic> data) {
+    final parsedScore = TeamScore.fromMap(data['score'] ?? {});
+    final isDecl = (data['status'] == 'declared') || parsedScore.isDeclared;
+    return TestInningsData(
+      inningsNumber: data['inningsNumber'] ?? 1,
+      teamKey: data['teamKey'] ?? 'team1',
+      teamId: data['teamId'] ?? '',
+      teamName: data['teamName'] ?? '',
+      teamInningsNumber: data['teamInningsNumber'] ?? 1,
+      isFollowOn: data['isFollowOn'] ?? false,
+      status: data['status'] ?? (isDecl ? 'declared' : 'in_progress'),
+      score: isDecl && !parsedScore.isDeclared
+          ? parsedScore.copyWith(isDeclared: true)
+          : parsedScore,
+      bowlers: (data['bowlers'] as List<dynamic>?)
+              ?.map((e) => BowlerStats.fromMap(e as Map<String, dynamic>))
+              .toList() ??
+          [],
+      partnerships: (data['partnerships'] as List<dynamic>?)
+              ?.map((e) => Partnership.fromMap(e as Map<String, dynamic>))
+              .toList() ??
+          [],
+      startedDay: data['startedDay'] ?? 1,
+      startedSession: data['startedSession'] ?? 1,
+      endedDay: data['endedDay'],
+      endedSession: data['endedSession'],
+    );
+  }
+
+  Map<String, dynamic> toMap() {
+    return {
+      'inningsNumber': inningsNumber,
+      'teamKey': teamKey,
+      'teamId': teamId,
+      'teamName': teamName,
+      'teamInningsNumber': teamInningsNumber,
+      'isFollowOn': isFollowOn,
+      'status': status,
+      'score': score.toMap(),
+      'bowlers': bowlers.map((e) => e.toMap()).toList(),
+      'partnerships': partnerships.map((e) => e.toMap()).toList(),
+      'startedDay': startedDay,
+      'startedSession': startedSession,
+      if (endedDay != null) 'endedDay': endedDay,
+      if (endedSession != null) 'endedSession': endedSession,
+    };
+  }
+
+  TestInningsData copyWith({
+    int? inningsNumber,
+    String? teamKey,
+    String? teamId,
+    String? teamName,
+    int? teamInningsNumber,
+    bool? isFollowOn,
+    String? status,
+    TeamScore? score,
+    List<BowlerStats>? bowlers,
+    List<Partnership>? partnerships,
+    int? startedDay,
+    int? startedSession,
+    int? endedDay,
+    int? endedSession,
+  }) {
+    return TestInningsData(
+      inningsNumber: inningsNumber ?? this.inningsNumber,
+      teamKey: teamKey ?? this.teamKey,
+      teamId: teamId ?? this.teamId,
+      teamName: teamName ?? this.teamName,
+      teamInningsNumber: teamInningsNumber ?? this.teamInningsNumber,
+      isFollowOn: isFollowOn ?? this.isFollowOn,
+      status: status ?? this.status,
+      score: score ?? this.score,
+      bowlers: bowlers ?? this.bowlers,
+      partnerships: partnerships ?? this.partnerships,
+      startedDay: startedDay ?? this.startedDay,
+      startedSession: startedSession ?? this.startedSession,
+      endedDay: endedDay ?? this.endedDay,
+      endedSession: endedSession ?? this.endedSession,
+    );
+  }
+}
+
+/// Structured match milestone/timeline event (declaration, follow-on, stumps, session break, etc.)
+class MatchTimelineEvent {
+  final String id;
+  final String type;
+  final String title;
+  final String description;
+  final DateTime timestamp;
+  final int? dayNumber;
+  final int? sessionNumber;
+  final int? inningsNumber;
+  final int? teamInningsNumber;
+  final String? teamId;
+  final String? teamName;
+  final String? scoreDisplay;
+  final String? leadTrailDisplay;
+  final bool? followOnEnforced;
+
+  const MatchTimelineEvent({
+    required this.id,
+    required this.type,
+    required this.title,
+    required this.description,
+    required this.timestamp,
+    this.dayNumber,
+    this.sessionNumber,
+    this.inningsNumber,
+    this.teamInningsNumber,
+    this.teamId,
+    this.teamName,
+    this.scoreDisplay,
+    this.leadTrailDisplay,
+    this.followOnEnforced,
+  });
+
+  factory MatchTimelineEvent.fromMap(Map<String, dynamic> data) {
+    return MatchTimelineEvent(
+      id: data['id'] ?? '',
+      type: data['type'] ?? 'system',
+      title: data['title'] ?? '',
+      description: data['description'] ?? '',
+      timestamp: MatchModel._parseDate(data['timestamp']),
+      dayNumber: data['dayNumber'],
+      sessionNumber: data['sessionNumber'],
+      inningsNumber: data['inningsNumber'],
+      teamInningsNumber: data['teamInningsNumber'],
+      teamId: data['teamId'],
+      teamName: data['teamName'],
+      scoreDisplay: data['scoreDisplay'],
+      leadTrailDisplay: data['leadTrailDisplay'],
+      followOnEnforced: data['followOnEnforced'],
+    );
+  }
+
+  Map<String, dynamic> toMap() {
+    return {
+      'id': id,
+      'type': type,
+      'title': title,
+      'description': description,
+      'timestamp': timestamp.toIso8601String(),
+      if (dayNumber != null) 'dayNumber': dayNumber,
+      if (sessionNumber != null) 'sessionNumber': sessionNumber,
+      if (inningsNumber != null) 'inningsNumber': inningsNumber,
+      if (teamInningsNumber != null) 'teamInningsNumber': teamInningsNumber,
+      if (teamId != null) 'teamId': teamId,
+      if (teamName != null) 'teamName': teamName,
+      if (scoreDisplay != null) 'scoreDisplay': scoreDisplay,
+      if (leadTrailDisplay != null) 'leadTrailDisplay': leadTrailDisplay,
+      if (followOnEnforced != null) 'followOnEnforced': followOnEnforced,
     };
   }
 }

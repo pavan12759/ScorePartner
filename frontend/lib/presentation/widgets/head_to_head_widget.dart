@@ -198,16 +198,20 @@ class _HeadToHeadCardState extends State<HeadToHeadCard> {
               children: [
                 Icon(Icons.compare_arrows, color: Colors.white, size: 20.sp),
                 SizedBox(width: 8.w),
-                Text(
-                  'HEAD TO HEAD',
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontWeight: FontWeight.w900,
-                    fontSize: 14.sp,
-                    letterSpacing: 1,
+                Expanded(
+                  child: Text(
+                    'HEAD TO HEAD',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.w900,
+                      fontSize: 14.sp,
+                      letterSpacing: 1,
+                    ),
                   ),
                 ),
-                const Spacer(),
+                SizedBox(width: 8.w),
                 Container(
                   padding: EdgeInsets.symmetric(horizontal: 8.w, vertical: 2.h),
                   decoration: BoxDecoration(

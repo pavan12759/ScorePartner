@@ -3,6 +3,7 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:scorepatner/data/models/match_model.dart';
 import 'package:scorepatner/data/models/team_model.dart';
 import 'package:scorepatner/data/services/firebase_data_service.dart';
+import 'package:scorepatner/data/services/test_match_engine.dart';
 import 'package:scorepatner/core/theme/app_theme.dart';
 import 'package:scorepatner/presentation/screens/profile/player_profile_screen.dart';
 import 'package:scorepatner/presentation/widgets/dls_calculator_widget.dart';
@@ -17,10 +18,11 @@ class ScorecardTab extends StatefulWidget {
 }
 
 class _ScorecardTabState extends State<ScorecardTab> with SingleTickerProviderStateMixin {
-  late TabController _tabController;
+  TabController? _tabController;
   TeamModel? _team1;
   TeamModel? _team2;
   bool _isLoadingTeams = true;
+  final Map<int, bool> _expandedInnings = {};
 
   @override
   void initState() {
@@ -31,19 +33,16 @@ class _ScorecardTabState extends State<ScorecardTab> with SingleTickerProviderSt
 
   void _initTabController() {
     final isTestMatch = widget.match.matchFormat == 'Test';
-    final isSuperOver = !isTestMatch && (widget.match.isSuperOver || widget.match.currentInnings >= 3);
-    final tabCount = (isTestMatch || isSuperOver) ? 4 : 2;
-    int initialIndex = 0;
-    
     if (isTestMatch) {
-      initialIndex = (widget.match.currentInnings - 1).clamp(0, 3);
-    } else if (isSuperOver) {
-      // Default to super over tabs
-      initialIndex = widget.match.currentInnings == 4 ? 3 : 2;
-    } else {
-      initialIndex = widget.match.currentInnings == 2 ? 1 : 0;
+      _tabController = null;
+      return;
     }
-    
+    final isSuperOver = widget.match.isSuperOver || widget.match.currentInnings >= 3;
+    final tabCount = isSuperOver ? 4 : 2;
+    final initialIndex = isSuperOver
+        ? (widget.match.currentInnings == 4 ? 3 : 2)
+        : (widget.match.currentInnings == 2 ? 1 : 0);
+
     _tabController = TabController(length: tabCount, vsync: this, initialIndex: initialIndex);
   }
 
@@ -54,39 +53,54 @@ class _ScorecardTabState extends State<ScorecardTab> with SingleTickerProviderSt
     final newIsTest = widget.match.matchFormat == 'Test';
     final oldIsSuper = !oldIsTest && (oldWidget.match.isSuperOver || oldWidget.match.currentInnings >= 3);
     final newIsSuper = !newIsTest && (widget.match.isSuperOver || widget.match.currentInnings >= 3);
-    final oldTabCount = (oldIsTest || oldIsSuper) ? 4 : 2;
-    final newTabCount = (newIsTest || newIsSuper) ? 4 : 2;
+    final oldTabCount = oldIsTest ? 0 : (oldIsSuper ? 4 : 2);
+    final newTabCount = newIsTest ? 0 : (newIsSuper ? 4 : 2);
 
     if (oldTabCount != newTabCount) {
-      _tabController.dispose();
+      _tabController?.dispose();
       _initTabController();
+    }
+    if (newIsTest && oldWidget.match.currentInnings != widget.match.currentInnings) {
+      _expandedInnings[widget.match.currentInnings] = true;
     }
   }
 
   Future<void> _fetchTeams() async {
-    final service = FirebaseDataService.instance;
-    final team1 = await service.getTeamById(widget.match.team1Id);
-    final team2 = await service.getTeamById(widget.match.team2Id);
-    
-    if (mounted) {
-      setState(() {
-        _team1 = team1;
-        _team2 = team2;
-        _isLoadingTeams = false;
-      });
+    try {
+      final service = FirebaseDataService.instance;
+      final team1 = await service.getTeamById(widget.match.team1Id);
+      final team2 = await service.getTeamById(widget.match.team2Id);
+
+      if (mounted) {
+        setState(() {
+          _team1 = team1;
+          _team2 = team2;
+          _isLoadingTeams = false;
+        });
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() => _isLoadingTeams = false);
+      }
     }
   }
   
   @override
   void dispose() {
-    _tabController.dispose();
+    _tabController?.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     final isTestMatch = widget.match.matchFormat == 'Test';
-    final isSuperOver = !isTestMatch && (widget.match.isSuperOver || widget.match.currentInnings >= 3);
+    if (isTestMatch) {
+      return _isLoadingTeams
+          ? Center(child: CircularProgressIndicator(color: AppTheme.primaryOrange))
+          : _buildTestScorecard();
+    }
+
+    final isSuperOver = widget.match.isSuperOver || widget.match.currentInnings >= 3;
     
     // Determine which team batted first
     bool team1BattedFirst = true;
@@ -116,69 +130,7 @@ class _ScorecardTabState extends State<ScorecardTab> with SingleTickerProviderSt
     List<Tab> tabs = [];
     List<Widget> tabViews = [];
 
-    if (isTestMatch) {
-      // ================== TEST MATCH (4 INNINGS) ==================
-      final teamAName = team1BattedFirst ? widget.match.team1Name : widget.match.team2Name;
-      final teamBName = team1BattedFirst ? widget.match.team2Name : widget.match.team1Name;
-      final teamAModel = team1BattedFirst ? _team1 : _team2;
-      final teamBModel = team1BattedFirst ? _team2 : _team1;
-
-      // Innings 1: Team A batted, Team B bowled
-      final inn1BattingScore = team1BattedFirst
-          ? (widget.match.team1FirstInningsScore ?? (widget.match.currentInnings == 1 ? widget.match.team1Score : TeamScore.empty()))
-          : (widget.match.team2FirstInningsScore ?? (widget.match.currentInnings == 1 ? widget.match.team2Score : TeamScore.empty()));
-      final inn1BowlingScore = team1BattedFirst
-          ? (widget.match.team2FirstInningsScore ?? widget.match.team2Score)
-          : (widget.match.team1FirstInningsScore ?? widget.match.team1Score);
-
-      // Innings 2: Team B batted, Team A bowled
-      final inn2BattingScore = team1BattedFirst
-          ? (widget.match.team2FirstInningsScore ?? (widget.match.currentInnings >= 2 ? widget.match.team2Score : TeamScore.empty()))
-          : (widget.match.team1FirstInningsScore ?? (widget.match.currentInnings >= 2 ? widget.match.team1Score : TeamScore.empty()));
-      final inn2BowlingScore = team1BattedFirst
-          ? (widget.match.team1FirstInningsScore ?? widget.match.team1Score)
-          : (widget.match.team2FirstInningsScore ?? widget.match.team2Score);
-
-      // Innings 3: (Team A 2nd inn or follow-on)
-      final isTeam1BattingInn3 = widget.match.currentInnings == 3
-          ? widget.match.currentBattingTeam == 'team1'
-          : team1BattedFirst;
-      final inn3TeamName = isTeam1BattingInn3 ? widget.match.team1Name : widget.match.team2Name;
-      final inn3OppName = isTeam1BattingInn3 ? widget.match.team2Name : widget.match.team1Name;
-      final inn3TeamModel = isTeam1BattingInn3 ? _team1 : _team2;
-      final inn3BattingScore = widget.match.currentInnings >= 3
-          ? (isTeam1BattingInn3 ? widget.match.team1Score : widget.match.team2Score)
-          : const TeamScore();
-      final inn3BowlingScore = widget.match.currentInnings >= 3
-          ? (isTeam1BattingInn3 ? widget.match.team2Score : widget.match.team1Score)
-          : const TeamScore();
-
-      // Innings 4: (Opponent 2nd inn)
-      final isTeam1BattingInn4 = !isTeam1BattingInn3;
-      final inn4TeamName = isTeam1BattingInn4 ? widget.match.team1Name : widget.match.team2Name;
-      final inn4OppName = isTeam1BattingInn4 ? widget.match.team2Name : widget.match.team1Name;
-      final inn4TeamModel = isTeam1BattingInn4 ? _team1 : _team2;
-      final inn4BattingScore = widget.match.currentInnings >= 4
-          ? (isTeam1BattingInn4 ? widget.match.team1Score : widget.match.team2Score)
-          : const TeamScore();
-      final inn4BowlingScore = widget.match.currentInnings >= 4
-          ? (isTeam1BattingInn4 ? widget.match.team2Score : widget.match.team1Score)
-          : const TeamScore();
-
-      tabs = const [
-        Tab(text: "1ST INNINGS"),
-        Tab(text: "2ND INNINGS"),
-        Tab(text: "3RD INNINGS"),
-        Tab(text: "4TH INNINGS"),
-      ];
-
-      tabViews = [
-        _buildScorecardView(teamAName, teamBName, inn1BattingScore, inn1BowlingScore, teamAModel),
-        _buildScorecardView(teamBName, teamAName, inn2BattingScore, inn2BowlingScore, teamBModel),
-        _buildScorecardView(inn3TeamName, inn3OppName, inn3BattingScore, inn3BowlingScore, inn3TeamModel),
-        _buildScorecardView(inn4TeamName, inn4OppName, inn4BattingScore, inn4BowlingScore, inn4TeamModel),
-      ];
-    } else {
+    {
       // ================== LIMITED OVERS / SUPER OVER ==================
       final mainTeam1Score = isSuperOver && widget.match.mainMatchScores != null
           ? widget.match.mainMatchScores!['team1']!
@@ -247,7 +199,7 @@ class _ScorecardTabState extends State<ScorecardTab> with SingleTickerProviderSt
         Container(
           color: ThemeHelper.of(context).cardBg.withOpacity(0.95),
           child: TabBar(
-            controller: _tabController,
+            controller: _tabController!,
             labelColor: AppTheme.primaryOrange,
             unselectedLabelColor: ThemeHelper.of(context).textSecondary,
             indicatorColor: AppTheme.primaryOrange,
@@ -255,7 +207,7 @@ class _ScorecardTabState extends State<ScorecardTab> with SingleTickerProviderSt
             labelStyle: TextStyle(fontWeight: FontWeight.bold, fontSize: 12.sp, letterSpacing: 0.5),
             unselectedLabelStyle: TextStyle(fontWeight: FontWeight.w600, fontSize: 12.sp, letterSpacing: 0.5),
             indicatorSize: TabBarIndicatorSize.tab,
-            isScrollable: isTestMatch || isSuperOver,
+            isScrollable: isSuperOver,
             tabs: tabs,
           ),
         ),
@@ -263,7 +215,7 @@ class _ScorecardTabState extends State<ScorecardTab> with SingleTickerProviderSt
           child: _isLoadingTeams 
             ? Center(child: CircularProgressIndicator(color: AppTheme.primaryOrange))
             : TabBarView(
-                controller: _tabController,
+                controller: _tabController!,
                 children: tabViews,
               ),
         )
@@ -271,6 +223,300 @@ class _ScorecardTabState extends State<ScorecardTab> with SingleTickerProviderSt
     );
   }
   
+  Widget _buildTestScorecard() {
+    final innings = TestMatchEngine.resolveInnings(widget.match);
+    final situation = TestMatchEngine.computeSituation(widget.match);
+    final isDark = ThemeHelper.of(context).isDark;
+
+    if (innings.isEmpty) {
+      return Center(
+        child: Padding(
+          padding: EdgeInsets.all(32.w),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(Icons.sports_cricket, size: 56.sp, color: ThemeHelper.of(context).textSecondary.withOpacity(0.3)),
+              SizedBox(height: 16.h),
+              Text(
+                'No innings started yet',
+                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16.sp, color: ThemeHelper.of(context).textPrimary),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    return ListView(
+      padding: EdgeInsets.symmetric(horizontal: 16.w, vertical: 16.h),
+      children: [
+        // Test Match Situation & Day/Session Header Banner
+        Container(
+          width: double.infinity,
+          margin: EdgeInsets.only(bottom: 14.h),
+          padding: EdgeInsets.symmetric(horizontal: 14.w, vertical: 12.h),
+          decoration: BoxDecoration(
+            color: isDark ? const Color(0xFF17223B) : const Color(0xFFFFF7ED),
+            borderRadius: BorderRadius.circular(10.r),
+            border: Border.all(color: AppTheme.primaryOrange.withOpacity(0.35)),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Wrap(
+                spacing: 8.w,
+                runSpacing: 6.h,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Container(
+                    padding: EdgeInsets.symmetric(horizontal: 8.w, vertical: 3.h),
+                    decoration: BoxDecoration(
+                      color: AppTheme.primaryOrange.withOpacity(0.15),
+                      borderRadius: BorderRadius.circular(4.r),
+                    ),
+                    child: Text(
+                      TestMatchEngine.daySessionLabel(widget.match),
+                      style: TextStyle(
+                        fontSize: 11.sp,
+                        fontWeight: FontWeight.w800,
+                        color: AppTheme.primaryOrange,
+                      ),
+                    ),
+                  ),
+                  if (widget.match.followOnEnforced)
+                    Container(
+                      padding: EdgeInsets.symmetric(horizontal: 8.w, vertical: 3.h),
+                      decoration: BoxDecoration(
+                        color: Colors.purple.withOpacity(0.14),
+                        borderRadius: BorderRadius.circular(4.r),
+                      ),
+                      child: Text(
+                        'FOLLOW-ON ENFORCED',
+                        style: TextStyle(
+                          fontSize: 10.sp,
+                          fontWeight: FontWeight.w800,
+                          color: Colors.purple,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+              SizedBox(height: 6.h),
+              Text(
+                widget.match.status == 'completed'
+                    ? TestMatchEngine.formatMatchResult(widget.match)
+                    : situation.headline,
+                style: TextStyle(
+                  fontSize: 13.sp,
+                  fontWeight: FontWeight.w800,
+                  color: ThemeHelper.of(context).textPrimary,
+                ),
+              ),
+            ],
+          ),
+        ),
+        ...innings.map((inn) {
+          final bool defaultExpanded = widget.match.status == 'completed'
+              ? inn.inningsNumber == innings.last.inningsNumber
+              : inn.inningsNumber == widget.match.currentInnings;
+          final bool isExpanded = _expandedInnings[inn.inningsNumber] ?? defaultExpanded;
+          final bool isLiveInn = widget.match.status == 'live' && widget.match.currentInnings == inn.inningsNumber;
+          final TeamModel? battingTeamModel = inn.teamKey == 'team1' ? _team1 : _team2;
+          final String bowlingTeamName = TestMatchEngine.teamNameForKey(
+            widget.match,
+            TestMatchEngine.otherTeamKey(inn.teamKey),
+          );
+          final List<BallEvent> innBalls = TestMatchEngine.ballsForInnings(widget.match, inn.inningsNumber);
+          final List<BowlerStats> bowlers = inn.bowlers.isNotEmpty
+              ? inn.bowlers
+              : _deriveBowlersFromBalls(innBalls);
+          final String label = TestMatchEngine.inningsLabel(inn);
+
+          return Container(
+            margin: EdgeInsets.only(bottom: 14.h),
+            decoration: BoxDecoration(
+              color: ThemeHelper.of(context).cardBg,
+              borderRadius: BorderRadius.circular(10.r),
+              border: Border.all(
+                color: isLiveInn
+                    ? AppTheme.primaryOrange.withOpacity(0.55)
+                    : ThemeHelper.of(context).dividerColor,
+              ),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                InkWell(
+                  borderRadius: BorderRadius.vertical(
+                    top: Radius.circular(10.r),
+                    bottom: Radius.circular(isExpanded ? 0 : 10.r),
+                  ),
+                  onTap: () {
+                    setState(() {
+                      _expandedInnings[inn.inningsNumber] = !isExpanded;
+                    });
+                  },
+                  child: Container(
+                    width: double.infinity,
+                    padding: EdgeInsets.symmetric(horizontal: 14.w, vertical: 13.h),
+                    decoration: BoxDecoration(
+                      color: isDark ? const Color(0xFF1E2A4F) : const Color(0xFFD6E3FF),
+                      borderRadius: BorderRadius.vertical(
+                        top: Radius.circular(9.r),
+                        bottom: Radius.circular(isExpanded ? 0 : 9.r),
+                      ),
+                    ),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                label,
+                                style: TextStyle(
+                                  color: ThemeHelper.of(context).textPrimary,
+                                  fontWeight: FontWeight.w900,
+                                  fontSize: 14.sp,
+                                ),
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                              if (inn.isDeclared || isLiveInn) ...[
+                                SizedBox(height: 3.h),
+                                Wrap(
+                                  spacing: 6.w,
+                                  children: [
+                                    if (inn.isDeclared)
+                                      _buildMiniStatusChip('DECLARED', Colors.deepOrange),
+                                    if (isLiveInn)
+                                      _buildMiniStatusChip('LIVE', Colors.green),
+                                  ],
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                        SizedBox(width: 8.w),
+                        Flexible(
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            alignment: Alignment.centerRight,
+                            child: Text(
+                              '${inn.score.scoreDisplay} (${inn.score.oversDisplay} ov)',
+                              style: TextStyle(
+                                color: ThemeHelper.of(context).textPrimary,
+                                fontWeight: FontWeight.w900,
+                                fontSize: 14.sp,
+                              ),
+                            ),
+                          ),
+                        ),
+                        SizedBox(width: 6.w),
+                        Icon(
+                          isExpanded ? Icons.keyboard_arrow_up : Icons.keyboard_arrow_down,
+                          color: ThemeHelper.of(context).textPrimary,
+                          size: 20.sp,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                if (isExpanded)
+                  Padding(
+                    padding: EdgeInsets.all(12.w),
+                    child: _buildInningsDetailsBody(
+                      battingTeamName: label,
+                      battingTeamId: inn.teamId,
+                      bowlingTeamName: bowlingTeamName,
+                      battingScore: inn.score,
+                      bowlers: bowlers,
+                      team: battingTeamModel,
+                      scopedBalls: innBalls,
+                      testInnings: inn,
+                      isTestMatch: true,
+                    ),
+                  ),
+              ],
+            ),
+          );
+        }),
+      ],
+    );
+  }
+
+  Widget _buildMiniStatusChip(String text, Color color) {
+    return Container(
+      padding: EdgeInsets.symmetric(horizontal: 6.w, vertical: 2.h),
+      decoration: BoxDecoration(
+        color: color.withOpacity(0.15),
+        borderRadius: BorderRadius.circular(4.r),
+      ),
+      child: Text(
+        text,
+        style: TextStyle(fontSize: 9.sp, fontWeight: FontWeight.w800, color: color),
+      ),
+    );
+  }
+
+  List<BowlerStats> _deriveBowlersFromBalls(List<BallEvent> balls) {
+    final Map<String, BowlerStats> map = {};
+    final Map<int, ({String bowlerId, int legal, int runs, bool single})> overTracker = {};
+    for (final b in balls) {
+      if (b.isSystemEvent || b.bowlerId.isEmpty) continue;
+      final existing = map[b.bowlerId] ??
+          BowlerStats(playerId: b.bowlerId, playerName: b.bowlerName.isNotEmpty ? b.bowlerName : 'Bowler');
+      final int extraBowlerRuns = (b.extraType == 'bye' || b.extraType == 'leg-bye') ? 0 : b.totalRuns;
+      final bool isWide = b.extraType == 'wide';
+      final bool isNoBall = b.extraType == 'no-ball';
+      final wType = (b.wicket?.type ?? '').toLowerCase();
+      final bool creditedWicket = b.wicket != null &&
+          !wType.contains('run out') &&
+          !wType.contains('retired') &&
+          !wType.contains('obstruct');
+      int newBalls = existing.balls + (b.isLegalBall ? 1 : 0);
+      int newOvers = existing.overs + (newBalls >= 6 ? 1 : 0);
+      if (newBalls >= 6) newBalls %= 6;
+      map[b.bowlerId] = BowlerStats(
+        playerId: existing.playerId,
+        playerName: existing.playerName.isNotEmpty ? existing.playerName : b.bowlerName,
+        overs: newOvers,
+        balls: newBalls,
+        maidens: existing.maidens,
+        runs: existing.runs + extraBowlerRuns,
+        wickets: existing.wickets + (creditedWicket ? 1 : 0),
+        wides: existing.wides + (isWide ? 1 : 0),
+        noBalls: existing.noBalls + (isNoBall ? 1 : 0),
+      );
+      final prev = overTracker[b.overNumber];
+      overTracker[b.overNumber] = prev == null
+          ? (bowlerId: b.bowlerId, legal: b.isLegalBall ? 1 : 0, runs: extraBowlerRuns, single: true)
+          : (
+              bowlerId: prev.bowlerId,
+              legal: prev.legal + (b.isLegalBall ? 1 : 0),
+              runs: prev.runs + extraBowlerRuns,
+              single: prev.single && prev.bowlerId == b.bowlerId,
+            );
+    }
+    for (final ov in overTracker.values) {
+      if (ov.single && ov.legal == 6 && ov.runs == 0 && map.containsKey(ov.bowlerId)) {
+        final b = map[ov.bowlerId]!;
+        map[ov.bowlerId] = BowlerStats(
+          playerId: b.playerId,
+          playerName: b.playerName,
+          overs: b.overs,
+          balls: b.balls,
+          maidens: b.maidens + 1,
+          runs: b.runs,
+          wickets: b.wickets,
+          wides: b.wides,
+          noBalls: b.noBalls,
+        );
+      }
+    }
+    return map.values.toList();
+  }
+
   Widget _buildScorecardView(String battingTeamName, String bowlingTeamName, TeamScore battingScore, TeamScore bowlingScore, TeamModel? team, {bool isSuperOverInnings = false}) {
     if (battingScore.runs == 0 && battingScore.wickets == 0 && battingScore.overs == 0.0 && battingScore.batters.isEmpty) {
       return Center(
@@ -295,98 +541,128 @@ class _ScorecardTabState extends State<ScorecardTab> with SingleTickerProviderSt
         ),
       );
     }
-    final teamBalls = widget.match.ballByBall.where((b) => b.battingTeam == team?.id).toList();
-    
-    Map<String, int> battingPositions = {};
-    int wicketsFallen = 0;
-    
-    for (var ball in teamBalls) {
-        if (!battingPositions.containsKey(ball.batsmanId)) {
-            battingPositions[ball.batsmanId] = wicketsFallen == 0 ? (battingPositions.isEmpty ? 1 : 2) : wicketsFallen + 2;
-        }
-        
-        if (ball.wicket != null) {
-            if (!battingPositions.containsKey(ball.wicket!.playerId)) {
-                battingPositions[ball.wicket!.playerId] = wicketsFallen == 0 ? (battingPositions.isEmpty ? 1 : 2) : wicketsFallen + 2;
-            }
-            wicketsFallen++;
-        }
-    }
-    
-    // Filter active batters
-    final activeBatters = battingScore.batters.where((b) => 
-      b.balls > 0 || b.isOut || b.isPlaying || b.isOnStrike
-    ).toList();
-    
-    // Assign missing positions to non-strikers who haven't faced a ball
-    List<int> takenPositions = battingPositions.values.toList();
-    List<int> availablePositions = [];
-    int expectedBatters = wicketsFallen + 2;
-    if (activeBatters.length < expectedBatters) expectedBatters = activeBatters.length;
-    
-    for (int i = 1; i <= expectedBatters; i++) {
-        if (!takenPositions.contains(i)) availablePositions.add(i);
-    }
-    availablePositions.sort();
-    
-    List<BatterStats> missingBatters = activeBatters.where((b) => !battingPositions.containsKey(b.playerId)).toList();
-    for (int i = 0; i < missingBatters.length; i++) {
-        battingPositions[missingBatters[i].playerId] = i < availablePositions.length ? availablePositions[i] : 999;
-    }
-    
-    // Sort EXACTLY by batting position (like Cricbuzz)
-    activeBatters.sort((a, b) {
-        int posA = battingPositions[a.playerId] ?? 999;
-        int posB = battingPositions[b.playerId] ?? 999;
-        return posA.compareTo(posB);
-    });
+    final teamBalls = widget.match.ballByBall.where((b) => b.battingTeam == team?.id && !b.isSystemEvent).toList();
 
     return SingleChildScrollView(
       padding: EdgeInsets.symmetric(horizontal: 16.w, vertical: 20.h),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-            // Batting Section
-            Container(
-              decoration: BoxDecoration(
-                color: ThemeHelper.of(context).cardBg,
-                borderRadius: BorderRadius.circular(8.r),
-                border: Border.all(color: ThemeHelper.of(context).dividerColor),
-              ),
-              child: Column(
-                children: [
-                  // Team Header within the card
-                  Container(
-                    width: double.infinity,
-                    padding: EdgeInsets.symmetric(horizontal: 16.w, vertical: 14.h),
-                    decoration: BoxDecoration(
-                      color: isSuperOverInnings ? (ThemeHelper.of(context).isDark ? Color(0xFF1565C0) : const Color(0xFF1976D2)) : (ThemeHelper.of(context).isDark ? const Color(0xFF1E2A4F) : const Color(0xFFD6E3FF)),
-                      borderRadius: BorderRadius.only(
-                        topLeft: Radius.circular(8.r),
-                        topRight: Radius.circular(8.r),
-                      ),
+      child: _buildInningsDetailsBody(
+        battingTeamName: battingTeamName,
+        battingTeamId: team?.id ?? '',
+        bowlingTeamName: bowlingTeamName,
+        battingScore: battingScore,
+        bowlers: bowlingScore.bowlers,
+        team: team,
+        scopedBalls: teamBalls,
+        isSuperOverInnings: isSuperOverInnings,
+        isTestMatch: false,
+      ),
+    );
+  }
+
+  Widget _buildInningsDetailsBody({
+    required String battingTeamName,
+    required String battingTeamId,
+    required String bowlingTeamName,
+    required TeamScore battingScore,
+    required List<BowlerStats> bowlers,
+    required TeamModel? team,
+    required List<BallEvent> scopedBalls,
+    TestInningsData? testInnings,
+    bool isSuperOverInnings = false,
+    bool isTestMatch = false,
+  }) {
+    final Map<String, int> battingPositions = {};
+    int wicketsFallen = 0;
+
+    for (final ball in scopedBalls) {
+      if (!battingPositions.containsKey(ball.batsmanId) && ball.batsmanId.isNotEmpty) {
+        battingPositions[ball.batsmanId] = wicketsFallen == 0 ? (battingPositions.isEmpty ? 1 : 2) : wicketsFallen + 2;
+      }
+
+      if (ball.wicket != null) {
+        if (!battingPositions.containsKey(ball.wicket!.playerId)) {
+          battingPositions[ball.wicket!.playerId] = wicketsFallen == 0 ? (battingPositions.isEmpty ? 1 : 2) : wicketsFallen + 2;
+        }
+        wicketsFallen++;
+      }
+    }
+
+    // Filter active batters
+    final activeBatters = battingScore.batters.where((b) =>
+      b.balls > 0 || b.runs > 0 || b.isOut || b.isPlaying || b.isOnStrike
+    ).toList();
+
+    // Assign missing positions to non-strikers who haven't faced a ball
+    final List<int> takenPositions = battingPositions.values.toList();
+    final List<int> availablePositions = [];
+    int expectedBatters = wicketsFallen + 2;
+    if (activeBatters.length < expectedBatters) expectedBatters = activeBatters.length;
+
+    for (int i = 1; i <= expectedBatters; i++) {
+      if (!takenPositions.contains(i)) availablePositions.add(i);
+    }
+    availablePositions.sort();
+
+    final List<BatterStats> missingBatters = activeBatters.where((b) => !battingPositions.containsKey(b.playerId)).toList();
+    for (int i = 0; i < missingBatters.length; i++) {
+      battingPositions[missingBatters[i].playerId] = i < availablePositions.length ? availablePositions[i] : 999;
+    }
+
+    // Sort by batting position
+    activeBatters.sort((a, b) {
+      final int posA = battingPositions[a.playerId] ?? 999;
+      final int posB = battingPositions[b.playerId] ?? 999;
+      return posA.compareTo(posB);
+    });
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        // Batting Section
+        Container(
+          decoration: BoxDecoration(
+            color: ThemeHelper.of(context).cardBg,
+            borderRadius: BorderRadius.circular(8.r),
+            border: Border.all(color: ThemeHelper.of(context).dividerColor),
+          ),
+          child: Column(
+            children: [
+              if (!isTestMatch)
+                Container(
+                  width: double.infinity,
+                  padding: EdgeInsets.symmetric(horizontal: 16.w, vertical: 14.h),
+                  decoration: BoxDecoration(
+                    color: isSuperOverInnings
+                        ? (ThemeHelper.of(context).isDark ? const Color(0xFF1565C0) : const Color(0xFF1976D2))
+                        : (ThemeHelper.of(context).isDark ? const Color(0xFF1E2A4F) : const Color(0xFFD6E3FF)),
+                    borderRadius: BorderRadius.only(
+                      topLeft: Radius.circular(8.r),
+                      topRight: Radius.circular(8.r),
                     ),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Expanded(
-                          child: Text(
-                            battingTeamName.toUpperCase(),
-                            style: TextStyle(
-                              color: isSuperOverInnings ? Colors.white : ThemeHelper.of(context).textPrimary,
-                              fontWeight: FontWeight.w900,
-                              fontSize: 15.sp,
-                              letterSpacing: 0.5,
-                            ),
-                            overflow: TextOverflow.ellipsis,
-                            maxLines: 1,
+                  ),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Expanded(
+                        child: Text(
+                          battingTeamName.toUpperCase(),
+                          style: TextStyle(
+                            color: isSuperOverInnings ? Colors.white : ThemeHelper.of(context).textPrimary,
+                            fontWeight: FontWeight.w900,
+                            fontSize: 15.sp,
+                            letterSpacing: 0.5,
                           ),
+                          overflow: TextOverflow.ellipsis,
+                          maxLines: 1,
                         ),
-                        SizedBox(width: 8.w),
-                        FittedBox(
+                      ),
+                      SizedBox(width: 8.w),
+                      Flexible(
+                        child: FittedBox(
                           fit: BoxFit.scaleDown,
+                          alignment: Alignment.centerRight,
                           child: Text(
-                            '${battingScore.runs}-${battingScore.wickets} (${battingScore.overs} OV)',
+                            '${battingScore.scoreDisplay} (${battingScore.oversDisplay} OV)',
                             style: TextStyle(
                               color: isSuperOverInnings ? Colors.white : ThemeHelper.of(context).textPrimary,
                               fontWeight: FontWeight.w900,
@@ -394,114 +670,126 @@ class _ScorecardTabState extends State<ScorecardTab> with SingleTickerProviderSt
                             ),
                           ),
                         ),
-                      ],
-                    ),
+                      ),
+                    ],
                   ),
-                  
-                  _buildBatterHeader(),
-                  ...activeBatters.map((b) => _buildBatterRow(b, team?.id ?? '')).toList(),
-                  
-                  Divider(height: 1.h, color: Color(0xFFEEEEEE)),
-                  
-                  // Extras & Total
-                  _buildExtrasRow(battingScore),
-                  _buildTotalRow(battingScore),
-                ],
-              ),
-            ),
+                ),
 
-            if (team != null && !isSuperOverInnings) ...[
-               SizedBox(height: 16.h),
-               _buildYetToBatSection(activeBatters, team),
+              _buildBatterHeader(),
+              ...activeBatters.map((b) => _buildBatterRow(b, battingTeamId, scopedBalls: scopedBalls)),
+
+              Divider(height: 1.h, color: const Color(0xFFEEEEEE)),
+
+              // Extras & Total
+              _buildExtrasRow(battingScore),
+              _buildTotalRow(battingScore),
             ],
-             
+          ),
+        ),
 
-             
-             SizedBox(height: 24.h),
-           
-             // Bowling Section
-             Container(
-              decoration: BoxDecoration(
-                color: ThemeHelper.of(context).cardBg,
-                borderRadius: BorderRadius.circular(8.r),
-                border: Border.all(color: ThemeHelper.of(context).dividerColor),
-              ),
-              child: Column(
-                children: [
-                   Container(
-                     width: double.infinity,
-                     padding: EdgeInsets.symmetric(horizontal: 16.w, vertical: 14.h),
-                     decoration: BoxDecoration(
-                        color: isSuperOverInnings ? (ThemeHelper.of(context).isDark ? Color(0xFF1565C0) : const Color(0xFF1976D2)) : (ThemeHelper.of(context).isDark ? const Color(0xFF1E2A4F) : const Color(0xFFD6E3FF)),
-                        borderRadius: BorderRadius.only(
-                          topLeft: Radius.circular(8.r),
-                          topRight: Radius.circular(8.r),
-                        ),
-                     ),
-                     child: Text(
-                       '${bowlingTeamName.toUpperCase()} BOWLERS',
-                       style: TextStyle(color: isSuperOverInnings ? Colors.white : ThemeHelper.of(context).textPrimary, fontWeight: FontWeight.w900, fontSize: 14.sp, letterSpacing: 0.5),
-                       overflow: TextOverflow.ellipsis,
-                       maxLines: 1,
-                     ),
-                   ),
-                   
-                   _buildBowlerHeader(),
-                   if(bowlingScore.bowlers.isEmpty) 
-                      Padding(padding: EdgeInsets.all(24.w), child: Text("No bowling data", style: TextStyle(color: ThemeHelper.of(context).textSecondary)))
-                   else
-                      ...bowlingScore.bowlers.where((b) => b.overs > 0 || b.balls > 0 || b.isBowling).map((b) => _buildBowlerRow(b)).toList(),
-                ],
-              ),
-             ),
-             
-             SizedBox(height: 16.h),
-             _buildFallOfWickets(team, battingTeamName),
-             
-             SizedBox(height: 24.h),
-             if (team != null) _buildPartnerships(team, battingScore),
-             
-             SizedBox(height: 24.h),
-             _buildPowerplayInfo(),
-              
-              SizedBox(height: 24.h),
-              DlsCalculatorCard(match: widget.match),
-             
-             SizedBox(height: 30.h),
+        if (team != null && !isSuperOverInnings) ...[
+          SizedBox(height: 16.h),
+          _buildYetToBatSection(activeBatters, team),
         ],
-      ),
+
+        SizedBox(height: 20.h),
+
+        // Bowling Section
+        Container(
+          decoration: BoxDecoration(
+            color: ThemeHelper.of(context).cardBg,
+            borderRadius: BorderRadius.circular(8.r),
+            border: Border.all(color: ThemeHelper.of(context).dividerColor),
+          ),
+          child: Column(
+            children: [
+              Container(
+                width: double.infinity,
+                padding: EdgeInsets.symmetric(horizontal: 16.w, vertical: 14.h),
+                decoration: BoxDecoration(
+                  color: isSuperOverInnings
+                      ? (ThemeHelper.of(context).isDark ? const Color(0xFF1565C0) : const Color(0xFF1976D2))
+                      : (ThemeHelper.of(context).isDark ? const Color(0xFF1E2A4F) : const Color(0xFFD6E3FF)),
+                  borderRadius: BorderRadius.only(
+                    topLeft: Radius.circular(8.r),
+                    topRight: Radius.circular(8.r),
+                  ),
+                ),
+                child: Text(
+                  '${bowlingTeamName.toUpperCase()} BOWLERS',
+                  style: TextStyle(
+                    color: isSuperOverInnings ? Colors.white : ThemeHelper.of(context).textPrimary,
+                    fontWeight: FontWeight.w900,
+                    fontSize: 14.sp,
+                    letterSpacing: 0.5,
+                  ),
+                  overflow: TextOverflow.ellipsis,
+                  maxLines: 1,
+                ),
+              ),
+
+              _buildBowlerHeader(),
+              if (bowlers.isEmpty)
+                Padding(
+                  padding: EdgeInsets.all(24.w),
+                  child: Text('No bowling data', style: TextStyle(color: ThemeHelper.of(context).textSecondary)),
+                )
+              else
+                ...bowlers.where((b) => b.overs > 0 || b.balls > 0 || b.isBowling).map((b) => _buildBowlerRow(b)),
+            ],
+          ),
+        ),
+
+        SizedBox(height: 16.h),
+        _buildFallOfWickets(team, battingTeamName, testInnings: testInnings),
+
+        SizedBox(height: 20.h),
+        if (team != null) _buildPartnerships(team, battingScore, testInnings: testInnings),
+
+        if (!isTestMatch && !isSuperOverInnings) ...[
+          SizedBox(height: 24.h),
+          _buildPowerplayInfo(),
+          SizedBox(height: 24.h),
+          DlsCalculatorCard(match: widget.match),
+        ],
+
+        SizedBox(height: 16.h),
+      ],
     );
   }
 
-  Widget _buildFallOfWickets(TeamModel? team, String battingTeamName) {
-    if (team == null) return SizedBox.shrink();
+  Widget _buildFallOfWickets(TeamModel? team, String battingTeamName, {TestInningsData? testInnings}) {
+    if (testInnings == null && team == null) return SizedBox.shrink();
 
-    // Calculate FOW from ballByBall
     List<Map<String, dynamic>> fowList = [];
-    int runningScore = 0;
-    int wickets = 0;
-    
-    // Filter balls for this team
-    // We assume team ID matches battingTeam in ball events. 
-    // Since we don't know the exact innings number in this method easily without passing it, 
-    // we rely on battingTeamName or ID. 
-    // Better: Filter by team ID.
-    final teamBalls = widget.match.ballByBall.where((b) => b.battingTeam == team.id).toList();
-    
-    // Sort just in case, though they should be ordered
-    // teamBalls.sort((a, b) => (a.overNumber * 6 + a.ballNumber).compareTo(b.overNumber * 6 + b.ballNumber));
-
-    for (var ball in teamBalls) {
-      runningScore += ball.totalRuns;
-      if (ball.wicket != null) {
-        wickets++;
-        fowList.add({
-          'score': runningScore,
-          'wicket': wickets,
-          'player': ball.batsmanName.isNotEmpty ? ball.batsmanName : 'Batter',
-          'playerId': ball.batsmanId,
-          'over': "${ball.overNumber}.${ball.ballNumber}"
-        });
+    if (testInnings != null) {
+      fowList = TestMatchEngine.fallOfWicketsForInnings(widget.match, testInnings)
+          .map((e) => {
+                'score': e.runs,
+                'wicket': e.wicketNumber,
+                'player': e.batterName,
+                'playerId': e.batterId,
+                'over': e.overs,
+              })
+          .toList();
+    } else {
+      int runningScore = 0;
+      int wickets = 0;
+      final teamBalls = widget.match.ballByBall
+          .where((b) => b.battingTeam == team!.id && !b.isSystemEvent)
+          .toList();
+      for (var ball in teamBalls) {
+        runningScore += ball.totalRuns;
+        if (ball.wicket != null) {
+          wickets++;
+          fowList.add({
+            'score': runningScore,
+            'wicket': wickets,
+            'player': ball.batsmanName.isNotEmpty ? ball.batsmanName : 'Batter',
+            'playerId': ball.wicket!.playerId,
+            'over': '${ball.overNumber}.${ball.ballNumber}'
+          });
+        }
       }
     }
 
@@ -577,11 +865,10 @@ class _ScorecardTabState extends State<ScorecardTab> with SingleTickerProviderSt
     );
   }
 
-  Widget _buildPartnerships(TeamModel team, TeamScore battingScore) {
-    // Filter partnerships based on players in the current batting score
-    final battingPlayerIds = battingScore.batters.map((b) => b.playerId).toSet();
-    // Always use robust fallback calculation for partnerships based on ball-by-ball data
-    var teamPartnerships = _calculatePartnershipsFallback(team, battingPlayerIds);
+  Widget _buildPartnerships(TeamModel team, TeamScore battingScore, {TestInningsData? testInnings}) {
+    final teamPartnerships = testInnings != null
+        ? TestMatchEngine.partnershipsForInnings(widget.match, testInnings)
+        : _calculatePartnershipsFallback(team, battingScore.batters.map((b) => b.playerId).toSet());
 
     if (teamPartnerships.isEmpty) return SizedBox.shrink();
 
@@ -806,15 +1093,24 @@ class _ScorecardTabState extends State<ScorecardTab> with SingleTickerProviderSt
     return calculated;
   }
 
-  String _getEnhancedDismissalString(BatterStats b, String battingTeamId) {
-    if (!b.isOut) return b.isPlaying ? "not out" : "yet to bat";
-    
+  String _getEnhancedDismissalString(
+    BatterStats b,
+    String battingTeamId, {
+    List<BallEvent>? scopedBalls,
+  }) {
+    if (!b.isOut) {
+      return (b.isPlaying || b.isOnStrike || b.balls > 0 || b.runs > 0)
+          ? 'not out'
+          : 'yet to bat';
+    }
+
     try {
-       final wicketBallList = widget.match.ballByBall.where(
-           (ball) => ball.wicket != null && ball.wicket!.playerId == b.playerId
-       ).toList();
-       if (wicketBallList.isEmpty) return b.dismissalString;
-       final wicketBall = wicketBallList.last;
+      final searchPool = scopedBalls ?? widget.match.ballByBall;
+      final wicketBallList = searchPool
+          .where((ball) => ball.wicket != null && ball.wicket!.playerId == b.playerId)
+          .toList();
+      if (wicketBallList.isEmpty) return b.dismissalString;
+      final wicketBall = wicketBallList.last;
        
        String type = wicketBall.wicket!.type.toLowerCase();
        String bowler = wicketBall.bowlerName.trim();
@@ -861,7 +1157,12 @@ class _ScorecardTabState extends State<ScorecardTab> with SingleTickerProviderSt
     }
   }
 
-  Widget _buildBatterRow(BatterStats b, String battingTeamId) {
+  Widget _buildBatterRow(
+    BatterStats b,
+    String battingTeamId, {
+    List<BallEvent>? scopedBalls,
+  }) {
+    final bool hasBatted = b.isOut || b.isPlaying || b.isOnStrike || b.balls > 0 || b.runs > 0;
     return Container(
       padding: EdgeInsets.symmetric(horizontal: 12.w, vertical: 14.h),
       decoration: BoxDecoration(
@@ -903,7 +1204,7 @@ class _ScorecardTabState extends State<ScorecardTab> with SingleTickerProviderSt
             child: Padding(
               padding: EdgeInsets.only(left: 4.w),
               child: Text(
-                (b.isOut || b.isPlaying) ? _getEnhancedDismissalString(b, battingTeamId) : '',
+                hasBatted ? _getEnhancedDismissalString(b, battingTeamId, scopedBalls: scopedBalls) : '',
                 style: TextStyle(
                   color: ThemeHelper.of(context).textSecondary,
                   fontSize: 11.sp,
@@ -991,7 +1292,7 @@ class _ScorecardTabState extends State<ScorecardTab> with SingleTickerProviderSt
   }
 
   Widget _buildTotalRow(TeamScore score) {
-    double rr = score.overs > 0 ? score.runs / score.overs : 0;
+    final rr = score.runRate;
     return Container(
       padding: EdgeInsets.symmetric(horizontal: 12.w, vertical: 14.h),
       decoration: BoxDecoration(
@@ -1002,7 +1303,10 @@ class _ScorecardTabState extends State<ScorecardTab> with SingleTickerProviderSt
         children: [
           Expanded(
             flex: 4,
-            child: Text('TOTAL', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 12.sp, color: AppTheme.primaryOrange)),
+            child: Text(
+              score.isDeclared ? 'TOTAL (DECLARED)' : 'TOTAL',
+              style: TextStyle(fontWeight: FontWeight.w900, fontSize: 12.sp, color: AppTheme.primaryOrange),
+            ),
           ),
           Expanded(
             flex: 7,
@@ -1010,7 +1314,7 @@ class _ScorecardTabState extends State<ScorecardTab> with SingleTickerProviderSt
               fit: BoxFit.scaleDown,
               alignment: Alignment.centerRight,
               child: Text(
-                '${score.runs}-${score.wickets} (${score.overs} OV, RR: ${rr.toStringAsFixed(2)})',
+                '${score.scoreDisplay} (${score.oversDisplay} OV, RR: ${rr.toStringAsFixed(2)})',
                 style: TextStyle(fontWeight: FontWeight.w900, fontSize: 14.sp, color: ThemeHelper.of(context).textPrimary),
               ),
             ),
@@ -1128,10 +1432,6 @@ class _ScorecardTabState extends State<ScorecardTab> with SingleTickerProviderSt
         ],
       ),
     );
-  }
-
-  String _formatDismissal(BatterStats b) {
-    return b.dismissalString;
   }
 
   Future<void> _navigateToPlayerProfile(String playerId) async {

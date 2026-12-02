@@ -3,6 +3,13 @@ class AppConstants {
   static const String appName = 'ScorePartner';
   static const String appVersion = '1.0.0';
 
+  // App Download Links (Web "Get App" prompt)
+  // shortcut: APK and iOS App Store URLs are empty until hosted/published; update these constants when live.
+  static const String androidPlayStoreUrl =
+      'https://play.google.com/store/apps/details?id=com.scorepatner';
+  static const String androidApkUrl = '';
+  static const String iosAppStoreUrl = '';
+
   // Firebase Collections
   static const String usersCollection = 'users';
   static const String matchesCollection = 'matches';

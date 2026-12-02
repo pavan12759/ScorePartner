@@ -4,6 +4,7 @@ import '../../../core/theme/app_theme.dart';
 import '../../../data/models/match_model.dart';
 import '../../../data/models/team_model.dart';
 import '../../../data/services/firebase_data_service.dart';
+import '../../../data/services/test_match_engine.dart';
 import 'player_avatar_widget.dart';
 
 /// Dialog shown at match start to select opening batsmen and bowler
@@ -909,12 +910,14 @@ class InningsEndDialog extends StatelessWidget {
             child: Column(
               children: [
                 Text(
-                  teamName,
+                  match.matchFormat == 'Test'
+                      ? TestMatchEngine.currentInningsLabel(match)
+                      : teamName,
                   style: TextStyle(fontSize: 18.sp, fontWeight: FontWeight.bold),
                 ),
                 SizedBox(height: 8.h),
                 Text(
-                  '${score.runs}/${score.wickets}',
+                  score.scoreDisplay,
                   style: TextStyle(
                     fontSize: 36.sp,
                     fontWeight: FontWeight.bold,
@@ -942,50 +945,34 @@ class InningsEndDialog extends StatelessWidget {
                     'Runs in ${match.oversPerSide} overs',
                     style: TextStyle(color: Colors.grey[600]),
                   ),
-                ] else if (match.currentInnings == 2) ...[
+                ] else ...[
                   const Divider(),
                   SizedBox(height: 16.h),
                   Builder(builder: (context) {
-                    final oppInn1 = (match.currentBattingTeam == 'team1' ? match.team2FirstInningsScore?.runs : match.team1FirstInningsScore?.runs) ?? 0;
-                    final diff = score.runs - oppInn1;
-                    final isLeading = diff >= 0;
+                    final sit = TestMatchEngine.computeSituation(match);
+                    final targetVal = sit.targetForFourthInnings ?? match.target;
                     return Column(
                       children: [
                         Text(
-                          isLeading ? 'LEAD' : 'TRAIL',
-                          style: TextStyle(fontSize: 14.sp, letterSpacing: 2, color: Colors.grey),
+                          match.currentInnings == 3 && targetVal != null ? 'TARGET FOR 4TH INNINGS' : 'MATCH POSITION',
+                          style: TextStyle(fontSize: 12.sp, letterSpacing: 1.5, color: Colors.grey),
                         ),
-                        SizedBox(height: 4.h),
+                        SizedBox(height: 6.h),
+                        if (match.currentInnings == 3 && targetVal != null) ...[
+                          Text(
+                            '$targetVal',
+                            style: TextStyle(fontSize: 40.sp, fontWeight: FontWeight.bold, color: AppTheme.primaryOrange),
+                          ),
+                          SizedBox(height: 4.h),
+                        ],
                         Text(
-                          '${diff.abs()}',
-                          style: TextStyle(fontSize: 40.sp, fontWeight: FontWeight.bold, color: isLeading ? Colors.green : Colors.orange),
-                        ),
-                        Text(
-                          isLeading ? 'Lead by $diff runs' : 'Trails by ${-diff} runs',
-                          style: TextStyle(color: Colors.grey[600]),
-                        ),
-                      ],
-                    );
-                  }),
-                ] else if (match.currentInnings == 3) ...[
-                  const Divider(),
-                  SizedBox(height: 16.h),
-                  Builder(builder: (context) {
-                    final targetVal = match.target ?? (score.runs + 1);
-                    return Column(
-                      children: [
-                        Text(
-                          'TARGET',
-                          style: TextStyle(fontSize: 14.sp, letterSpacing: 2, color: Colors.grey),
-                        ),
-                        SizedBox(height: 4.h),
-                        Text(
-                          '$targetVal',
-                          style: TextStyle(fontSize: 40.sp, fontWeight: FontWeight.bold, color: AppTheme.primaryOrange),
-                        ),
-                        Text(
-                          'Target in 4th Innings',
-                          style: TextStyle(color: Colors.grey[600]),
+                          sit.headline,
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            fontSize: 16.sp,
+                            fontWeight: FontWeight.bold,
+                            color: sit.battingLead >= 0 ? Colors.green[700] : Colors.orange[800],
+                          ),
                         ),
                       ],
                     );

@@ -163,22 +163,24 @@ class _SelectTeamBottomSheetState extends State<SelectTeamBottomSheet> {
                       )
                     : _userTeams.isEmpty
                         ? Center(
-                            child: Column(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                Icon(Icons.group_off, size: 64.sp, color: Colors.grey[400]),
-                                SizedBox(height: 16.h),
-                                Text(
-                                  'No Teams Found',
-                                  style: TextStyle(fontSize: 18.sp, fontWeight: FontWeight.bold),
-                                ),
-                                SizedBox(height: 8.h),
-                                Text(
-                                  'You need to be part of a team to register for this tournament.',
-                                  style: TextStyle(fontSize: 14.sp, color: Colors.grey[600]),
-                                  textAlign: TextAlign.center,
-                                ),
-                              ],
+                            child: SingleChildScrollView(
+                              child: Column(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Icon(Icons.group_off, size: 64.sp, color: Colors.grey[400]),
+                                  SizedBox(height: 16.h),
+                                  Text(
+                                    'No Teams Found',
+                                    style: TextStyle(fontSize: 18.sp, fontWeight: FontWeight.bold),
+                                  ),
+                                  SizedBox(height: 8.h),
+                                  Text(
+                                    'You need to be part of a team to register for this tournament.',
+                                    style: TextStyle(fontSize: 14.sp, color: Colors.grey[600]),
+                                    textAlign: TextAlign.center,
+                                  ),
+                                ],
+                              ),
                             ),
                           )
                         : ListView.builder(
@@ -208,9 +210,15 @@ class _SelectTeamBottomSheetState extends State<SelectTeamBottomSheet> {
                                   ),
                                   title: Text(
                                     team.name,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
                                     style: TextStyle(fontWeight: FontWeight.bold),
                                   ),
-                                  subtitle: Text('${team.players.length} Players'),
+                                  subtitle: Text(
+                                    '${team.players.length} Players',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
                                   trailing: isAlreadyRegistered
                                       ? Container(
                                           padding: EdgeInsets.symmetric(horizontal: 8.w, vertical: 4.h),

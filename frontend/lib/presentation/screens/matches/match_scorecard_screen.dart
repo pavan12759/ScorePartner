@@ -2,9 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:scorepatner/data/models/match_model.dart';
 import 'package:scorepatner/data/models/team_model.dart';
-import 'package:scorepatner/data/models/user_model.dart';
 import 'package:scorepatner/data/services/firebase_data_service.dart';
 import 'package:scorepatner/core/theme/app_theme.dart';
+import 'package:scorepatner/presentation/screens/matches/tabs/scorecard_tab.dart';
 import 'package:scorepatner/presentation/screens/profile/player_profile_screen.dart';
 
 /// Detailed Match Scorecard Screen - Shows batting and bowling stats
@@ -70,82 +70,98 @@ class _MatchScorecardScreenState extends State<MatchScorecardScreen>
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: ThemeHelper.of(context).scaffoldBg, // Light background
-      appBar: AppBar(
-        title: Text('SCORECARD', style: TextStyle(color: ThemeHelper.of(context).textPrimary, fontWeight: FontWeight.bold)),
-        backgroundColor: ThemeHelper.of(context).scaffoldBg,
-        elevation: 0,
-        iconTheme: IconThemeData(color: Colors.black),
-        bottom: TabBar(
-          controller: _tabController,
-          indicatorColor: AppTheme.primaryOrange,
-          indicatorWeight: 3,
-          labelColor: AppTheme.primaryOrange,
-          unselectedLabelColor: ThemeHelper.of(context).textSecondary,
-          labelStyle: TextStyle(fontWeight: FontWeight.bold, fontSize: 13.sp),
-          unselectedLabelStyle: TextStyle(fontWeight: FontWeight.w600, fontSize: 13.sp),
-          tabs: const [
-            Tab(text: '1ST INNINGS'),
-            Tab(text: '2ND INNINGS'),
-          ],
-        ),
-      ),
-      body: StreamBuilder<MatchModel?>(
-          stream: _dataService.streamMatch(widget.matchId),
-          builder: (context, snapshot) {
-            if (!snapshot.hasData) {
-              return Center(child: CircularProgressIndicator(color: AppTheme.primaryOrange));
-            }
+    return StreamBuilder<MatchModel?>(
+      stream: _dataService.streamMatch(widget.matchId),
+      builder: (context, snapshot) {
+        if (!snapshot.hasData) {
+          return Scaffold(
+            backgroundColor: ThemeHelper.of(context).scaffoldBg,
+            appBar: AppBar(
+              title: Text('SCORECARD', style: TextStyle(color: ThemeHelper.of(context).textPrimary, fontWeight: FontWeight.bold)),
+              backgroundColor: ThemeHelper.of(context).scaffoldBg,
+              elevation: 0,
+            ),
+            body: Center(child: CircularProgressIndicator(color: AppTheme.primaryOrange)),
+          );
+        }
 
-            final match = snapshot.data!;
+        final match = snapshot.data!;
+        if (match.matchFormat == 'Test') {
+          return Scaffold(
+            backgroundColor: ThemeHelper.of(context).scaffoldBg,
+            appBar: AppBar(
+              title: Text(
+                '${match.team1Name} vs ${match.team2Name}',
+                style: TextStyle(color: ThemeHelper.of(context).textPrimary, fontWeight: FontWeight.bold, fontSize: 16.sp),
+                overflow: TextOverflow.ellipsis,
+              ),
+              backgroundColor: ThemeHelper.of(context).scaffoldBg,
+              elevation: 0,
+              iconTheme: IconThemeData(color: ThemeHelper.of(context).textPrimary),
+            ),
+            body: ScorecardTab(match: match),
+          );
+        }
 
-            // Determine who batted first
-            // Determine who batted first
-          bool team1BattedFirst = true;
-          
-          // Prioritize current game state for active innings to ensure UI matches scoring
-          if (match.status == 'live' && (match.currentInnings == 1 || match.currentInnings == 2)) {
-            if (match.currentInnings == 1) {
-              team1BattedFirst = match.currentBattingTeam == 'team1';
-            } else {
-              // In 2nd innings, the current batting team is batting 2nd
-              // So team1 batted first if team1 is NOT currently batting
-              team1BattedFirst = match.currentBattingTeam != 'team1';
-            }
-          } else if (match.tossWinnerId != null && match.tossDecision != null) {
-            // Fallback to toss logic for completed matches or initial state
-            if (match.tossWinnerId == match.team1Id) {
-              team1BattedFirst = match.tossDecision == 'bat';
-            } else {
-              team1BattedFirst = match.tossDecision == 'field';
-            }
+        // Determine who batted first
+        bool team1BattedFirst = true;
+        if (match.status == 'live' && (match.currentInnings == 1 || match.currentInnings == 2)) {
+          if (match.currentInnings == 1) {
+            team1BattedFirst = match.currentBattingTeam == 'team1';
+          } else {
+            team1BattedFirst = match.currentBattingTeam != 'team1';
           }
+        } else if (match.tossWinnerId != null && match.tossDecision != null) {
+          if (match.tossWinnerId == match.team1Id) {
+            team1BattedFirst = match.tossDecision == 'bat';
+          } else {
+            team1BattedFirst = match.tossDecision == 'field';
+          }
+        }
 
-          return _isLoadingTeams 
-            ? Center(child: CircularProgressIndicator(color: AppTheme.primaryOrange))
-            : TabBarView(
-                controller: _tabController,
-                children: [
-                   // 1st Innings
-                   team1BattedFirst
-                       ? _buildInningsScorecard(match, match.team1Name, match.team1Score, match.team2Score, _team1, _scrollController1)
-                       : _buildInningsScorecard(match, match.team2Name, match.team2Score, match.team1Score, _team2, _scrollController1),
-                   
-                   // 2nd Innings
-                   team1BattedFirst
-                       ? _buildInningsScorecard(match, match.team2Name, match.team2Score, match.team1Score, _team2, _scrollController2)
-                       : _buildInningsScorecard(match, match.team1Name, match.team1Score, match.team2Score, _team1, _scrollController2),
-                ],
-              );
-          },
-        ),
+        return Scaffold(
+          backgroundColor: ThemeHelper.of(context).scaffoldBg,
+          appBar: AppBar(
+            title: Text('SCORECARD', style: TextStyle(color: ThemeHelper.of(context).textPrimary, fontWeight: FontWeight.bold)),
+            backgroundColor: ThemeHelper.of(context).scaffoldBg,
+            elevation: 0,
+            iconTheme: IconThemeData(color: ThemeHelper.of(context).textPrimary),
+            bottom: TabBar(
+              controller: _tabController,
+              indicatorColor: AppTheme.primaryOrange,
+              indicatorWeight: 3,
+              labelColor: AppTheme.primaryOrange,
+              unselectedLabelColor: ThemeHelper.of(context).textSecondary,
+              labelStyle: TextStyle(fontWeight: FontWeight.bold, fontSize: 13.sp),
+              unselectedLabelStyle: TextStyle(fontWeight: FontWeight.w600, fontSize: 13.sp),
+              tabs: [
+                Tab(text: '${team1BattedFirst ? match.team1Name : match.team2Name} 1ST INN'),
+                Tab(text: '${team1BattedFirst ? match.team2Name : match.team1Name} 2ND INN'),
+              ],
+            ),
+          ),
+          body: _isLoadingTeams
+              ? Center(child: CircularProgressIndicator(color: AppTheme.primaryOrange))
+              : TabBarView(
+                  controller: _tabController,
+                  children: [
+                    team1BattedFirst
+                        ? _buildInningsScorecard(match, match.team1Name, match.team2Name, match.team1Score, match.team2Score, _team1, _scrollController1)
+                        : _buildInningsScorecard(match, match.team2Name, match.team1Name, match.team2Score, match.team1Score, _team2, _scrollController1),
+                    team1BattedFirst
+                        ? _buildInningsScorecard(match, match.team2Name, match.team1Name, match.team2Score, match.team1Score, _team2, _scrollController2)
+                        : _buildInningsScorecard(match, match.team1Name, match.team2Name, match.team1Score, match.team2Score, _team1, _scrollController2),
+                  ],
+                ),
+        );
+      },
     );
   }
 
   Widget _buildInningsScorecard(
     MatchModel match,
     String battingTeamName,
+    String bowlingTeamName,
     TeamScore battingScore,
     TeamScore bowlingScore,
     TeamModel? team,
@@ -207,7 +223,7 @@ class _MatchScorecardScreenState extends State<MatchScorecardScreen>
                          FittedBox(
                            fit: BoxFit.scaleDown,
                            child: Text(
-                             '${battingScore.runs}-${battingScore.wickets} (${battingScore.overs} OV)',
+                             '${battingScore.scoreDisplay} (${battingScore.oversDisplay} OV)',
                              style: TextStyle(color: ThemeHelper.of(context).cardBg, fontWeight: FontWeight.w900, fontSize: 16.sp),
                            ),
                          ),
@@ -264,7 +280,7 @@ class _MatchScorecardScreenState extends State<MatchScorecardScreen>
                        ),
                      ),
                      child: Text(
-                       '${battingTeamName} Bowlers'.toUpperCase(),
+                       '${bowlingTeamName} Bowlers'.toUpperCase(),
                        style: TextStyle(color: ThemeHelper.of(context).cardBg, fontWeight: FontWeight.bold, fontSize: 14.sp),
                        overflow: TextOverflow.ellipsis,
                        maxLines: 1,

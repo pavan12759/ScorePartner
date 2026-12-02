@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import '../../core/theme/app_theme.dart';
+import '../../data/services/test_match_engine.dart';
 import 'places_autocomplete_field.dart';
 
 /// Dialog shown before starting a tournament match to configure match-specific settings
@@ -26,6 +27,8 @@ class MatchConfigDialog extends StatefulWidget {
 
 class _MatchConfigDialogState extends State<MatchConfigDialog> {
   late int _overs;
+  int _durationDays = 5;
+  int _reserveDays = 0;
   late TextEditingController _venueController;
   double? _venueLatitude;
   double? _venueLongitude;
@@ -33,7 +36,9 @@ class _MatchConfigDialogState extends State<MatchConfigDialog> {
   @override
   void initState() {
     super.initState();
-    _overs = widget.defaultOvers;
+    _overs = widget.matchFormat == 'Test'
+        ? (widget.defaultOvers > 0 ? widget.defaultOvers : 90)
+        : widget.defaultOvers;
     _venueController = TextEditingController(text: widget.defaultVenue ?? '');
   }
 
@@ -49,10 +54,11 @@ class _MatchConfigDialogState extends State<MatchConfigDialog> {
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16.r)),
       child: Padding(
         padding: EdgeInsets.all(20.w),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
             // Header
             Row(
               children: [
@@ -97,59 +103,112 @@ class _MatchConfigDialogState extends State<MatchConfigDialog> {
                     color: Colors.grey[700],
                   ),
                   SizedBox(width: 8.w),
-                  Text(
-                    'Format: ${widget.matchFormat}',
-                    style: TextStyle(fontWeight: FontWeight.bold, color: Colors.black87),
+                  Expanded(
+                    flex: 3,
+                    child: Text(
+                      'Format: ${widget.matchFormat}',
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontWeight: FontWeight.bold, color: Colors.black87),
+                    ),
                   ),
-                  const Spacer(),
-                  if (widget.matchFormat == 'Test')
-                    Text('Unlimited Overs', style: TextStyle(fontSize: 12.sp, color: Colors.grey)),
+                  if (widget.matchFormat == 'Test') ...[
+                    SizedBox(width: 8.w),
+                    Flexible(
+                      flex: 2,
+                      child: Text(
+                        'Unlimited Overs',
+                        textAlign: TextAlign.end,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 12.sp, color: Colors.grey),
+                      ),
+                    ),
+                  ],
                 ],
               ),
             ),
             SizedBox(height: 24.h),
 
-            // Overs Selection
-            const Text(
-              'Overs per Side',
-              style: TextStyle(fontWeight: FontWeight.w500),
-            ),
-            SizedBox(height: 8.h),
-            Container(
-              padding: EdgeInsets.symmetric(horizontal: 12.w, vertical: 8.h),
-              decoration: BoxDecoration(
-                color: Colors.grey[100],
-                borderRadius: BorderRadius.circular(12.r),
+            // Overs Selection or Test Duration
+            if (widget.matchFormat == 'Test') ...[
+              const Text(
+                'Scheduled Match Duration (Days)',
+                style: TextStyle(fontWeight: FontWeight.w500),
               ),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  IconButton(
-                    onPressed: _overs > 1 ? () => setState(() => _overs--) : null,
-                    icon: Icon(Icons.remove_circle_outline),
-                    color: AppTheme.primaryOrange,
-                  ),
-                  SizedBox(width: 16.w),
-                  Text(
-                    '$_overs',
-                    style: TextStyle(
-                      fontSize: 32.sp,
-                      fontWeight: FontWeight.bold,
-                      color: AppTheme.primaryOrange,
-                    ),
-                  ),
-                  SizedBox(width: 16.w),
-                  IconButton(
-                    onPressed: _overs < 50 ? () => setState(() => _overs++) : null,
-                    icon: Icon(Icons.add_circle_outline),
-                    color: AppTheme.primaryOrange,
-                  ),
-                ],
+              SizedBox(height: 8.h),
+              Wrap(
+                spacing: 8.w,
+                runSpacing: 6.h,
+                children: [2, 3, 4, 5].map((days) {
+                  final selected = _durationDays == days;
+                  return ChoiceChip(
+                    label: Text('$days Days'),
+                    selected: selected,
+                    selectedColor: AppTheme.primaryOrange.withOpacity(0.2),
+                    onSelected: (_) => setState(() => _durationDays = days),
+                  );
+                }).toList(),
               ),
-            ),
-            SizedBox(height: 8.h),
-            
-            if (widget.matchFormat != 'Test')
+              SizedBox(height: 8.h),
+              Text(
+                'Follow-on lead required: ${TestMatchEngine.followOnThresholdForDuration(matchDurationDays: _durationDays)} runs',
+                style: TextStyle(fontSize: 12.sp, color: Colors.grey[700]),
+              ),
+              SizedBox(height: 8.h),
+              SwitchListTile.adaptive(
+                contentPadding: EdgeInsets.zero,
+                dense: true,
+                title: Text(
+                  'Reserve Day (+1 day if permitted)',
+                  style: TextStyle(fontSize: 13.sp, fontWeight: FontWeight.w500),
+                ),
+                value: _reserveDays > 0,
+                activeColor: AppTheme.primaryOrange,
+                onChanged: (val) => setState(() => _reserveDays = val ? 1 : 0),
+              ),
+            ] else ...[
+              const Text(
+                'Overs per Side',
+                style: TextStyle(fontWeight: FontWeight.w500),
+              ),
+              SizedBox(height: 8.h),
+              Container(
+                padding: EdgeInsets.symmetric(horizontal: 12.w, vertical: 8.h),
+                decoration: BoxDecoration(
+                  color: Colors.grey[100],
+                  borderRadius: BorderRadius.circular(12.r),
+                ),
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      IconButton(
+                        onPressed: _overs > 1 ? () => setState(() => _overs--) : null,
+                        icon: Icon(Icons.remove_circle_outline),
+                        color: AppTheme.primaryOrange,
+                      ),
+                      SizedBox(width: 16.w),
+                      Text(
+                        '$_overs',
+                        style: TextStyle(
+                          fontSize: 32.sp,
+                          fontWeight: FontWeight.bold,
+                          color: AppTheme.primaryOrange,
+                        ),
+                      ),
+                      SizedBox(width: 16.w),
+                      IconButton(
+                        onPressed: _overs < 50 ? () => setState(() => _overs++) : null,
+                        icon: Icon(Icons.add_circle_outline),
+                        color: AppTheme.primaryOrange,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              SizedBox(height: 8.h),
               Wrap(
                 spacing: 8,
                 children: (widget.matchFormat == 'T20'
@@ -163,6 +222,7 @@ class _MatchConfigDialogState extends State<MatchConfigDialog> {
                         ))
                     .toList(),
               ),
+            ],
             SizedBox(height: 20.h),
 
             // Venue Input
@@ -205,6 +265,8 @@ class _MatchConfigDialogState extends State<MatchConfigDialog> {
                     onPressed: () {
                       Navigator.pop(context, {
                         'overs': _overs,
+                        'matchDurationDays': _durationDays,
+                        'reserveDays': _reserveDays,
                         'venue': _venueController.text.trim().isEmpty 
                             ? null 
                             : _venueController.text.trim(),
@@ -220,12 +282,13 @@ class _MatchConfigDialogState extends State<MatchConfigDialog> {
                         borderRadius: BorderRadius.circular(12.r),
                       ),
                     ),
-                    child: const Text('Proceed to Toss'),
+                    child: const Text('Proceed to Toss', maxLines: 1, overflow: TextOverflow.ellipsis),
                   ),
                 ),
               ],
             ),
           ],
+          ),
         ),
       ),
     );

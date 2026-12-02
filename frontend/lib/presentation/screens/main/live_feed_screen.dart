@@ -177,17 +177,26 @@ class _LiveFeedScreenState extends State<LiveFeedScreen>
                       ),
                     )
                   else
-                    Text(
-                      match.status.toUpperCase(),
-                      style: TextStyle(
-                        fontSize: 11.sp,
-                        fontWeight: FontWeight.bold,
-                        color: ThemeHelper.of(context).textSecondary,
+                    Flexible(
+                      child: Text(
+                        match.status.toUpperCase(),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 11.sp,
+                          fontWeight: FontWeight.bold,
+                          color: ThemeHelper.of(context).textSecondary,
+                        ),
                       ),
                     ),
-                  Text(
-                    match.matchType,
-                    style: TextStyle(fontSize: 12.sp, color: ThemeHelper.of(context).textSecondary),
+                  SizedBox(width: 8.w),
+                  Flexible(
+                    child: Text(
+                      match.matchType,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 12.sp, color: ThemeHelper.of(context).textSecondary),
+                    ),
                   ),
                 ],
               ),
@@ -202,23 +211,30 @@ class _LiveFeedScreenState extends State<LiveFeedScreen>
                       children: [
                         Text(
                           match.team1Name,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
                           style: TextStyle(
                             fontWeight: FontWeight.bold,
                             fontSize: 16.sp,
                           ),
                         ),
                         SizedBox(height: 4.h),
-                        Text(
-                          '${match.team1Score.runs}/${match.team1Score.wickets} (${match.team1Score.overs.toStringAsFixed(1)})',
-                          style: TextStyle(
-                            fontSize: 18.sp,
-                            fontWeight: FontWeight.bold,
-                            color: match.currentBattingTeam == 'team1' ? AppTheme.primaryOrange : ThemeHelper.of(context).textSecondary,
+                        FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment.centerLeft,
+                          child: Text(
+                            '${match.team1Score.runs}/${match.team1Score.wickets} (${match.team1Score.overs.toStringAsFixed(1)})',
+                            style: TextStyle(
+                              fontSize: 18.sp,
+                              fontWeight: FontWeight.bold,
+                              color: match.currentBattingTeam == 'team1' ? AppTheme.primaryOrange : ThemeHelper.of(context).textSecondary,
+                            ),
                           ),
                         ),
                       ],
                     ),
                   ),
+                  SizedBox(width: 8.w),
                   Container(
                     padding: EdgeInsets.all(8.w),
                     decoration: BoxDecoration(
@@ -227,24 +243,32 @@ class _LiveFeedScreenState extends State<LiveFeedScreen>
                     ),
                     child: const Text('vs', style: TextStyle(fontWeight: FontWeight.bold)),
                   ),
+                  SizedBox(width: 8.w),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.end,
                       children: [
                         Text(
                           match.team2Name,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          textAlign: TextAlign.end,
                           style: TextStyle(
                             fontWeight: FontWeight.bold,
                             fontSize: 16.sp,
                           ),
                         ),
                         SizedBox(height: 4.h),
-                        Text(
-                          '${match.team2Score.runs}/${match.team2Score.wickets} (${match.team2Score.overs.toStringAsFixed(1)})',
-                          style: TextStyle(
-                            fontSize: 18.sp,
-                            fontWeight: FontWeight.bold,
-                            color: match.currentBattingTeam == 'team2' ? AppTheme.primaryOrange : ThemeHelper.of(context).textSecondary,
+                        FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment.centerRight,
+                          child: Text(
+                            '${match.team2Score.runs}/${match.team2Score.wickets} (${match.team2Score.overs.toStringAsFixed(1)})',
+                            style: TextStyle(
+                              fontSize: 18.sp,
+                              fontWeight: FontWeight.bold,
+                              color: match.currentBattingTeam == 'team2' ? AppTheme.primaryOrange : ThemeHelper.of(context).textSecondary,
+                            ),
                           ),
                         ),
                       ],
@@ -258,17 +282,24 @@ class _LiveFeedScreenState extends State<LiveFeedScreen>
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Row(
-                    children: [
-                      Icon(Icons.location_on, size: 14.sp, color: ThemeHelper.of(context).textSecondary),
-                      SizedBox(width: 4.w),
-                      Text(
-                        match.ground,
-                        style: TextStyle(fontSize: 12.sp, color: ThemeHelper.of(context).textSecondary),
-                      ),
-                    ],
+                  Expanded(
+                    child: Row(
+                      children: [
+                        Icon(Icons.location_on, size: 14.sp, color: ThemeHelper.of(context).textSecondary),
+                        SizedBox(width: 4.w),
+                        Flexible(
+                          child: Text(
+                            match.ground,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(fontSize: 12.sp, color: ThemeHelper.of(context).textSecondary),
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
-                  if (isLive)
+                  if (isLive) ...[
+                    SizedBox(width: 8.w),
                     Text(
                       'Over ${match.currentOver}.${match.currentBall}',
                       style: TextStyle(
@@ -277,6 +308,7 @@ class _LiveFeedScreenState extends State<LiveFeedScreen>
                         color: AppTheme.primaryOrange,
                       ),
                     ),
+                  ],
                 ],
               ),
 

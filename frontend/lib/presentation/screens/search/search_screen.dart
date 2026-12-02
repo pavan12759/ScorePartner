@@ -127,9 +127,9 @@ class _SearchScreenState extends State<SearchScreen> with SingleTickerProviderSt
                       dividerColor: Colors.transparent,
                       labelStyle: TextStyle(fontWeight: FontWeight.w600, fontSize: 14.sp),
                       tabs: const [
-                        Tab(text: 'Tournaments'),
-                        Tab(text: 'Players'),
-                        Tab(text: 'Matches'),
+                        Tab(child: FittedBox(fit: BoxFit.scaleDown, child: Text('Tournaments', maxLines: 1))),
+                        Tab(child: FittedBox(fit: BoxFit.scaleDown, child: Text('Players', maxLines: 1))),
+                        Tab(child: FittedBox(fit: BoxFit.scaleDown, child: Text('Matches', maxLines: 1))),
                       ],
                     ),
                   ),

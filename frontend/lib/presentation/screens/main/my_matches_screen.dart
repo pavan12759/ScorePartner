@@ -6,6 +6,7 @@ import 'package:intl/intl.dart';
 import '../../../../data/models/match_model.dart';
 import '../../../../data/models/team_model.dart';
 import '../../../../data/services/firebase_data_service.dart';
+import '../../../../data/services/test_match_engine.dart';
 import '../matches/match_detail_screen.dart';
 import '../tournament/tournament_details_screen.dart';
 import '../teams/team_details_screen.dart';
@@ -375,14 +376,19 @@ class _MyMatchesScreenState extends State<MyMatchesScreen> {
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Text(
-                    '${teams.length} ${teams.length == 1 ? "Team" : "Teams"}',
-                    style: TextStyle(
-                      fontSize: 14.sp,
-                      fontWeight: FontWeight.w600,
-                      color: ThemeHelper.of(context).textSecondary,
+                  Flexible(
+                    child: Text(
+                      '${teams.length} ${teams.length == 1 ? "Team" : "Teams"}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 14.sp,
+                        fontWeight: FontWeight.w600,
+                        color: ThemeHelper.of(context).textSecondary,
+                      ),
                     ),
                   ),
+                  SizedBox(width: 8.w),
                   InkWell(
                     onTap: _navigateToCreateTeam,
                     borderRadius: BorderRadius.circular(20.r),
@@ -606,58 +612,67 @@ class _MyMatchesScreenState extends State<MyMatchesScreen> {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Row(
-                      children: [
-                        if (isCaptain)
-                          Container(
-                            padding: EdgeInsets.symmetric(horizontal: 8.w, vertical: 3.h),
-                            decoration: BoxDecoration(
-                              color: AppTheme.primaryOrange.withOpacity(0.12),
-                              borderRadius: BorderRadius.circular(8.r),
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(Icons.star, size: 12.sp, color: AppTheme.primaryOrange),
-                                SizedBox(width: 4.w),
-                                Text(
-                                  'Captain',
-                                  style: TextStyle(
-                                    fontSize: 11.sp,
-                                    fontWeight: FontWeight.bold,
-                                    color: AppTheme.primaryOrange,
+                    Expanded(
+                      child: Row(
+                        children: [
+                          if (isCaptain)
+                            Container(
+                              padding: EdgeInsets.symmetric(horizontal: 8.w, vertical: 3.h),
+                              decoration: BoxDecoration(
+                                color: AppTheme.primaryOrange.withOpacity(0.12),
+                                borderRadius: BorderRadius.circular(8.r),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(Icons.star, size: 12.sp, color: AppTheme.primaryOrange),
+                                  SizedBox(width: 4.w),
+                                  Text(
+                                    'Captain',
+                                    style: TextStyle(
+                                      fontSize: 11.sp,
+                                      fontWeight: FontWeight.bold,
+                                      color: AppTheme.primaryOrange,
+                                    ),
                                   ),
+                                ],
+                              ),
+                            )
+                          else if (isPlayer)
+                            Flexible(
+                              child: Container(
+                                padding: EdgeInsets.symmetric(horizontal: 8.w, vertical: 3.h),
+                                decoration: BoxDecoration(
+                                  color: Colors.blue.withOpacity(0.12),
+                                  borderRadius: BorderRadius.circular(8.r),
                                 ),
-                              ],
-                            ),
-                          )
-                        else if (isPlayer)
-                          Container(
-                            padding: EdgeInsets.symmetric(horizontal: 8.w, vertical: 3.h),
-                            decoration: BoxDecoration(
-                              color: Colors.blue.withOpacity(0.12),
-                              borderRadius: BorderRadius.circular(8.r),
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(Icons.sports_cricket, size: 12.sp, color: Colors.blue),
-                                SizedBox(width: 4.w),
-                                Text(
-                                  playerMembership.role.isNotEmpty
-                                      ? 'Player • ${playerMembership.role}'
-                                      : 'Player',
-                                  style: TextStyle(
-                                    fontSize: 11.sp,
-                                    fontWeight: FontWeight.bold,
-                                    color: Colors.blue,
-                                  ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(Icons.sports_cricket, size: 12.sp, color: Colors.blue),
+                                    SizedBox(width: 4.w),
+                                    Flexible(
+                                      child: Text(
+                                        playerMembership.role.isNotEmpty
+                                            ? 'Player • ${playerMembership.role}'
+                                            : 'Player',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontSize: 11.sp,
+                                          fontWeight: FontWeight.bold,
+                                          color: Colors.blue,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
                                 ),
-                              ],
+                              ),
                             ),
-                          ),
-                      ],
+                        ],
+                      ),
                     ),
+                    SizedBox(width: 8.w),
                     Text(
                       '${team.players.length} Players',
                       style: TextStyle(
@@ -848,9 +863,13 @@ class _MyMatchesScreenState extends State<MyMatchesScreen> {
                         borderRadius: BorderRadius.circular(100.r),
                       ),
                       child: Text(
-                        match.oversPerSide > 0 
-                            ? '${match.matchFormat.isNotEmpty ? match.matchFormat : "Match"} • ${match.oversPerSide} Ov'
-                            : (match.matchFormat.isNotEmpty ? match.matchFormat : 'Match'),
+                        match.matchFormat == 'Test'
+                            ? (isLive
+                                ? 'Test • ${TestMatchEngine.daySessionLabel(match)}'
+                                : 'Test • ${match.matchDurationDays}-Day')
+                            : (match.oversPerSide > 0 
+                                ? '${match.matchFormat.isNotEmpty ? match.matchFormat : "Match"} • ${match.oversPerSide} Ov'
+                                : (match.matchFormat.isNotEmpty ? match.matchFormat : 'Match')),
                         style: TextStyle(
                           fontSize: 10.sp,
                           fontWeight: FontWeight.w600,
@@ -899,6 +918,8 @@ class _MyMatchesScreenState extends State<MyMatchesScreen> {
                     children: [
                       // Team 1 Row
                       _buildMatchTeamScoreRow(
+                        match: match,
+                        teamKey: 'team1',
                         teamId: match.team1Id,
                         teamName: match.team1Name,
                         score: match.team1Score,
@@ -916,6 +937,8 @@ class _MyMatchesScreenState extends State<MyMatchesScreen> {
                       ),
                       // Team 2 Row
                       _buildMatchTeamScoreRow(
+                        match: match,
+                        teamKey: 'team2',
                         teamId: match.team2Id,
                         teamName: match.team2Name,
                         score: match.team2Score,
@@ -1026,6 +1049,8 @@ class _MyMatchesScreenState extends State<MyMatchesScreen> {
   }
 
   Widget _buildMatchTeamScoreRow({
+    required MatchModel match,
+    required String teamKey,
     required String teamId,
     required String teamName,
     required TeamScore score,
@@ -1034,6 +1059,13 @@ class _MyMatchesScreenState extends State<MyMatchesScreen> {
     required bool isWinner,
   }) {
     final th = ThemeHelper.of(context);
+    final isTest = match.matchFormat == 'Test';
+    final testInns = isTest
+        ? TestMatchEngine.resolveInnings(match).where((i) => i.teamKey == teamKey).toList()
+        : const <TestInningsData>[];
+    final hasAnyPlay = isTest
+        ? (testInns.isNotEmpty || isBatting || score.runs > 0 || score.wickets > 0 || score.overs > 0)
+        : (isBatting || score.runs > 0 || score.wickets > 0 || score.overs > 0.0);
     return FutureBuilder<TeamModel?>(
       future: _getTeam(teamId),
       builder: (context, snapshot) {
@@ -1131,7 +1163,7 @@ class _MyMatchesScreenState extends State<MyMatchesScreen> {
                         color: th.textSecondary,
                       ),
                     )
-                  : (!isBatting && score.runs == 0 && score.wickets == 0 && score.overs == 0.0)
+                  : !hasAnyPlay
                       ? Text(
                           'Yet to bat',
                           style: TextStyle(
@@ -1141,30 +1173,57 @@ class _MyMatchesScreenState extends State<MyMatchesScreen> {
                             color: th.textSecondary.withOpacity(0.85),
                           ),
                         )
-                      : Row(
-                          mainAxisSize: MainAxisSize.min,
-                          crossAxisAlignment: CrossAxisAlignment.baseline,
-                          textBaseline: TextBaseline.alphabetic,
-                          children: [
-                            Text(
-                              '${score.runs}/${score.wickets}',
-                              style: TextStyle(
-                                fontSize: 16.sp,
-                                fontWeight: FontWeight.w800,
-                                color: isWinner ? (th.isDark ? Colors.amberAccent : AppTheme.primaryOrange) : th.textPrimary,
-                              ),
+                      : isTest
+                          ? Row(
+                              mainAxisSize: MainAxisSize.min,
+                              crossAxisAlignment: CrossAxisAlignment.baseline,
+                              textBaseline: TextBaseline.alphabetic,
+                              children: [
+                                Text(
+                                  TestMatchEngine.groupedTeamScoreDisplay(match, teamKey),
+                                  style: TextStyle(
+                                    fontSize: 15.sp,
+                                    fontWeight: FontWeight.w800,
+                                    color: isWinner ? (th.isDark ? Colors.amberAccent : AppTheme.primaryOrange) : th.textPrimary,
+                                  ),
+                                ),
+                                if (isBatting) ...[
+                                  SizedBox(width: 5.w),
+                                  Text(
+                                    '(${score.oversDisplay} ov)',
+                                    style: TextStyle(
+                                      fontSize: 11.sp,
+                                      fontWeight: FontWeight.w500,
+                                      color: th.textSecondary,
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            )
+                          : Row(
+                              mainAxisSize: MainAxisSize.min,
+                              crossAxisAlignment: CrossAxisAlignment.baseline,
+                              textBaseline: TextBaseline.alphabetic,
+                              children: [
+                                Text(
+                                  score.scoreDisplay,
+                                  style: TextStyle(
+                                    fontSize: 16.sp,
+                                    fontWeight: FontWeight.w800,
+                                    color: isWinner ? (th.isDark ? Colors.amberAccent : AppTheme.primaryOrange) : th.textPrimary,
+                                  ),
+                                ),
+                                SizedBox(width: 5.w),
+                                Text(
+                                  '(${score.oversDisplay} ov)',
+                                  style: TextStyle(
+                                    fontSize: 11.sp,
+                                    fontWeight: FontWeight.w500,
+                                    color: th.textSecondary,
+                                  ),
+                                ),
+                              ],
                             ),
-                            SizedBox(width: 5.w),
-                            Text(
-                              '(${score.overs} ov)',
-                              style: TextStyle(
-                                fontSize: 11.sp,
-                                fontWeight: FontWeight.w500,
-                                color: th.textSecondary,
-                              ),
-                            ),
-                          ],
-                        ),
             ),
           ],
         );
@@ -1179,7 +1238,9 @@ class _MyMatchesScreenState extends State<MyMatchesScreen> {
 
     if (isLive) {
       color = AppTheme.primaryOrange;
-      if (match.currentInnings == 2 && match.target != null && match.target! > 0) {
+      if (match.matchFormat == 'Test') {
+        message = TestMatchEngine.computeSituation(match).headline;
+      } else if (match.currentInnings == 2 && match.target != null && match.target! > 0) {
         final runsReq = match.runsRequired;
         final ballsRem = match.ballsRemaining;
         if (runsReq <= 0) {
@@ -1197,18 +1258,24 @@ class _MyMatchesScreenState extends State<MyMatchesScreen> {
       icon = Icons.sports_cricket_outlined;
     } else if (isCompleted) {
       color = const Color(0xFF2E7D32);
-      final winner = match.winnerTeam;
-      final margin = match.winningMargin;
-      if (winner == 'Match Tied') {
-        message = 'Match Tied';
-      } else if (winner != null && winner.isNotEmpty) {
-        message = margin.isNotEmpty ? '$winner won by $margin' : '$winner won';
-      } else if (match.result != null && match.result!.winner.isNotEmpty) {
-        message = match.result!.margin.isNotEmpty 
-            ? '${match.result!.winner} won by ${match.result!.margin}' 
-            : '${match.result!.winner} won';
+      if (match.matchFormat == 'Test') {
+        message = TestMatchEngine.formatMatchResult(match);
       } else {
-        message = 'Match Completed';
+        final winner = match.winnerTeam;
+        final margin = match.winningMargin;
+        if (winner == 'Match Tied') {
+          message = 'Match Tied';
+        } else if (winner == 'Match Drawn') {
+          message = 'Match Drawn';
+        } else if (winner != null && winner.isNotEmpty) {
+          message = margin.isNotEmpty ? '$winner won by $margin' : '$winner won';
+        } else if (match.result != null && match.result!.winner.isNotEmpty) {
+          message = match.result!.margin.isNotEmpty 
+              ? '${match.result!.winner} won by ${match.result!.margin}' 
+              : '${match.result!.winner} won';
+        } else {
+          message = 'Match Completed';
+        }
       }
       icon = Icons.emoji_events_rounded;
     } else {
@@ -1742,11 +1809,15 @@ class _MyMatchesScreenState extends State<MyMatchesScreen> {
               padding: EdgeInsets.all(20.w),
               child: Row(
                 children: [
-                  Text(
-                    'Notifications',
-                    style: TextStyle(fontSize: 20.sp, fontWeight: FontWeight.bold),
+                  Expanded(
+                    child: Text(
+                      'Notifications',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 20.sp, fontWeight: FontWeight.bold),
+                    ),
                   ),
-                  const Spacer(),
+                  SizedBox(width: 8.w),
                   TextButton(
                     onPressed: () {},
                     child: Text('Mark all read', style: TextStyle(color: AppTheme.primaryOrange)),
