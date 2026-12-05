@@ -1,13 +1,14 @@
-const admin = require('firebase-admin');
+const { initializeApp, cert } = require('firebase-admin/app');
+const { getFirestore } = require('firebase-admin/firestore');
 
 // Ensure you have a service account key or rely on default credentials if running locally
 const serviceAccount = require('./serviceAccountKey.json');
 
-admin.initializeApp({
-    credential: admin.credential.cert(serviceAccount)
+const app = initializeApp({
+    credential: cert(serviceAccount)
 });
 
-const db = admin.firestore();
+const db = getFirestore(app);
 
 async function checkMatches() {
     console.log("Fetching a match...");

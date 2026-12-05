@@ -1,7 +1,7 @@
 const express = require('express');
 const jwt = require('jsonwebtoken');
 const bcrypt = require('bcryptjs');
-const { db, admin } = require('../config/firebase');
+const { db, auth: firebaseAuth } = require('../config/firebase');
 const { auth } = require('../middleware/auth');
 const rateLimit = require('express-rate-limit');
 const { msg91Service, formatPhoneE164 } = require('../services/msg91-service');
@@ -310,11 +310,11 @@ router.post('/otp/verify', otpLimiter, async (req, res) => {
         // 2. Find or create Firebase Auth user
         let firebaseUser = null;
         try {
-            firebaseUser = await admin.auth().getUserByPhoneNumber(e164Phone);
+            firebaseUser = await firebaseAuth.getUserByPhoneNumber(e164Phone);
         } catch (err) {
             if (err.code === 'auth/user-not-found') {
                 try {
-                    firebaseUser = await admin.auth().createUser({
+                    firebaseUser = await firebaseAuth.createUser({
                         phoneNumber: e164Phone,
                     });
                     console.log(`✅ Created new Firebase Auth user for ${e164Phone}`);
@@ -390,7 +390,7 @@ router.post('/otp/verify', otpLimiter, async (req, res) => {
         let customToken = null;
         if (uid) {
             try {
-                customToken = await admin.auth().createCustomToken(uid);
+                customToken = await firebaseAuth.createCustomToken(uid);
             } catch (tokenErr) {
                 console.warn('⚠️ Custom token creation skipped/failed:', tokenErr.message);
             }
@@ -439,11 +439,11 @@ router.post('/otp/verify-token', otpLimiter, async (req, res) => {
         // 2. Find or create Firebase Auth user
         let firebaseUser = null;
         try {
-            firebaseUser = await admin.auth().getUserByPhoneNumber(e164Phone);
+            firebaseUser = await firebaseAuth.getUserByPhoneNumber(e164Phone);
         } catch (err) {
             if (err.code === 'auth/user-not-found') {
                 try {
-                    firebaseUser = await admin.auth().createUser({
+                    firebaseUser = await firebaseAuth.createUser({
                         phoneNumber: e164Phone,
                     });
                 } catch (createErr) {
@@ -515,7 +515,7 @@ router.post('/otp/verify-token', otpLimiter, async (req, res) => {
         let customToken = null;
         if (uid) {
             try {
-                customToken = await admin.auth().createCustomToken(uid);
+                customToken = await firebaseAuth.createCustomToken(uid);
             } catch (tokenErr) {
                 console.warn('⚠️ Custom token creation warning:', tokenErr.message);
             }

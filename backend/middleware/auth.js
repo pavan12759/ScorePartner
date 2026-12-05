@@ -1,4 +1,4 @@
-const { admin, db } = require('../config/firebase');
+const { db, auth: firebaseAuth } = require('../config/firebase');
 const jwt = require('jsonwebtoken');
 
 async function loadUser(uid, decodedToken = {}) {
@@ -23,7 +23,7 @@ async function loadUser(uid, decodedToken = {}) {
 
 async function verifyToken(token) {
     try {
-        const decodedToken = await admin.auth().verifyIdToken(token);
+        const decodedToken = await firebaseAuth.verifyIdToken(token);
         return loadUser(decodedToken.uid, decodedToken);
     } catch (firebaseError) {
         if (!process.env.JWT_SECRET) {

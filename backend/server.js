@@ -7,7 +7,7 @@ const { Server } = require('socket.io');
 require('dotenv').config();
 
 // Initialize Firebase
-const { db, auth, admin } = require('./config/firebase');
+const { db, auth } = require('./config/firebase');
 const jwt = require('jsonwebtoken');
 
 // Initialize Express
@@ -154,7 +154,7 @@ async function verifySocketToken(token) {
 
   try {
     // Try Firebase ID token first
-    const decodedToken = await admin.auth().verifyIdToken(token);
+    const decodedToken = await auth.verifyIdToken(token);
     return { uid: decodedToken.uid, email: decodedToken.email || '' };
   } catch (firebaseError) {
     // Fallback to custom JWT

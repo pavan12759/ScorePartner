@@ -1,6 +1,6 @@
 const express = require('express');
 const router = express.Router();
-const admin = require('firebase-admin');
+const { db, messaging } = require('../config/firebase');
 const { auth } = require('../middleware/auth');
 const rateLimit = require('express-rate-limit');
 
@@ -53,7 +53,7 @@ router.post('/send', auth, notificationLimiter, async (req, res) => {
             tokens, // Multicast message
         });
 
-        const response = await admin.messaging().sendEachForMulticast(payload);
+        const response = await messaging.sendEachForMulticast(payload);
 
         console.log(`Successfully sent ${response.successCount} messages`);
         if (response.failureCount > 0) {
@@ -88,7 +88,6 @@ router.post('/match-start', auth, async (req, res) => {
             return res.status(400).json({ error: 'matchId and playerIds array are required' });
         }
 
-        const db = admin.firestore();
         const tokens = new Set(); // Use Set to avoid duplicate notifications to same device
 
         // For each player, find their followers
@@ -126,7 +125,7 @@ router.post('/match-start', auth, async (req, res) => {
             tokens: tokensArray,
         });
 
-        const response = await admin.messaging().sendEachForMulticast(payload);
+        const response = await messaging.sendEachForMulticast(payload);
 
         console.log(`Match start notifications sent. Success: ${response.successCount}, Failed: ${response.failureCount}`);
 
