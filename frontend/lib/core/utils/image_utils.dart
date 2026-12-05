@@ -5,6 +5,16 @@ import 'package:flutter/material.dart';
 class ImageUtils {
   static final Map<String, Uint8List> _base64Cache = {};
 
+  /// Decodes and caches bytes from a base64 `data:` URI; returns null on failure.
+  static Uint8List? decodeBase64DataUrl(String dataUrl) {
+    try {
+      final base64Str = dataUrl.split(',').last.trim();
+      return _base64Cache.putIfAbsent(base64Str, () => base64Decode(base64Str));
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// Returns an ImageProvider that globally caches decoded base64 bytes
   static ImageProvider getProfileImageProvider(String url, {String fallbackAsset = 'assets/images/default_avatar.png'}) {
     if (url.isEmpty) {
@@ -12,17 +22,8 @@ class ImageUtils {
     }
     
     if (url.trim().startsWith('data:')) {
-      try {
-        final base64Str = url.split(',').last.trim();
-        if (_base64Cache.containsKey(base64Str)) {
-          return MemoryImage(_base64Cache[base64Str]!);
-        }
-        final bytes = base64Decode(base64Str);
-        _base64Cache[base64Str] = bytes;
-        return MemoryImage(bytes);
-      } catch (_) {
-        return AssetImage(fallbackAsset);
-      }
+      final bytes = decodeBase64DataUrl(url);
+      return bytes != null ? MemoryImage(bytes) : AssetImage(fallbackAsset);
     }
     return NetworkImage(url);
   }
@@ -34,20 +35,16 @@ class ImageUtils {
     }
     
     if (url.trim().startsWith('data:')) {
-      try {
-        final base64Str = url.split(',').last.trim();
-        if (!_base64Cache.containsKey(base64Str)) {
-          _base64Cache[base64Str] = base64Decode(base64Str);
-        }
-        return Image.memory(
-          _base64Cache[base64Str]!,
-          width: size,
-          height: size,
-          fit: BoxFit.cover,
-        );
-      } catch (_) {
+      final bytes = decodeBase64DataUrl(url);
+      if (bytes == null) {
         return Icon(fallbackIcon, size: size * 0.5, color: fallbackColor);
       }
+      return Image.memory(
+        bytes,
+        width: size,
+        height: size,
+        fit: BoxFit.cover,
+      );
     }
     
     return Image.network(

@@ -13,6 +13,7 @@
     <uses-permission android:name="android.permission.VIBRATE"/>
     <uses-permission android:name="android.permission.WAKE_LOCK"/>
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <application
         android:label="ScorePartner"
         android:name="${applicationName}"
@@ -23,6 +24,9 @@
         <meta-data
             android:name="com.google.android.geo.API_KEY"
             android:value="AIzaSyBtTSPe_sYeFGhxyLkyE3QH8Bc8ykYV37o"/>
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_channel_id"
+            android:value="scorepartner_alerts"/>
         <activity
             android:name=".MainActivity"
             android:exported="true"

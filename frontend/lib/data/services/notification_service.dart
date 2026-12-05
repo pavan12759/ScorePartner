@@ -1,11 +1,108 @@
+import 'dart:async' show StreamSubscription;
+import 'package:audioplayers/audioplayers.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/material.dart';
+import '../models/notification_model.dart';
 import 'firebase_data_service.dart';
 import '../../core/theme/app_theme.dart';
 import '../../presentation/screens/profile/player_profile_screen.dart';
 import '../../presentation/screens/matches/match_detail_screen.dart';
 import '../../presentation/screens/teams/join_requests_screen.dart';
 import '../../presentation/screens/teams/team_details_screen.dart';
+import '../../presentation/screens/tournament/tournament_details_screen.dart';
+import '../../presentation/screens/tournament/tournament_join_requests_screen.dart';
+
+enum NotificationRouteKind {
+  playerProfile,
+  matchDetail,
+  teamJoinRequests,
+  tournamentJoinRequests,
+  teamDetails,
+  tournamentDetails,
+}
+
+class NotificationRouteTarget {
+  final NotificationRouteKind kind;
+  final String id;
+
+  const NotificationRouteTarget(this.kind, this.id);
+}
+
+NotificationRouteTarget? resolveNotificationRouteTarget(
+  String type,
+  Map<String, dynamic> data,
+) {
+  final tournamentId = data['tournamentId']?.toString() ?? '';
+  final teamId = data['teamId']?.toString() ?? '';
+  final matchId = (data['matchId'] ?? data['match_id'])?.toString() ?? '';
+  final followerId = data['followerId']?.toString() ?? '';
+
+  switch (type) {
+    case 'follow':
+      return followerId.isNotEmpty
+          ? NotificationRouteTarget(NotificationRouteKind.playerProfile, followerId)
+          : null;
+    case 'matchStart':
+    case 'achievement':
+      return matchId.isNotEmpty
+          ? NotificationRouteTarget(NotificationRouteKind.matchDetail, matchId)
+          : null;
+    case 'teamJoinRequest':
+    case 'tournamentJoinRequest':
+      if (tournamentId.isNotEmpty) {
+        return NotificationRouteTarget(
+          NotificationRouteKind.tournamentJoinRequests,
+          tournamentId,
+        );
+      }
+      if (teamId.isNotEmpty) {
+        return NotificationRouteTarget(
+          NotificationRouteKind.teamJoinRequests,
+          teamId,
+        );
+      }
+      return null;
+    case 'teamJoinAccepted':
+    case 'teamJoinRejected':
+    case 'tournamentJoinAccepted':
+    case 'tournamentJoinRejected':
+      if (tournamentId.isNotEmpty) {
+        return NotificationRouteTarget(
+          NotificationRouteKind.tournamentDetails,
+          tournamentId,
+        );
+      }
+      if (teamId.isNotEmpty) {
+        return NotificationRouteTarget(
+          NotificationRouteKind.teamDetails,
+          teamId,
+        );
+      }
+      return null;
+    default:
+      return null;
+  }
+}
+
+bool collectNewUnreadNotification(
+  Set<String> knownIds,
+  Iterable<NotificationModel> notifications, {
+  required bool isInitialSnapshot,
+}) {
+  if (isInitialSnapshot) {
+    for (final n in notifications) {
+      knownIds.add(n.id);
+    }
+    return false;
+  }
+  bool hasNewUnread = false;
+  for (final n in notifications) {
+    if (knownIds.add(n.id) && !n.isRead) {
+      hasNewUnread = true;
+    }
+  }
+  return hasNewUnread;
+}
 
 class NotificationService {
   static final NotificationService _instance = NotificationService._internal();
@@ -17,12 +114,35 @@ class NotificationService {
   NotificationService._internal();
 
   final FirebaseMessaging _fcm = FirebaseMessaging.instance;
-  bool _initialized = false;
+  bool _listenersInitialized = false;
   String? _currentUserUid;
+  AudioPlayer? _soundPlayer;
+  DateTime? _lastSoundPlayedAt;
+  StreamSubscription<List<NotificationModel>>? _inAppNotifSub;
+  Set<String> _knownNotificationIds = {};
+  bool _hasInitialNotifSnapshot = false;
+
+  /// Plays the custom Fast Yorker Timber Smash notification alert (debounced).
+  Future<void> playNotificationSound() async {
+    final now = DateTime.now();
+    if (_lastSoundPlayedAt != null &&
+        now.difference(_lastSoundPlayedAt!).inMilliseconds < 1200) {
+      return;
+    }
+    _lastSoundPlayedAt = now;
+    try {
+      final player = _soundPlayer ??= AudioPlayer();
+      await player.stop();
+      await player.play(AssetSource('sounds/scorepartner_notification.wav'));
+    } catch (e) {
+      debugPrint('⚠️ Could not play notification sound: $e');
+    }
+  }
 
   /// Initialize Firebase Messaging
   Future<void> init(BuildContext context) async {
-    if (_initialized) return;
+    if (_listenersInitialized) return;
+    _listenersInitialized = true;
 
     // Request permissions for iOS and Web
     NotificationSettings settings = await _fcm.requestPermission(
@@ -50,6 +170,7 @@ class NotificationService {
 
       if (message.notification != null) {
         debugPrint('Message also contained a notification: ${message.notification}');
+        playNotificationSound();
 
         // Show local snackbar for foreground notification
         if (context.mounted) {
@@ -98,17 +219,30 @@ class NotificationService {
           _saveTokenToFirestore(_currentUserUid!, newToken);
        }
     });
-
-    _initialized = true;
   }
 
-  /// Called when user logs in to attach their FCM token to their account
-  /// Uses _initialized flag to prevent re-initialization on every auth state change
+  /// Called when user logs in to attach their FCM token and listen for new alerts
   Future<void> setupForUser(String uid) async {
-    // Prevent re-initialization if already set up for this session
-    if (_initialized && _currentUserUid == uid) return;
+    if (_currentUserUid == uid) return;
     _currentUserUid = uid;
-    _initialized = true;
+
+    _inAppNotifSub?.cancel();
+    _hasInitialNotifSnapshot = false;
+    _knownNotificationIds = {};
+    _inAppNotifSub = FirebaseDataService.instance.getNotifications(uid).listen(
+      (notifications) {
+        final isInitial = !_hasInitialNotifSnapshot;
+        _hasInitialNotifSnapshot = true;
+        if (collectNewUnreadNotification(
+          _knownNotificationIds,
+          notifications,
+          isInitialSnapshot: isInitial,
+        )) {
+          playNotificationSound();
+        }
+      },
+      onError: (e) => debugPrint('⚠️ Notification sound stream error: $e'),
+    );
 
     try {
       // Check permissions first to avoid the permission-blocked exception
@@ -130,8 +264,12 @@ class NotificationService {
     }
   }
 
-  /// Clean up token when user logs out
+  /// Clean up token and in-app sound listener when user logs out
   Future<void> clearUser() async {
+    await _inAppNotifSub?.cancel();
+    _inAppNotifSub = null;
+    _hasInitialNotifSnapshot = false;
+    _knownNotificationIds = {};
     if (_currentUserUid != null) {
        try {
          String? token = await _fcm.getToken();
@@ -149,89 +287,98 @@ class NotificationService {
     await FirebaseDataService.instance.saveFCMToken(uid, token);
   }
 
-  void _handleNotificationTap(BuildContext context, RemoteMessage message) async {
-     final data = message.data;
+  void _handleNotificationTap(BuildContext context, RemoteMessage message) {
+    final type = message.data['type']?.toString() ?? '';
+    handleNotificationData(context, type, message.data);
+  }
 
-     if (data['type'] == 'matchStart' || data['type'] == 'achievement') {
-        final matchId = data['matchId'] ?? data['match_id'];
-        if (matchId != null) {
-           Navigator.push(
-             context,
-             MaterialPageRoute(
-               builder: (context) => MatchDetailScreen(matchId: matchId),
-             ),
-           );
-        }
-     } else if (data['type'] == 'follow') {
-        final followerId = data['followerId'];
-        if (followerId != null) {
-          // Show loading indicator
-          showDialog(
-            context: context,
-            barrierDismissible: false,
-            builder: (context) => const Center(
-              child: CircularProgressIndicator(color: AppTheme.primaryOrange),
-            ),
-          );
+  /// Navigates from either a push notification or an in-app notification item.
+  Future<void> handleNotificationData(
+    BuildContext context,
+    String type,
+    Map<String, dynamic> data,
+  ) async {
+    final target = resolveNotificationRouteTarget(type, data);
+    if (target == null || !context.mounted) return;
 
-          try {
-            final userModel = await FirebaseDataService.instance.getUserById(followerId);
+    if (target.kind == NotificationRouteKind.matchDetail) {
+      Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => MatchDetailScreen(matchId: target.id),
+        ),
+      );
+      return;
+    }
 
-            if (context.mounted) {
-              Navigator.pop(context); // Hide loading indicator
-            }
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => const Center(
+        child: CircularProgressIndicator(color: AppTheme.primaryOrange),
+      ),
+    );
 
-            if (userModel != null && context.mounted) {
-               Navigator.push(
-                 context,
-                 MaterialPageRoute(
-                   builder: (context) => PlayerProfileScreen(player: userModel),
-                 ),
-               );
-            } else if (context.mounted) {
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text('Player profile no longer available')),
-              );
-            }
-          } catch (e) {
-            if (context.mounted) Navigator.pop(context);
+    try {
+      Widget? destination;
+      String notFoundMsg = 'Item no longer available';
+
+      switch (target.kind) {
+        case NotificationRouteKind.playerProfile:
+          final userModel = await FirebaseDataService.instance.getUserById(target.id);
+          notFoundMsg = 'Player profile no longer available';
+          if (userModel != null) {
+            destination = PlayerProfileScreen(player: userModel);
           }
-        }
-     } else if (data['type'] == 'teamJoinRequest') {
-        // Admin taps on a join request notification → go to join requests screen
-        final teamId = data['teamId'];
-        if (teamId != null && context.mounted) {
-          try {
-            final team = await FirebaseDataService.instance.getTeamById(teamId);
-            if (team != null && context.mounted) {
-              Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (context) => JoinRequestsScreen(
-                    teamId: team.id,
-                    teamName: team.name,
-                  ),
-                ),
-              );
-            }
-          } catch (_) {}
-        }
-     } else if (data['type'] == 'teamJoinAccepted' || data['type'] == 'teamJoinRejected') {
-        // Player taps on accepted/rejected notification → go to team details
-        final teamId = data['teamId'];
-        if (teamId != null && context.mounted) {
-          try {
-            final team = await FirebaseDataService.instance.getTeamById(teamId);
-            if (team != null && context.mounted) {
-              Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (context) => TeamDetailsScreen(team: team),
-                ),
-              );
-            }
-          } catch (_) {}
-        }
-     }
+          break;
+        case NotificationRouteKind.tournamentJoinRequests:
+          final tournament = await FirebaseDataService.instance.getTournamentById(target.id);
+          notFoundMsg = 'Tournament no longer available';
+          if (tournament != null) {
+            destination = TournamentJoinRequestsScreen(tournament: tournament);
+          }
+          break;
+        case NotificationRouteKind.teamJoinRequests:
+          final team = await FirebaseDataService.instance.getTeamById(target.id);
+          notFoundMsg = 'Team no longer available';
+          if (team != null) {
+            destination = JoinRequestsScreen(teamId: team.id, teamName: team.name);
+          }
+          break;
+        case NotificationRouteKind.tournamentDetails:
+          final tournament = await FirebaseDataService.instance.getTournamentById(target.id);
+          notFoundMsg = 'Tournament no longer available';
+          if (tournament != null) {
+            destination = TournamentDetailsScreen(tournament: tournament);
+          }
+          break;
+        case NotificationRouteKind.teamDetails:
+          final team = await FirebaseDataService.instance.getTeamById(target.id);
+          notFoundMsg = 'Team no longer available';
+          if (team != null) {
+            destination = TeamDetailsScreen(team: team);
+          }
+          break;
+        case NotificationRouteKind.matchDetail:
+          break;
+      }
+
+      if (context.mounted) {
+        Navigator.pop(context); // Hide loading indicator
+      }
+
+      if (destination != null && context.mounted) {
+        Navigator.push(
+          context,
+          MaterialPageRoute(builder: (_) => destination!),
+        );
+      } else if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(notFoundMsg)),
+        );
+      }
+    } catch (e) {
+      if (context.mounted) Navigator.pop(context);
+    }
   }
 }

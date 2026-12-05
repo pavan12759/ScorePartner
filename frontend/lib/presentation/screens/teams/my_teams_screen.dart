@@ -62,11 +62,12 @@ class _MyTeamsScreenState extends State<MyTeamsScreen> {
         return;
       }
 
-      // Fetch teams where user is captain
-      final captainTeams = await FirebaseDataService.instance.getUserTeams(userId);
-      
-      // Fetch teams where user is a player member
-      final playerTeams = await FirebaseDataService.instance.getTeamsWhereUserIsPlayer(userId, spPId);
+      // Fetch captain teams and member teams in parallel
+      final captainFuture = FirebaseDataService.instance.getUserTeams(userId);
+      final playerFuture = FirebaseDataService.instance.getTeamsWhereUserIsPlayer(userId, spPId);
+      await Future.wait([captainFuture, playerFuture]);
+      final captainTeams = await captainFuture;
+      final playerTeams = await playerFuture;
 
       // Merge and deduplicate
       final teamIds = <String>{};
@@ -89,8 +90,8 @@ class _MyTeamsScreenState extends State<MyTeamsScreen> {
         _isLoading = false;
       });
 
-      // Recalculate stats for all teams in the background, then refresh
-      _recalculateAllTeamStats(allTeams);
+      // Recalculate stats only for teams the user manages, without re-fetching teams
+      _recalculateAllTeamStats(allTeams, userId);
     } catch (e) {
       setState(() {
         _isLoading = false;
@@ -99,39 +100,36 @@ class _MyTeamsScreenState extends State<MyTeamsScreen> {
     }
   }
 
-  /// Recalculate stats for all teams from match history, then refresh the list
-  Future<void> _recalculateAllTeamStats(List<TeamModel> teams) async {
+  /// Recalculate stats for managed teams from match history, then update in-memory list
+  Future<void> _recalculateAllTeamStats(List<TeamModel> teams, String userId) async {
     final ds = FirebaseDataService.instance;
-    // Recalculate in parallel
-    await Future.wait(teams.map((t) => ds.recalculateTeamStats(t.id)));
+    final managedTeams = teams.where((t) => t.isManagedBy(userId)).toList();
+    if (managedTeams.isEmpty) return;
 
-    // Re-fetch updated teams so UI refreshes
+    final updatedList = await Future.wait(
+      managedTeams.map((t) => ds.recalculateTeamStats(t.id, existingTeam: t)),
+    );
     if (!mounted) return;
-    final authProvider = Provider.of<AuthProvider>(context, listen: false);
-    final userId = authProvider.user?.uid;
-    final spPId = authProvider.user?.spPId;
-    if (userId == null) return;
 
-    final captainTeams = await ds.getUserTeams(userId);
-    final playerTeams = await ds.getTeamsWhereUserIsPlayer(userId, spPId);
-
-    final teamIds = <String>{};
-    final allTeams = <TeamModel>[];
-    for (var team in [...captainTeams, ...playerTeams]) {
-      if (!teamIds.contains(team.id)) {
-        teamIds.add(team.id);
-        allTeams.add(team);
-      }
+    final updatedById = <String, ({int played, int won, int lost})>{};
+    for (var i = 0; i < managedTeams.length; i++) {
+      final res = updatedList[i];
+      if (res != null) updatedById[managedTeams[i].id] = res;
     }
-    allTeams.sort((a, b) => b.createdAt.compareTo(a.createdAt));
+    if (updatedById.isEmpty) return;
 
-    if (mounted) {
-      setState(() {
-        _teams = allTeams;
-        _currentUserId = userId;
-        _currentUserSpPId = spPId;
-      });
-    }
+    setState(() {
+      _teams = _teams.map((t) {
+        final s = updatedById[t.id];
+        return s == null
+            ? t
+            : t.copyWith(
+                matchesPlayed: s.played,
+                matchesWon: s.won,
+                matchesLost: s.lost,
+              );
+      }).toList();
+    });
   }
 
   List<TeamModel> get _filteredTeams {

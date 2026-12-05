@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart' show FirebaseAuth;
 import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
@@ -1450,52 +1451,68 @@ class FirebaseDataService {
     }
   }
 
-  /// Recalculate team stats from all completed matches
-  Future<void> recalculateTeamStats(String teamId) async {
+  /// Recalculate team stats from completed matches involving [teamId].
+  /// Returns the updated counts when modified, or null when skipped/unchanged.
+  Future<({int played, int won, int lost})?> recalculateTeamStats(
+    String teamId, {
+    TeamModel? existingTeam,
+  }) async {
     try {
-      if (teamId.isEmpty) return;
+      if (teamId.isEmpty) return null;
 
-      // Get all completed matches
-      final snapshot = await _db
+      final currentUid = FirebaseAuth.instance.currentUser?.uid;
+      if (currentUid == null) return null;
+
+      TeamModel? team = existingTeam;
+      if (team == null) {
+        final teamDoc = await _db.collection(teamsCollection).doc(teamId).get();
+        if (!teamDoc.exists || teamDoc.data() == null) return null;
+        team = TeamModel.fromMap({...teamDoc.data()!, 'id': teamDoc.id});
+      }
+
+      // Skip teams the signed-in user cannot update under Firestore security rules.
+      if (!team.isManagedBy(currentUid)) return null;
+
+      final team1Future = _db
           .collection(matchesCollection)
-          .where('status', isEqualTo: 'completed')
+          .where('team1Id', isEqualTo: teamId)
           .get();
+      final team2Future = _db
+          .collection(matchesCollection)
+          .where('team2Id', isEqualTo: teamId)
+          .get();
+      final results = await Future.wait([team1Future, team2Future]);
 
-      int played = 0;
-      int won = 0;
-      int lost = 0;
-
-      for (var doc in snapshot.docs) {
-        final data = doc.data();
-        final team1Id = data['team1Id'] ?? '';
-        final team2Id = data['team2Id'] ?? '';
-
-        // Check if this team played in this match
-        if (team1Id != teamId && team2Id != teamId) continue;
-
-        played++;
-
-        final winnerTeamId = data['winnerTeamId'] ?? '';
-        final winnerTeam = data['winnerTeam'] ?? '';
-
-        if (winnerTeam == 'Match Tied' || winnerTeamId == null || winnerTeamId == '') {
-          // Tie or no result — neither won nor lost
-        } else if (winnerTeamId == teamId) {
-          won++;
-        } else {
-          lost++;
+      final uniqueMatches = <String, Map<String, dynamic>>{};
+      for (final snapshot in results) {
+        for (final doc in snapshot.docs) {
+          uniqueMatches[doc.id] = doc.data();
         }
       }
 
+      final stats = TeamModel.computeMatchStats(teamId, uniqueMatches.values);
+      if (stats.played == team.matchesPlayed &&
+          stats.won == team.matchesWon &&
+          stats.lost == team.matchesLost) {
+        return null;
+      }
+
       await _db.collection(teamsCollection).doc(teamId).update({
-        'matchesPlayed': played,
-        'matchesWon': won,
-        'matchesLost': lost,
+        'matchesPlayed': stats.played,
+        'matchesWon': stats.won,
+        'matchesLost': stats.lost,
       });
 
-      debugPrint('✅ Recalculated stats for team $teamId: P=$played W=$won L=$lost');
+      debugPrint('✅ Recalculated stats for team $teamId: P=${stats.played} W=${stats.won} L=${stats.lost}');
+      return stats;
+    } on FirebaseException catch (e) {
+      if (e.code != 'permission-denied') {
+        debugPrint('❌ Error recalculating team stats: $e');
+      }
+      return null;
     } catch (e) {
       debugPrint('❌ Error recalculating team stats: $e');
+      return null;
     }
   }
 
@@ -1581,6 +1598,7 @@ class FirebaseDataService {
       final snapshot = await _db
           .collection(matchesCollection)
           .where('status', whereIn: ['live', 'scheduled'])
+          .limit(50)
           .get();
 
       final matches = snapshot.docs
@@ -2451,12 +2469,16 @@ class FirebaseDataService {
   }
 
   /// Get matches from tournaments where player is participating
-  Future<List<MatchModel>> getPlayerTournamentMatches(String userId, List<String> teamIds) async {
+  Future<List<MatchModel>> getPlayerTournamentMatches(
+    String userId,
+    List<String> teamIds, {
+    List<TournamentModel>? preloadedTournaments,
+  }) async {
     try {
       debugPrint('🔍 getPlayerTournamentMatches called for userId: $userId with ${teamIds.length} teams');
       
-      // First get all tournaments where player's teams are registered
-      final tournaments = await getPlayerTournaments(userId, teamIds);
+      // Reuse preloaded tournaments when caller already fetched them to avoid duplicate queries
+      final tournaments = preloadedTournaments ?? await getPlayerTournaments(userId, teamIds);
       debugPrint('📊 Found ${tournaments.length} tournaments for user teams');
       
       if (tournaments.isEmpty) return [];
@@ -4066,23 +4088,30 @@ class FirebaseDataService {
       // 3. Create the request
       final docRef = await _db.collection(tournamentJoinRequestsCollection).add(request.toMap());
 
-      // 4. Notify Tournament Organizer
-      await createNotification(
-        userId: tData['organizerId'],
-        notification: NotificationModel(
-          id: '',
-          userId: tData['organizerId'],
-          type: NotificationType.teamJoinRequest, // Reuse or create a new type if needed
-          title: 'New Tournament Registration Request',
-          body: '${request.teamName} has requested to join ${request.tournamentName}.',
-          data: {
-            'tournamentId': request.tournamentId,
-            'teamId': request.teamId,
-            'requestId': docRef.id,
-          },
-          createdAt: DateTime.now(),
-        ),
-      );
+      // 4. Notify Tournament Organizer and Co-Admins
+      final adminRecipients = <String>{
+        if (tData['organizerId'] != null && tData['organizerId'].toString().isNotEmpty)
+          tData['organizerId'].toString(),
+        ...List<String>.from(tData['adminIds'] ?? []).where((id) => id.isNotEmpty),
+      };
+      for (final recipientId in adminRecipients) {
+        await createNotification(
+          userId: recipientId,
+          notification: NotificationModel(
+            id: '',
+            userId: recipientId,
+            type: NotificationType.teamJoinRequest,
+            title: 'New Tournament Registration Request',
+            body: '${request.teamName} has requested to join ${request.tournamentName}.',
+            data: {
+              'tournamentId': request.tournamentId,
+              'teamId': request.teamId,
+              'requestId': docRef.id,
+            },
+            createdAt: DateTime.now(),
+          ),
+        );
+      }
 
       return null; // Success
     } catch (e) {

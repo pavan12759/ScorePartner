@@ -52,6 +52,7 @@ class _MatchDetailScreenState extends State<MatchDetailScreen>
 
   late AnimationController _pulseController;
   late Animation<double> _pulseAnimation;
+  late Stream<MatchModel?> _matchStream;
 
   // Tabs configuration
   List<String> get _tabs => [
@@ -69,6 +70,7 @@ class _MatchDetailScreenState extends State<MatchDetailScreen>
   @override
   void initState() {
     super.initState();
+    _matchStream = _dataService.streamMatch(widget.matchId);
     // Join viewer tracking for live matches
     ViewerService.instance.joinMatch(widget.matchId);
     _tabController = TabController(
@@ -92,6 +94,14 @@ class _MatchDetailScreenState extends State<MatchDetailScreen>
   }
 
   @override
+  void didUpdateWidget(covariant MatchDetailScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.matchId != widget.matchId) {
+      _matchStream = _dataService.streamMatch(widget.matchId);
+    }
+  }
+
+  @override
   void dispose() {
     // Leave viewer tracking
     ViewerService.instance.leaveMatch(widget.matchId);
@@ -106,7 +116,7 @@ class _MatchDetailScreenState extends State<MatchDetailScreen>
   Widget build(BuildContext context) {
     return Scaffold(
       body: StreamBuilder<MatchModel?>(
-        stream: _dataService.streamMatch(widget.matchId),
+        stream: _matchStream,
         builder: (context, snapshot) {
           if (snapshot.hasError) {
             return Center(child: Text('Error: ${snapshot.error}'));

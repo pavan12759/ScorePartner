@@ -13,6 +13,24 @@ const notificationLimiter = rateLimit({
     legacyHeaders: false,
 });
 
+const NOTIFICATION_CHANNEL_ID = 'scorepartner_alerts';
+const NOTIFICATION_SOUND = 'scorepartner_notification';
+
+function buildMulticastPayload({ title, body, data, tokens }) {
+    return {
+        notification: { title, body },
+        data: data || {},
+        android: {
+            priority: 'high',
+            notification: {
+                channelId: NOTIFICATION_CHANNEL_ID,
+                sound: NOTIFICATION_SOUND,
+            },
+        },
+        tokens,
+    };
+}
+
 // Ensure Firebase is initialized before this
 // Usually done in server.js via admin.initializeApp()
 
@@ -28,14 +46,12 @@ router.post('/send', auth, notificationLimiter, async (req, res) => {
             return res.status(400).json({ error: 'FCM tokens are required' });
         }
 
-        const payload = {
-            notification: {
-                title: title || 'New Notification',
-                body: body || 'You have a new update',
-            },
+        const payload = buildMulticastPayload({
+            title: title || 'New Notification',
+            body: body || 'You have a new update',
             data: data || {},
-            tokens: tokens, // Multicast message
-        };
+            tokens, // Multicast message
+        });
 
         const response = await admin.messaging().sendEachForMulticast(payload);
 
@@ -100,17 +116,15 @@ router.post('/match-start', auth, async (req, res) => {
         }
 
         // Send the push notification
-        const payload = {
-            notification: {
-                title: 'Match Started! 🏏',
-                body: `A player you follow is playing now: ${team1Name} vs ${team2Name}`,
-            },
+        const payload = buildMulticastPayload({
+            title: 'Match Started! 🏏',
+            body: `A player you follow is playing now: ${team1Name} vs ${team2Name}`,
             data: {
                 type: 'matchStart',
                 matchId: matchId,
             },
-            tokens: tokensArray
-        };
+            tokens: tokensArray,
+        });
 
         const response = await admin.messaging().sendEachForMulticast(payload);
 

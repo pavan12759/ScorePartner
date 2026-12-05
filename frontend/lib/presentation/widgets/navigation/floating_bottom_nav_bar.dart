@@ -1,4 +1,3 @@
-import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import '../../../../core/utils/app_responsive.dart';
@@ -75,11 +74,11 @@ class FloatingBottomNavBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
-    // iPhone-style liquid frosted glass colors
-    final defaultFrostedColor = isDark 
-        ? const Color(0xFF1E1E28).withOpacity(0.80) 
-        : Colors.white.withOpacity(0.78);
-    final bgColor = backgroundColor ?? defaultFrostedColor;
+    // High-opacity surface avoids expensive per-frame BackdropFilter blurs over scrolling lists.
+    final defaultBgColor = isDark
+        ? const Color(0xFF1E1E28).withValues(alpha: 0.96)
+        : Colors.white.withValues(alpha: 0.96);
+    final bgColor = backgroundColor ?? defaultBgColor;
     final activeBgColor = activeBackgroundColor ?? const Color(0xFFFF6B35);
     final activeIconCol = activeIconColor ?? Colors.white;
     final inactiveIconCol = inactiveIconColor ?? (isDark ? const Color(0xFFA0A0B4) : const Color(0xFF7A7A8E));
@@ -113,37 +112,34 @@ class FloatingBottomNavBar extends StatelessWidget {
       ),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(borderRadius),
-        child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
-          child: Container(
-            constraints: BoxConstraints(minHeight: adaptiveHeight),
-            padding: EdgeInsets.symmetric(horizontal: 4.w, vertical: 3.h),
-            decoration: BoxDecoration(
-              color: bgColor,
-              borderRadius: BorderRadius.circular(borderRadius),
-              border: Border.all(
-                color: isDark 
-                    ? Colors.white.withOpacity(0.12)
-                    : Colors.white.withOpacity(0.68),
-                width: 1.2,
-              ),
+        child: Container(
+          constraints: BoxConstraints(minHeight: adaptiveHeight),
+          padding: EdgeInsets.symmetric(horizontal: 4.w, vertical: 3.h),
+          decoration: BoxDecoration(
+            color: bgColor,
+            borderRadius: BorderRadius.circular(borderRadius),
+            border: Border.all(
+              color: isDark
+                  ? Colors.white.withValues(alpha: 0.12)
+                  : Colors.black.withValues(alpha: 0.06),
+              width: 1.2,
             ),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-              children: List.generate(
-                items.length,
-                (index) {
-                  final button = _NavItemButton(
-                    item: items[index],
-                    isActive: currentIndex == index,
-                    onTap: () => onTap(index),
-                    activeBackgroundColor: activeBgColor,
-                    activeIconColor: activeIconCol,
-                    inactiveIconColor: inactiveIconCol,
-                  );
-                  return currentIndex == index ? Flexible(child: button) : button;
-                },
-              ),
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+            children: List.generate(
+              items.length,
+              (index) {
+                final button = _NavItemButton(
+                  item: items[index],
+                  isActive: currentIndex == index,
+                  onTap: () => onTap(index),
+                  activeBackgroundColor: activeBgColor,
+                  activeIconColor: activeIconCol,
+                  inactiveIconColor: inactiveIconCol,
+                );
+                return currentIndex == index ? Flexible(child: button) : button;
+              },
             ),
           ),
         ),

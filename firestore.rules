@@ -51,7 +51,10 @@ service cloud.firestore {
       match /notifications/{notificationId} {
         allow read: if request.auth != null && request.auth.uid == userId;
         allow create: if request.auth != null; // Any authenticated user can send notifications (via backend)
-        allow update, delete: if false; // No client-side updates
+        allow update: if request.auth != null && request.auth.uid == userId
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['isRead'])
+          && request.resource.data.isRead is bool;
+        allow delete: if false; // No client-side deletes
       }
       
       // FCM Tokens Subcollection

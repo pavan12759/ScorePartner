@@ -1,6 +1,10 @@
 package com.scorepatner
 
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.content.Context
 import android.content.Intent
+import android.media.AudioAttributes
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
@@ -16,9 +20,38 @@ class MainActivity : FlutterActivity() {
     companion object {
         private const val CHANNEL = "com.scorepatner/floating_bubble"
         private const val OVERLAY_PERMISSION_REQUEST_CODE = 1234
+        private const val ALERT_CHANNEL_ID = "scorepartner_alerts"
     }
 
     private var pendingResult: MethodChannel.Result? = null
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        createNotificationAlertChannel()
+    }
+
+    private fun createNotificationAlertChannel() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        if (manager.getNotificationChannel(ALERT_CHANNEL_ID) != null) return
+
+        val soundUri = Uri.parse("android.resource://$packageName/${R.raw.scorepartner_notification}")
+        val audioAttributes = AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+            .build()
+
+        val channel = NotificationChannel(
+            ALERT_CHANNEL_ID,
+            "ScorePartner Notifications",
+            NotificationManager.IMPORTANCE_HIGH
+        ).apply {
+            description = "Match, team, and tournament notifications"
+            setSound(soundUri, audioAttributes)
+            enableVibration(true)
+        }
+        manager.createNotificationChannel(channel)
+    }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)

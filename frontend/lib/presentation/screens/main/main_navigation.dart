@@ -23,6 +23,8 @@ class MainNavigation extends StatefulWidget {
 class _MainNavigationState extends State<MainNavigation> with WidgetsBindingObserver {
   int _currentIndex = 0;
   late final AuthProvider _authProvider;
+  bool? _lastIsAuthenticated;
+  final List<bool> _visitedTabs = [true, false, false, false];
 
   @override
   void initState() {
@@ -59,34 +61,43 @@ class _MainNavigationState extends State<MainNavigation> with WidgetsBindingObse
   // Define the screens for each navigation item (4 tabs)
   // Profile tab shows LoginScreen if not authenticated
   List<Widget> _screens(bool isAuthenticated) => [
-    HomeScreen(),
-    SearchScreen(),
-    MyMatchesScreen(),
-    isAuthenticated ? ProfileScreen() : const LoginScreen(),
+    const HomeScreen(),
+    const SearchScreen(),
+    const MyMatchesScreen(),
+    isAuthenticated ? const ProfileScreen() : const LoginScreen(),
   ];
 
   @override
   Widget build(BuildContext context) {
     final isAuthenticated = context.watch<AuthProvider>().isAuthenticated;
+    if (_lastIsAuthenticated != isAuthenticated) {
+      _lastIsAuthenticated = isAuthenticated;
+      for (var i = 0; i < _visitedTabs.length; i++) {
+        _visitedTabs[i] = i == _currentIndex;
+      }
+    }
     final screens = _screens(isAuthenticated);
 
     return Scaffold(
       extendBody: true,
       backgroundColor: ThemeHelper.of(context).scaffoldBg,
       
-      body: AnimatedSwitcher(
-        duration: const Duration(milliseconds: 300),
-        child: IndexedStack(
-          key: ValueKey('$_currentIndex-$isAuthenticated'),
-          index: _currentIndex, 
-          children: screens,
+      body: IndexedStack(
+        key: ValueKey('tabs-$isAuthenticated'),
+        index: _currentIndex,
+        children: List.generate(
+          screens.length,
+          (i) => _visitedTabs[i] ? screens[i] : const SizedBox.shrink(),
         ),
       ),
 
       // Floating bottom navigation bar - 4 items
       bottomNavigationBar: FloatingBottomNavBar(
         currentIndex: _currentIndex,
-        onTap: (index) => setState(() => _currentIndex = index),
+        onTap: (index) => setState(() {
+          _visitedTabs[index] = true;
+          _currentIndex = index;
+        }),
         bottomMargin: 20,
         items: const [
           // Home

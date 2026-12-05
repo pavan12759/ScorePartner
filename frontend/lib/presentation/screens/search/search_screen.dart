@@ -31,6 +31,10 @@ class _SearchScreenState extends State<SearchScreen> with SingleTickerProviderSt
   late TabController _tabController;
   final TextEditingController _searchController = TextEditingController();
   String _searchQuery = '';
+  Timer? _searchDebounce;
+  Future<List<TournamentModel>>? _tournamentsFuture;
+  Future<List<UserModel>>? _playersFuture;
+  Future<List<MatchModel>>? _matchesFuture;
 
   @override
   void initState() {
@@ -40,9 +44,38 @@ class _SearchScreenState extends State<SearchScreen> with SingleTickerProviderSt
 
   @override
   void dispose() {
+    _searchDebounce?.cancel();
     _tabController.dispose();
     _searchController.dispose();
     super.dispose();
+  }
+
+  void _onSearchChanged(String value) {
+    _searchDebounce?.cancel();
+    final trimmed = value.trim();
+    if (trimmed.isEmpty) {
+      _applySearchQuery('');
+      return;
+    }
+    _searchDebounce = Timer(const Duration(milliseconds: 300), () {
+      if (mounted) _applySearchQuery(trimmed);
+    });
+  }
+
+  void _applySearchQuery(String query) {
+    if (_searchQuery == query) return;
+    setState(() {
+      _searchQuery = query;
+      if (query.isEmpty) {
+        _tournamentsFuture = null;
+        _playersFuture = null;
+        _matchesFuture = null;
+      } else {
+        _tournamentsFuture = FirebaseDataService.instance.searchTournaments(query);
+        _playersFuture = _searchPlayers(query);
+        _matchesFuture = FirebaseDataService.instance.searchMatches(query);
+      }
+    });
   }
 
   @override
@@ -88,7 +121,7 @@ class _SearchScreenState extends State<SearchScreen> with SingleTickerProviderSt
                     ),
                     child: TextField(
                       controller: _searchController,
-                      onChanged: (value) => setState(() => _searchQuery = value),
+                      onChanged: _onSearchChanged,
                       decoration: InputDecoration(
                         hintText: 'Search tournaments, players, matches...',
                         hintStyle: TextStyle(color: ThemeHelper.of(context).textSecondary, fontSize: 15.sp),
@@ -98,7 +131,8 @@ class _SearchScreenState extends State<SearchScreen> with SingleTickerProviderSt
                                 icon: Icon(Icons.clear, color: ThemeHelper.of(context).textSecondary),
                                 onPressed: () {
                                   _searchController.clear();
-                                  setState(() => _searchQuery = '');
+                                  _searchDebounce?.cancel();
+                                  _applySearchQuery('');
                                 },
                               )
                             : null,
@@ -160,7 +194,7 @@ class _SearchScreenState extends State<SearchScreen> with SingleTickerProviderSt
     }
 
     return FutureBuilder<List<TournamentModel>>(
-      future: FirebaseDataService.instance.searchTournaments(_searchQuery),
+      future: _tournamentsFuture,
       builder: (context, snapshot) {
         if (snapshot.connectionState == ConnectionState.waiting) {
           return ListView.builder(
@@ -323,7 +357,7 @@ class _SearchScreenState extends State<SearchScreen> with SingleTickerProviderSt
     }
 
     return FutureBuilder<List<UserModel>>(
-      future: _searchPlayers(_searchQuery),
+      future: _playersFuture,
       builder: (context, snapshot) {
         if (snapshot.connectionState == ConnectionState.waiting) {
           return ListView.builder(
@@ -502,7 +536,7 @@ class _SearchScreenState extends State<SearchScreen> with SingleTickerProviderSt
     }
 
     return FutureBuilder<List<MatchModel>>(
-      future: FirebaseDataService.instance.searchMatches(_searchQuery),
+      future: _matchesFuture,
       builder: (context, snapshot) {
         if (snapshot.connectionState == ConnectionState.waiting) {
           return ListView.builder(

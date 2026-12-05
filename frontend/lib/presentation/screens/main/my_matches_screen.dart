@@ -63,18 +63,24 @@ class _MyMatchesScreenState extends State<MyMatchesScreen> {
     }
 
     final dataService = FirebaseDataService.instance;
-    final userModel = await dataService.getUserById(userId);
+    final userFuture = dataService.getUserById(userId);
+    final playedMatchesFuture = dataService.getUserPlayedMatches(userId);
+    final createdTournamentsFuture = dataService.getUserTournaments(userId);
+    final userTeamsFuture = dataService.getUserTeams(userId);
+    await Future.wait<Object?>([
+      userFuture,
+      playedMatchesFuture,
+      createdTournamentsFuture,
+      userTeamsFuture,
+    ]);
+    final userModel = await userFuture;
+    final playedMatches = await playedMatchesFuture;
+    final createdTournaments = await createdTournamentsFuture;
+    final userTeams = await userTeamsFuture;
     final spPId = userModel?.spPId ?? '';
-    
-    // Get played matches ONLY (where user is a player)
-    final playedMatches = await dataService.getUserPlayedMatches(userId);
-    
-    // Fetch tournaments created by user
-    final createdTournaments = await dataService.getUserTournaments(userId);
-    
-    // Get user's teams to fetch tournament matches & tournaments
-    final userTeams = await dataService.getUserTeams(userId);
-    final playerTeams = spPId.isNotEmpty ? await dataService.getTeamsWhereUserIsPlayer(userId, spPId) : [];
+    final playerTeams = spPId.isNotEmpty
+        ? await dataService.getTeamsWhereUserIsPlayer(userId, spPId)
+        : <TeamModel>[];
     
     // Merge and deduplicate player's teams (captain teams + member player teams)
     final teamIdsSet = <String>{};
@@ -95,8 +101,12 @@ class _MyMatchesScreenState extends State<MyMatchesScreen> {
     List<TournamentModel> playerTournaments = [];
     
     if (allTeamIds.isNotEmpty) {
-      tournamentMatches = await dataService.getPlayerTournamentMatches(userId, allTeamIds);
       playerTournaments = await dataService.getPlayerTournaments(userId, allTeamIds);
+      tournamentMatches = await dataService.getPlayerTournamentMatches(
+        userId,
+        allTeamIds,
+        preloadedTournaments: playerTournaments,
+      );
     }
     
     // Merge created tournaments and player tournaments

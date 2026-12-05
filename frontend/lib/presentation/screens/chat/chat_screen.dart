@@ -39,6 +39,7 @@ class _ChatScreenState extends State<ChatScreen> {
   final ScrollController _scrollController = ScrollController();
   Timer? _typingTimer;
   bool _isTyping = false;
+  String? _currentUserId;
   
   Map<String, dynamic>? _replyMessage;
   String? _replyMessageId;
@@ -116,8 +117,22 @@ class _ChatScreenState extends State<ChatScreen> {
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _currentUserId = context.read<AuthProvider>().user?.uid;
+  }
+
+  @override
   void dispose() {
     _typingTimer?.cancel();
+    if (_isTyping && _currentUserId != null) {
+      _isTyping = false;
+      FirebaseDataService.instance.setTypingStatus(
+        widget.chatId,
+        _currentUserId!,
+        false,
+      );
+    }
     _messageController.dispose();
     _scrollController.dispose();
     super.dispose();
@@ -126,10 +141,7 @@ class _ChatScreenState extends State<ChatScreen> {
   void _onTextChanged(String value) {
     setState(() {}); // Trigger rebuild to update Send/Mic button
     if (value.trim().isEmpty) {
-      if (_isTyping) {
-        _isTyping = false;
-        _updateTypingStatus(false);
-      }
+      _stopTyping();
       return;
     }
 
@@ -139,27 +151,26 @@ class _ChatScreenState extends State<ChatScreen> {
     }
 
     _typingTimer?.cancel();
-    _typingTimer = Timer(const Duration(seconds: 2), () {
-      if (_isTyping) {
-        _isTyping = false;
-        _updateTypingStatus(false);
-      }
-    });
+    _typingTimer = Timer(const Duration(seconds: 2), _stopTyping);
+  }
+
+  void _stopTyping() {
+    _typingTimer?.cancel();
+    if (_isTyping) {
+      _isTyping = false;
+      _updateTypingStatus(false);
+    }
   }
 
   void _updateTypingStatus(bool isTyping) {
-    final currentUserId = context.read<AuthProvider>().user?.uid;
+    final currentUserId = _currentUserId ?? (mounted ? context.read<AuthProvider>().user?.uid : null);
     if (currentUserId != null) {
       FirebaseDataService.instance.setTypingStatus(widget.chatId, currentUserId, isTyping);
     }
   }
 
   void _sendMessage() async {
-    _typingTimer?.cancel(); // Cancel timer
-    if (_isTyping) {
-       _isTyping = false;
-       _updateTypingStatus(false); // Immediate stop typing
-    }
+    _stopTyping();
 
     final text = _messageController.text.trim();
     if (text.isEmpty) return;
@@ -278,6 +289,7 @@ class _ChatScreenState extends State<ChatScreen> {
   }
 
   Future<void> _uploadAndSendImage(String path, {Uint8List? bytes}) async {
+    _stopTyping();
     final currentUserId = context.read<AuthProvider>().user?.uid;
     if (currentUserId == null) return;
 
@@ -912,32 +924,14 @@ class _ChatScreenState extends State<ChatScreen> {
               StreamBuilder<DocumentSnapshot>(
                 stream: _chatStream,
                 builder: (context, chatSnapshot) {
+                  bool isOtherTyping = false;
                   if (chatSnapshot.hasData && chatSnapshot.data!.exists) {
                     final data = chatSnapshot.data!.data() as Map<String, dynamic>?;
-                    final typingUsers = List<String>.from(data?['typingUsers'] ?? []);
-                    if (typingUsers.contains(widget.otherUserId)) {
-                      return Padding(
-                        padding: EdgeInsets.only(left: 16.w, bottom: 8.h),
-                        child: Align(
-                          alignment: Alignment.centerLeft,
-                          child: Container(
-                            padding: EdgeInsets.symmetric(horizontal: 16.w, vertical: 12.h),
-                            decoration: BoxDecoration(
-                              color: Colors.grey[200],
-                              borderRadius: BorderRadius.only(
-                                topLeft: Radius.circular(20.r),
-                                topRight: Radius.circular(20.r),
-                                bottomRight: Radius.circular(20.r),
-                                bottomLeft: Radius.circular(4.r),
-                              ),
-                            ),
-                            child: TypingIndicator(dotColor: Colors.grey[600]!, dotSize: 6.0),
-                          ),
-                        ),
-                      );
-                    }
+                    final rawTyping = data?['typingUsers'];
+                    isOtherTyping =
+                        rawTyping is Iterable && rawTyping.contains(widget.otherUserId);
                   }
-                  return const SizedBox.shrink();
+                  return TypingIndicatorBubble(isTyping: isOtherTyping);
                 },
               ),
               

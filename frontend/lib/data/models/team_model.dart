@@ -163,6 +163,46 @@ class TeamModel {
 
   int get totalPlayers => players.length;
   double get winPercentage => matchesPlayed > 0 ? (matchesWon / matchesPlayed) * 100 : 0;
+
+  /// Returns true if [uid] can manage/update this team under Firestore rules.
+  bool isManagedBy(String? uid) {
+    if (uid == null || uid.isEmpty) return false;
+    return createdBy == uid ||
+        captainId == uid ||
+        viceCaptainId == uid ||
+        adminIds.contains(uid);
+  }
+
+  /// Computes (played, won, lost) from a collection of match maps for [teamId].
+  static ({int played, int won, int lost}) computeMatchStats(
+    String teamId,
+    Iterable<Map<String, dynamic>> matches,
+  ) {
+    int played = 0;
+    int won = 0;
+    int lost = 0;
+
+    for (final data in matches) {
+      if (data['status'] != 'completed') continue;
+      final team1Id = data['team1Id'] ?? '';
+      final team2Id = data['team2Id'] ?? '';
+      if (team1Id != teamId && team2Id != teamId) continue;
+
+      played++;
+      final winnerTeamId = (data['winnerTeamId'] ?? '').toString();
+      final winnerTeam = (data['winnerTeam'] ?? '').toString();
+
+      if (winnerTeam == 'Match Tied' || winnerTeamId.isEmpty) {
+        continue;
+      } else if (winnerTeamId == teamId) {
+        won++;
+      } else {
+        lost++;
+      }
+    }
+
+    return (played: played, won: won, lost: lost);
+  }
 }
 
 /// Player in a team

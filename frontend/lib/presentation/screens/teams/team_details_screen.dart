@@ -46,8 +46,10 @@ class _TeamDetailsScreenState extends State<TeamDetailsScreen> {
   @override
   void initState() {
     super.initState();
-    // Recalculate team stats from completed matches on load
-    _dataService.recalculateTeamStats(widget.team.id);
+    // Only recalculate team stats when current user can update this team under Firestore rules.
+    if (_canManage(widget.team)) {
+      _dataService.recalculateTeamStats(widget.team.id, existingTeam: widget.team);
+    }
   }
 
   Future<void> _shareTeamQr(TeamModel team) async {

@@ -21,8 +21,11 @@ import '../../widgets/state/scorepartner_error_state.dart';
 import '../ai/ai_chat_screen.dart';
 import '../../../core/utils/app_responsive.dart';
 
-class HomeScreen extends StatelessWidget {
+class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
+
+  @override
+  State<HomeScreen> createState() => _HomeScreenState();
 
   @visibleForTesting
   static Widget buildTrailingAction(
@@ -77,10 +80,32 @@ class HomeScreen extends StatelessWidget {
       ),
     );
   }
+}
+
+class _HomeScreenState extends State<HomeScreen> {
+  final FirebaseDataService _dataService = FirebaseDataService.instance;
+  late Future<List<MatchModel>> _liveMatchesFuture;
+  late Future<List<MatchModel>> _pastMatchesFuture;
+  String? _unreadUid;
+  Stream<int>? _unreadCountStream;
+
+  @override
+  void initState() {
+    super.initState();
+    _liveMatchesFuture = _dataService.getLiveMatches();
+    _pastMatchesFuture = _dataService.getPastMatches();
+  }
+
+  Stream<int> _getUnreadCountStream(String uid) {
+    if (_unreadUid != uid || _unreadCountStream == null) {
+      _unreadUid = uid;
+      _unreadCountStream = _dataService.getUnreadNotificationCount(uid);
+    }
+    return _unreadCountStream!;
+  }
 
   @override
   Widget build(BuildContext context) {
-    final dataService = FirebaseDataService.instance;
     final responsive = AppResponsive.of(context);
 
     final th = ThemeHelper.of(context);
@@ -137,7 +162,7 @@ class HomeScreen extends StatelessWidget {
               }
               
               return StreamBuilder<int>(
-                stream: dataService.getUnreadNotificationCount(auth.user!.uid),
+                stream: _getUnreadCountStream(auth.user!.uid),
                 builder: (context, snapshot) {
                   final unreadCount = snapshot.data ?? 0;
                   
@@ -181,7 +206,7 @@ class HomeScreen extends StatelessWidget {
             },
           ),
           
-          buildTrailingAction(context),
+          HomeScreen.buildTrailingAction(context),
         ],
 
       ),
@@ -223,14 +248,14 @@ class HomeScreen extends StatelessWidget {
             _buildAIEntryCard(context),
 
             // Matches Near You Section
-            _MatchesNearYouSection(dataService: dataService),
+            _MatchesNearYouSection(dataService: _dataService),
 
             // Live Matches Section
             _buildSectionHeader(context, 'Live Matches', showViewAll: false),
               SizedBox(
                 height: responsive.matchListHeight,
                 child: FutureBuilder<List<MatchModel>>(
-                  future: dataService.getLiveMatches(),
+                  future: _liveMatchesFuture,
                   builder: (context, snapshot) {
                     if (snapshot.connectionState == ConnectionState.waiting) {
                       return _buildLoadingList(context);
@@ -267,7 +292,7 @@ class HomeScreen extends StatelessWidget {
               SizedBox(
                 height: responsive.matchListHeight,
                 child: FutureBuilder<List<MatchModel>>(
-                  future: dataService.getPastMatches(),
+                  future: _pastMatchesFuture,
                   builder: (context, snapshot) {
                     if (snapshot.connectionState == ConnectionState.waiting) {
                       return _buildLoadingList(context);
@@ -1790,17 +1815,42 @@ class HomeScreen extends StatelessWidget {
   }
 }
 
-class _MatchesNearYouSection extends StatelessWidget {
+class _MatchesNearYouSection extends StatefulWidget {
   final FirebaseDataService dataService;
 
   const _MatchesNearYouSection({required this.dataService});
+
+  @override
+  State<_MatchesNearYouSection> createState() => _MatchesNearYouSectionState();
+}
+
+class _MatchesNearYouSectionState extends State<_MatchesNearYouSection> {
+  late final Future<Position?> _locationFuture;
+  Future<List<MatchModel>>? _nearMatchesFuture;
+  double? _cachedLat;
+  double? _cachedLng;
+
+  @override
+  void initState() {
+    super.initState();
+    _locationFuture = LocationUtils.getCurrentLocation();
+  }
+
+  Future<List<MatchModel>> _getNearMatchesFuture(double lat, double lng) {
+    if (_nearMatchesFuture == null || _cachedLat != lat || _cachedLng != lng) {
+      _cachedLat = lat;
+      _cachedLng = lng;
+      _nearMatchesFuture = widget.dataService.getMatchesNearMe(lat, lng);
+    }
+    return _nearMatchesFuture!;
+  }
 
   @override
   Widget build(BuildContext context) {
     final responsive = AppResponsive.of(context);
 
     return FutureBuilder<Position?>(
-      future: LocationUtils.getCurrentLocation(),
+      future: _locationFuture,
       builder: (context, locationSnapshot) {
         if (locationSnapshot.connectionState == ConnectionState.waiting) {
           return const SizedBox.shrink(); // Hide while loading location initially
@@ -1833,7 +1883,7 @@ class _MatchesNearYouSection extends StatelessWidget {
             SizedBox(
               height: responsive.matchListHeight,
               child: FutureBuilder<List<MatchModel>>(
-                future: dataService.getMatchesNearMe(position.latitude, position.longitude),
+                future: _getNearMatchesFuture(position.latitude, position.longitude),
                 builder: (context, matchSnapshot) {
                   if (matchSnapshot.connectionState == ConnectionState.waiting) {
                     return ListView.builder(

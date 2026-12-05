@@ -1,3 +1,4 @@
+import 'dart:async' show unawaited;
 import 'package:flutter/foundation.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import '../../data/models/user_model.dart';
@@ -25,24 +26,23 @@ class AuthProvider extends ChangeNotifier {
 
   AuthProvider() {
     _authService.initialize(); // Initialize listener
-    _authService.authStateChanges.listen((UserModel? user) async {
+    _authService.authStateChanges.listen((UserModel? user) {
       _user = user;
-      // Sync Firebase ID token with API service
-      await _syncAuthToken();
-      
-      // Setup Push Notifications for user
-      if (user != null) {
-        await NotificationService().setupForUser(user.uid);
-      } else {
-        await NotificationService().clearUser();
-      }
-      
-      // Mark auth as initialized after first check
+
+      // Mark auth as initialized immediately so startup is not blocked by token/FCM sync.
       if (!_isAuthInitialized) {
         _isAuthInitialized = true;
       }
-      
+
       notifyListeners();
+
+      // Sync API token and push notifications in the background.
+      unawaited(_syncAuthToken());
+      if (user != null) {
+        unawaited(NotificationService().setupForUser(user.uid));
+      } else {
+        unawaited(NotificationService().clearUser());
+      }
     });
   }
 

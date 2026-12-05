@@ -15,8 +15,8 @@ class MatchCard extends StatelessWidget {
   final MatchModel? match; // Nullable for skeleton/loading state
   final VoidCallback onTap;
 
-  // In-memory cache to prevent redundant Firestore calls across cards and re-renders
-  static final Map<String, TeamModel?> _teamCache = {};
+  // In-memory cache of team lookup futures to deduplicate parallel and rebuild calls.
+  static final Map<String, Future<TeamModel?>> _teamFutureCache = {};
 
   const MatchCard({
     super.key,
@@ -24,16 +24,16 @@ class MatchCard extends StatelessWidget {
     required this.onTap,
   });
 
-  static Future<TeamModel?> _getTeam(String teamId) async {
-    if (teamId.isEmpty) return null;
-    if (_teamCache.containsKey(teamId)) return _teamCache[teamId];
-    try {
-      final team = await FirebaseDataService.instance.getTeamById(teamId);
-      _teamCache[teamId] = team;
-      return team;
-    } catch (_) {
-      return null;
-    }
+  static Future<TeamModel?> _getTeam(String teamId) {
+    if (teamId.isEmpty) return Future.value(null);
+    return _teamFutureCache.putIfAbsent(teamId, () async {
+      try {
+        return await FirebaseDataService.instance.getTeamById(teamId);
+      } catch (_) {
+        _teamFutureCache.remove(teamId);
+        return null;
+      }
+    });
   }
 
   @override

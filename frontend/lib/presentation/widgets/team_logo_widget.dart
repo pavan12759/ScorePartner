@@ -1,8 +1,8 @@
-import 'dart:convert';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/utils/image_utils.dart';
 
 /// Reusable team logo widget that shows:
 /// - Uploaded logo image (from URL) if available
@@ -74,16 +74,12 @@ class TeamLogoWidget extends StatelessWidget {
         ),
       );
     } else if (logoUrl != null && logoUrl!.isNotEmpty) {
-      // Determine image provider: base64 data URL or network URL
+      // Determine image provider: cached base64 data URL or network URL
       ImageProvider imageProvider;
       if (logoUrl!.trim().startsWith('data:')) {
-        try {
-          final base64Str = logoUrl!.split(',').last;
-          final bytes = base64Decode(base64Str);
-          imageProvider = MemoryImage(bytes);
-        } catch (_) {
-          return _buildInitialsAvatar();
-        }
+        final bytes = ImageUtils.decodeBase64DataUrl(logoUrl!);
+        if (bytes == null) return _buildInitialsAvatar();
+        imageProvider = MemoryImage(bytes);
       } else {
         imageProvider = NetworkImage(logoUrl!);
       }

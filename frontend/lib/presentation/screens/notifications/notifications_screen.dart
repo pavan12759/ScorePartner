@@ -1,13 +1,10 @@
-﻿import 'package:flutter/material.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
-import 'package:provider/provider.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../data/models/notification_model.dart';
-import '../../../../data/models/user_model.dart';
 import '../../../../data/services/firebase_data_service.dart';
-import '../profile/player_profile_screen.dart';
-import '../matches/match_detail_screen.dart';
+import '../../../../data/services/notification_service.dart';
 import 'package:timeago/timeago.dart' as timeago;
 
 class NotificationsScreen extends StatelessWidget {
@@ -111,6 +108,21 @@ class _NotificationTile extends StatelessWidget {
         iconColor = Colors.amber;
         bgColor = Colors.amber.withOpacity(0.1);
         break;
+      case NotificationType.teamJoinRequest:
+        iconData = Icons.group_add;
+        iconColor = AppTheme.primaryOrange;
+        bgColor = AppTheme.primaryOrange.withOpacity(0.1);
+        break;
+      case NotificationType.teamJoinAccepted:
+        iconData = Icons.check_circle;
+        iconColor = Colors.green;
+        bgColor = Colors.green.withOpacity(0.1);
+        break;
+      case NotificationType.teamJoinRejected:
+        iconData = Icons.cancel;
+        iconColor = Colors.red;
+        bgColor = Colors.red.withOpacity(0.1);
+        break;
       default:
         iconData = Icons.notifications;
         iconColor = Colors.grey;
@@ -124,54 +136,11 @@ class _NotificationTile extends StatelessWidget {
           FirebaseDataService.instance.markNotificationRead(userId, notification.id);
         }
 
-        // Navigate based on type
-        if (notification.type == NotificationType.follow) {
-          final followerId = notification.data['followerId'];
-          if (followerId != null) {
-            // Show loading indicator
-            showDialog(
-              context: context,
-              barrierDismissible: false,
-              builder: (context) => const Center(
-                child: CircularProgressIndicator(color: AppTheme.primaryOrange),
-              ),
-            );
-            
-            try {
-              final userModel = await FirebaseDataService.instance.getUserById(followerId);
-              
-              if (context.mounted) {
-                // Hide loading indicator
-                Navigator.pop(context);
-              }
-              
-              if (userModel != null && context.mounted) {
-                 Navigator.push(
-                   context,
-                   MaterialPageRoute(
-                     builder: (context) => PlayerProfileScreen(player: userModel),
-                   ),
-                 );
-              } else if (context.mounted) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('Player profile no longer available')),
-                );
-              }
-            } catch (e) {
-              if (context.mounted) Navigator.pop(context);
-            }
-          }
-        } else if (notification.type == NotificationType.matchStart || notification.type == NotificationType.achievement) {
-           final matchId = notification.data['matchId'] ?? notification.data['match_id'];
-           if (matchId != null) {
-              Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (context) => MatchDetailScreen(matchId: matchId),
-                ),
-              );
-           }
-        }
+        await NotificationService().handleNotificationData(
+          context,
+          notification.type.name,
+          notification.data,
+        );
       },
       child: Container(
         color: notification.isRead ? Colors.transparent : AppTheme.primaryOrange.withOpacity(0.05),
