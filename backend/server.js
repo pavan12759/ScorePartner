@@ -16,18 +16,42 @@ const app = express();
 app.set('trust proxy', 1);
 const server = http.createServer(app);
 
+const DEFAULT_PROD_ORIGINS = [
+  'https://scorepartner.vercel.app',
+  'https://scorepartner.onrender.com',
+  'https://scorepartner.in',
+  'https://www.scorepartner.in',
+];
+
+function normalizeOrigin(value) {
+  return value.trim().replace(/\/+$/, '');
+}
+
+function createOriginValidator(envValue) {
+  const configured = envValue
+    ? envValue.split(',').map(normalizeOrigin).filter(Boolean)
+    : [];
+  const allowedSet = new Set([...DEFAULT_PROD_ORIGINS, ...configured]);
+
+  return function (origin, callback) {
+    // Allow requests with no origin (mobile apps, curl, Postman)
+    if (!origin) return callback(null, true);
+    const normalized = normalizeOrigin(origin);
+    if (allowedSet.has(normalized)) return callback(null, true);
+    if (normalized.match(/^https?:\/\/(localhost|127\.0\.0\.1|10\.0\.2\.2)(:\d+)?$/)) {
+      return callback(null, true);
+    }
+    if (normalized.match(/^https?:\/\/(192\.168\.\d+\.\d+|10\.\d+\.\d+\.\d+)(:\d+)?$/)) {
+      return callback(null, true);
+    }
+    return callback(new Error('Not allowed by CORS'));
+  };
+}
+
 // Initialize Socket.io
 const io = new Server(server, {
   cors: {
-    origin: process.env.SOCKET_CORS_ORIGINS
-      ? process.env.SOCKET_CORS_ORIGINS.split(',').map(s => s.trim())
-      : function (origin, callback) {
-          if (!origin) return callback(null, true);
-          if (origin.match(/^https?:\/\/(localhost|127\.0\.0\.1|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+)(:\d+)?$/)) {
-            return callback(null, true);
-          }
-          return callback(new Error('Not allowed by CORS'));
-        },
+    origin: createOriginValidator(process.env.SOCKET_CORS_ORIGINS),
     methods: ['GET', 'POST', 'PUT', 'DELETE']
   }
 });
@@ -42,27 +66,7 @@ app.use(helmet({
 
 // CORS - allow frontend origins (Flutter web runs on various ports)
 app.use(cors({
-  origin: function (origin, callback) {
-    // Allow requests with no origin (mobile apps, curl, Postman)
-    if (!origin) return callback(null, true);
-
-    // In production, use FRONTEND_URL env var
-    if (process.env.FRONTEND_URL) {
-      const allowed = process.env.FRONTEND_URL.split(',').map(s => s.trim());
-      if (allowed.includes(origin)) return callback(null, true);
-      return callback(new Error('Not allowed by CORS'));
-    }
-
-    // In development, allow any localhost/127.0.0.1 origin (any port)
-    if (origin.match(/^https?:\/\/(localhost|127\.0\.0\.1|10\.0\.2\.2)(:\d+)?$/)) {
-      return callback(null, true);
-    }
-    // Allow local network IPs (192.168.x.x, 10.x.x.x)
-    if (origin.match(/^https?:\/\/(192\.168\.\d+\.\d+|10\.\d+\.\d+\.\d+)(:\d+)?$/)) {
-      return callback(null, true);
-    }
-    return callback(new Error('Not allowed by CORS'));
-  },
+  origin: createOriginValidator(process.env.FRONTEND_URL),
   credentials: true
 }));
 

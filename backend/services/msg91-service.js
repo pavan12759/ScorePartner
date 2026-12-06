@@ -115,7 +115,7 @@ class Msg91Service {
 
       // ── Method B: MSG91 Widget API (Default when no specific template ID is set) ──
       if (widgetId) {
-        const url = 'https://control.msg91.com/api/v5/widget/sendOtpMobile';
+        const url = 'https://api.msg91.com/api/v5/widget/sendOtp';
         const response = await fetch(url, {
           method: 'POST',
           headers: {
@@ -149,10 +149,7 @@ class Msg91Service {
           reqId,
         };
       }
-      return {
-        success: true,
-        message: data.message || 'OTP sent successfully',
-      };
+      throw new Error('MSG91 widgetId or templateId is not configured');
     } catch (error) {
       console.error('❌ MSG91 sendOtp exception:', error.message);
       throw error;
@@ -219,7 +216,7 @@ class Msg91Service {
       // ── Method B: MSG91 Widget Verify API ──
       if (widgetId) {
         const reqId = customReqId || this.pendingWidgetRequests.get(mobile);
-        const url = 'https://control.msg91.com/api/v5/widget/verifyOtp';
+        const url = 'https://api.msg91.com/api/v5/widget/verifyOtp';
 
         const payload = {
           widgetId,
@@ -316,7 +313,7 @@ class Msg91Service {
       // ── Method B: MSG91 Widget Retry API ──
       if (widgetId) {
         const reqId = this.pendingWidgetRequests.get(mobile);
-        const url = 'https://control.msg91.com/api/v5/widget/retryOtp';
+        const url = 'https://api.msg91.com/api/v5/widget/retryOtp';
 
         const response = await fetch(url, {
           method: 'POST',
@@ -370,7 +367,7 @@ class Msg91Service {
 
     try {
       const authKey = process.env.MSG91_AUTH_KEY || this.authKey;
-      const url = 'https://control.msg91.com/api/v5/widget/verifyAccessToken';
+      const url = 'https://api.msg91.com/api/v5/widget/verifyAccessToken';
 
       const response = await fetch(url, {
         method: 'POST',

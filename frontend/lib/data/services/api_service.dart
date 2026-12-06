@@ -149,7 +149,7 @@ class ApiService {
         final response = await call(
           Uri.parse('$baseUrl$endpoint'),
           headers,
-        ).timeout(const Duration(seconds: 8));
+        ).timeout(const Duration(seconds: 45));
         _workingBaseUrl = baseUrl;
         return _handleResponse(response);
       } on ApiException {
