@@ -1,9 +1,47 @@
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart' show kIsWeb, kReleaseMode;
 
 class AppConstants {
   // App Info
   static const String appName = 'ScorePartner';
   static const String appVersion = '1.0.0';
+
+  static const String _defaultProdApiBaseUrl =
+      'https://scorepartner.onrender.com/api';
+  static const String _defaultProdSocketUrl =
+      'https://scorepartner.onrender.com';
+
+  static bool get _isLocalHostWeb {
+    if (!kIsWeb) return false;
+    final host = Uri.base.host.toLowerCase();
+    return host == 'localhost' || host == '127.0.0.1';
+  }
+
+  static String get apiBaseUrl {
+    const configured = String.fromEnvironment('API_BASE_URL', defaultValue: '');
+    if (configured.isNotEmpty) {
+      return configured.replaceFirst(RegExp(r'/+$'), '');
+    }
+    if (kIsWeb) {
+      return _isLocalHostWeb
+          ? 'http://localhost:5000/api'
+          : _defaultProdApiBaseUrl;
+    }
+    return kReleaseMode ? _defaultProdApiBaseUrl : 'http://localhost:5000/api';
+  }
+
+  static String get socketServerUrl {
+    const configured =
+        String.fromEnvironment('SOCKET_SERVER_URL', defaultValue: '');
+    if (configured.isNotEmpty) {
+      return configured.replaceFirst(RegExp(r'/+$'), '');
+    }
+    if (kIsWeb) {
+      return _isLocalHostWeb
+          ? 'http://127.0.0.1:5000'
+          : _defaultProdSocketUrl;
+    }
+    return kReleaseMode ? _defaultProdSocketUrl : 'http://127.0.0.1:5000';
+  }
 
   // Web & Deep-Link Base URL
   // Uses current browser origin on Web (so vercel.app & custom domains both work)
@@ -17,13 +55,8 @@ class AppConstants {
     return 'https://scorepartner.in';
   }
 
-  static String get overlayBaseUrl {
-    const apiBase = String.fromEnvironment('API_BASE_URL', defaultValue: '');
-    if (apiBase.isNotEmpty) {
-      return apiBase.replaceFirst(RegExp(r'/api/?$'), '');
-    }
-    return webBaseUrl;
-  }
+  static String get overlayBaseUrl =>
+      apiBaseUrl.replaceFirst(RegExp(r'/api/?$'), '');
 
   static String matchUrl(String matchId) => '$webBaseUrl/match/$matchId';
   static String teamUrl(String spTIdOrId) => '$webBaseUrl/team/$spTIdOrId';

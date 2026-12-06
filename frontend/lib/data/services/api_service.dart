@@ -5,6 +5,7 @@ import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:firebase_auth/firebase_auth.dart';
+import '../../core/constants/app_constants.dart';
 
 /// API Service for communicating with Node.js backend
 class ApiService {
@@ -15,10 +16,7 @@ class ApiService {
 
   // Base URL - configurable for different environments
   // Override via --dart-define=API_BASE_URL=http://your.server.ip:5000/api
-  static const String _baseUrl = String.fromEnvironment(
-    'API_BASE_URL',
-    defaultValue: 'http://localhost:5000/api',
-  );
+  static String get _baseUrl => AppConstants.apiBaseUrl;
   // For Android emulator use: 'http://10.0.2.2:5000/api'
   // For iOS simulator use: 'http://localhost:5000/api'
   // For real device use your computer's IP: 'http://192.168.x.x:5000/api'

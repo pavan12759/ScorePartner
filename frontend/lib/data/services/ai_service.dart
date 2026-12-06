@@ -7,6 +7,7 @@ import '../models/api_response.dart';
 import '../services/api/cricket_api_service.dart';
 import '../services/api/open_weather_map_service.dart';
 import '../services/api/cric_api_service.dart';
+import '../../core/constants/app_constants.dart';
 
 /// ScorePartner AI Service — Communicates with the backend AI API.
 /// All AI requests go through the Node.js backend, never directly to AI providers.
@@ -18,10 +19,7 @@ class ScorePartnerAIService {
   ScorePartnerAIService._();
 
   // Base URL — same as ApiService
-  static const String _baseUrl = String.fromEnvironment(
-    'API_BASE_URL',
-    defaultValue: 'http://localhost:5000/api',
-  );
+  static String get _baseUrl => AppConstants.apiBaseUrl;
 
   static String? _workingBaseUrl;
 

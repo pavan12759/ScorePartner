@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
+import '../../core/constants/app_constants.dart';
 
 /// A place prediction from Google Places Autocomplete
 class PlacePrediction {
@@ -37,10 +38,7 @@ class PlaceDetails {
 /// Service for Google Places API calls
 class GooglePlacesService {
   static const String _baseUrl = 'https://maps.googleapis.com/maps/api/place';
-  static const String _apiBaseUrl = String.fromEnvironment(
-    'API_BASE_URL',
-    defaultValue: 'http://localhost:5000/api',
-  );
+  static String get _apiBaseUrl => AppConstants.apiBaseUrl;
 
   // TODO: Replace with your actual API key
   static const String _apiKey = 'AIzaSyBtTSPe_sYeFGhxyLkyE3QH8Bc8ykYV37o';

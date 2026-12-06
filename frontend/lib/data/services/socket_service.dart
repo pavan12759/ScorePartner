@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:socket_io_client/socket_io_client.dart' as IO;
 import 'package:firebase_auth/firebase_auth.dart';
 import '../models/match_model.dart';
+import '../../core/constants/app_constants.dart';
 
 /// Service for real-time match updates using Socket.io
 class SocketService {
@@ -33,11 +34,7 @@ class SocketService {
       return; // Already connected
     }
     
-    final effectiveUrl = serverUrl ??
-        const String.fromEnvironment(
-          'SOCKET_SERVER_URL',
-          defaultValue: 'http://127.0.0.1:5000',
-        );
+    final effectiveUrl = serverUrl ?? AppConstants.socketServerUrl;
 
     // Disconnect existing socket if any
     if (_socket != null) {
