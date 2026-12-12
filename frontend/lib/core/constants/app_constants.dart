@@ -7,6 +7,7 @@ class AppConstants {
 
   static const String _defaultProdApiBaseUrl =
       'https://scorepartner.onrender.com/api';
+  static const String prodApiBaseUrl = _defaultProdApiBaseUrl;
   static const String _defaultProdSocketUrl =
       'https://scorepartner.onrender.com';
 

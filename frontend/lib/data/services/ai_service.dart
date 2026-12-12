@@ -1,5 +1,6 @@
+import 'dart:async';
 import 'dart:convert';
-import 'package:flutter/foundation.dart' show debugPrint, kIsWeb;
+import 'package:flutter/foundation.dart' show debugPrint, kIsWeb, visibleForTesting;
 import 'package:http/http.dart' as http;
 import 'package:firebase_auth/firebase_auth.dart';
 import '../models/ai_models.dart';
@@ -23,29 +24,99 @@ class ScorePartnerAIService {
 
   static String? _workingBaseUrl;
 
+  @visibleForTesting
+  static void resetWorkingBaseUrl() => _workingBaseUrl = null;
+
   // Service instances - declared as fields
   final CricketApiService _cricketService = CricketApiService();
   final OpenWeatherMapService _weatherService = OpenWeatherMapService(apiKey: '');
   final CricApiService _cricService = CricApiService(apiKey: '');
 
-  List<String> get _candidateBaseUrls {
-    // If we already found a working URL, try it first
-    if (_workingBaseUrl != null) {
-      return [_workingBaseUrl!];
-    }
-
-    // On web, use the configured URL (defaults to localhost)
+  List<String> get _localCandidateBaseUrls {
     if (kIsWeb) {
       return [_baseUrl];
     }
 
-    // On mobile devices, try multiple network addresses
+    // Try localhost (adb reverse / iOS sim) and Android emulator before prod fallback
     final urls = <String>[_baseUrl];
     if (_baseUrl.contains('localhost')) {
-      urls.add(_baseUrl.replaceAll('localhost', '192.168.1.19')); // Physical device over Wi-Fi
-      urls.add(_baseUrl.replaceAll('localhost', '10.0.2.2'));  // Android emulator
+      urls.add(_baseUrl.replaceAll('localhost', '10.0.2.2'));
     }
     return urls;
+  }
+
+  Future<List<String>> _discoverBaseUrls() async {
+    final localCandidates = _localCandidateBaseUrls;
+    if (!kIsWeb && localCandidates.length > 1) {
+      final completer = Completer<String?>();
+      var remaining = localCandidates.length;
+      for (final baseUrl in localCandidates) {
+        http
+            .get(Uri.parse('$baseUrl/health'))
+            .timeout(const Duration(seconds: 2))
+            .then((res) {
+          if (!completer.isCompleted && res.statusCode < 500) {
+            completer.complete(baseUrl);
+          }
+        }).catchError((_) {}).whenComplete(() {
+          remaining--;
+          if (remaining == 0 && !completer.isCompleted) {
+            completer.complete(null);
+          }
+        });
+      }
+      final discovered = await completer.future;
+      if (discovered != null && discovered != AppConstants.prodApiBaseUrl) {
+        return [discovered, AppConstants.prodApiBaseUrl];
+      }
+      if (discovered != null) {
+        return [discovered];
+      }
+    }
+
+    if (!kIsWeb && !localCandidates.contains(AppConstants.prodApiBaseUrl)) {
+      return [...localCandidates, AppConstants.prodApiBaseUrl];
+    }
+    return localCandidates;
+  }
+
+  Future<T> _requestWithDiscovery<T>(
+    Future<T> Function(String baseUrl) action, {
+    required String label,
+  }) async {
+    final candidates = _workingBaseUrl != null
+        ? [_workingBaseUrl!]
+        : await _discoverBaseUrls();
+
+    for (final baseUrl in candidates) {
+      try {
+        final result = await action(baseUrl);
+        _workingBaseUrl = baseUrl;
+        return result;
+      } catch (e) {
+        if (e is AIServiceException) rethrow;
+        final wasCached = _workingBaseUrl == baseUrl;
+        _workingBaseUrl = null;
+        debugPrint('⚠️ $label request to $baseUrl failed: $e');
+        if (wasCached) {
+          for (final fallbackUrl in await _discoverBaseUrls()) {
+            if (fallbackUrl == baseUrl) continue;
+            try {
+              final result = await action(fallbackUrl);
+              _workingBaseUrl = fallbackUrl;
+              return result;
+            } catch (fallbackErr) {
+              if (fallbackErr is AIServiceException) rethrow;
+              _workingBaseUrl = null;
+              debugPrint('⚠️ $label request to $fallbackUrl failed: $fallbackErr');
+            }
+          }
+        }
+      }
+    }
+
+    throw AIServiceException(
+        'Unable to connect to ScorePartner. Check your internet connection.');
   }
 
   /// Get Firebase auth token for API calls
@@ -85,43 +156,32 @@ class ScorePartnerAIService {
       'Authorization': 'Bearer $token',
     };
 
-    // Try candidate URLs
-    for (final baseUrl in _candidateBaseUrls) {
-      try {
-        final response = await http
-            .post(
-              Uri.parse('$baseUrl/ai/chat'),
-              headers: headers,
-              body: body,
-            )
-            .timeout(const Duration(seconds: 25));
+    return _requestWithDiscovery((baseUrl) async {
+      final response = await http
+          .post(
+            Uri.parse('$baseUrl/ai/chat'),
+            headers: headers,
+            body: body,
+          )
+          .timeout(const Duration(seconds: 25));
 
-        if (response.statusCode == 200) {
-          _workingBaseUrl = baseUrl;
-          final data = jsonDecode(response.body) as Map<String, dynamic>;
-          return AIResponse.fromJson(data);
-        } else if (response.statusCode == 401) {
-          throw AIServiceException('Please sign in to use ScorePartner AI');
-        } else if (response.statusCode == 429) {
-          throw AIServiceException(
-              'You\'ve sent too many messages. Please wait a moment.');
-        } else if (response.statusCode == 503) {
-          throw AIServiceException(
-              'ScorePartner AI is not available right now. Please try again later.');
-        } else {
-          final errorData = jsonDecode(response.body);
-          throw AIServiceException(
-              errorData['error'] ?? 'Something went wrong');
-        }
-      } catch (e) {
-        if (e is AIServiceException) rethrow;
-        _workingBaseUrl = null;
-        debugPrint('⚠️ AI request to $baseUrl failed: $e');
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body) as Map<String, dynamic>;
+        return AIResponse.fromJson(data);
+      } else if (response.statusCode == 401) {
+        throw AIServiceException('Please sign in to use ScorePartner AI');
+      } else if (response.statusCode == 429) {
+        throw AIServiceException(
+            'You\'ve sent too many messages. Please wait a moment.');
+      } else if (response.statusCode == 503) {
+        throw AIServiceException(
+            'ScorePartner AI is not available right now. Please try again later.');
+      } else {
+        final errorData = jsonDecode(response.body);
+        throw AIServiceException(
+            errorData['error'] ?? 'Something went wrong');
       }
-    }
-
-    throw AIServiceException(
-        'Unable to connect to ScorePartner. Check your internet connection.');
+    }, label: 'AI');
   }
 
   /// Fetch current cricket news via backend
@@ -138,8 +198,8 @@ class ScorePartnerAIService {
     if (query != null) queryParams['q'] = query;
     queryParams['limit'] = limit.toString();
 
-    for (final baseUrl in _candidateBaseUrls) {
-      try {
+    try {
+      return await _requestWithDiscovery((baseUrl) async {
         final uri = Uri.parse('$baseUrl/ai/news')
             .replace(queryParameters: queryParams);
         final response = await http
@@ -147,7 +207,6 @@ class ScorePartnerAIService {
             .timeout(const Duration(seconds: 15));
 
         if (response.statusCode == 200) {
-          _workingBaseUrl = baseUrl;
           final data = jsonDecode(response.body) as Map<String, dynamic>;
           final articles = (data['articles'] as List<dynamic>?)
                   ?.map(
@@ -156,12 +215,11 @@ class ScorePartnerAIService {
               [];
           return articles;
         }
-      } catch (e) {
-        debugPrint('⚠️ News request to $baseUrl failed: $e');
-      }
+        throw Exception('HTTP ${response.statusCode}');
+      }, label: 'News');
+    } catch (_) {
+      return [];
     }
-
-    return [];
   }
 
   /// Fetch live cricket matches via Cricket API
