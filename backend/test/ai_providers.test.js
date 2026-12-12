@@ -1,11 +1,11 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { OpenAIService } = require('../services/ai/openaiService');
+const { getGroqService, getOpenRouterService } = require('../services/ai/openAICompatService');
 const { getGeminiService, GeminiAIService } = require('../services/ai/geminiService');
 const { routeRequest } = require('../services/ai/aiRouter');
 const { checkUsageLimit } = require('../services/ai/usageLimit');
 
-test('OpenAIService handles chat and tool continuation with tool_call_id preservation', async () => {
+test('Groq service handles chat and tool continuation with tool_call_id preservation', async () => {
   const originalEnv = { ...process.env };
   const originalFetch = global.fetch;
 
@@ -51,17 +51,17 @@ test('OpenAIService handles chat and tool continuation with tool_call_id preserv
   };
 
   try {
-    process.env.OPENAI_API_KEY = 'sk-proj-test-key';
-    process.env.OPENAI_BASE_URL = 'https://api.openai.com/v1';
-    process.env.OPENAI_MODEL = 'gpt-4o-mini';
+    process.env.GROQ_API_KEY = 'gsk_test_key';
+    process.env.GROQ_BASE_URL = 'https://api.groq.com/openai/v1';
+    process.env.GROQ_MODEL = 'openai/gpt-oss-120b';
     process.env.AI_FREE_DAILY_LIMIT = '50';
 
-    const service = new OpenAIService();
+    const service = getGroqService();
     const first = await service.chat(
       [{ role: 'user', content: 'Summarize recent IPL strategy trends' }],
       [{ name: 'getCricketNews', description: 'Get cricket news', parameters: { type: 'object', properties: {} } }],
       'You are ScorePartner AI.',
-      'test_user_openai_1'
+      'test_user_groq_1'
     );
 
     assert.equal(first.toolCalls.length, 1);
@@ -75,14 +75,14 @@ test('OpenAIService handles chat and tool continuation with tool_call_id preserv
       'You are ScorePartner AI.',
       [{ id: 'call_news_1', name: 'getCricketNews', args: { query: 'IPL', limit: 2 }, result: { found: 1 } }],
       first._rawModelParts,
-      'test_user_openai_1'
+      'test_user_groq_1'
     );
 
     assert.equal(second.text, 'Here is a quick IPL update.');
     assert.equal(second.toolCalls.length, 0);
 
-    assert.equal(sentPayloads[0].url, 'https://api.openai.com/v1/chat/completions');
-    assert.equal(sentPayloads[0].body.model, 'gpt-4o-mini');
+    assert.equal(sentPayloads[0].url, 'https://api.groq.com/openai/v1/chat/completions');
+    assert.equal(sentPayloads[0].body.model, 'openai/gpt-oss-120b');
 
     const followUpMessages = sentPayloads[1].body.messages;
     const assistantTurn = followUpMessages.find(m => m.role === 'assistant');
@@ -95,45 +95,56 @@ test('OpenAIService handles chat and tool continuation with tool_call_id preserv
   }
 });
 
-test('aiRouter routes COMPLEX_AI to openai when AI_PROVIDER=openai', async () => {
+test('aiRouter routes to groq and falls back to openrouter when groq fails upstream', async () => {
   const originalEnv = { ...process.env };
   const originalFetch = global.fetch;
 
-  global.fetch = async () => ({
-    ok: true,
-    status: 200,
-    json: async () => ({
-      choices: [{
-        message: {
-          role: 'assistant',
-          content: 'Teams attack during powerplay overs to maximize runs.',
-        },
-      }],
-    }),
-  });
+  global.fetch = async (url) => {
+    if (String(url).includes('api.groq.com')) {
+      return {
+        ok: false,
+        status: 429,
+        statusText: 'Too Many Requests',
+        json: async () => ({ error: { message: 'rate limit' } }),
+      };
+    }
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({
+        choices: [{
+          message: {
+            role: 'assistant',
+            content: 'Answered by OpenRouter fallback.',
+          },
+        }],
+      }),
+    };
+  };
 
   try {
-    process.env.AI_PROVIDER = 'openai';
-    process.env.OPENAI_API_KEY = 'sk-proj-test-key';
-    process.env.OPENAI_MODEL = 'gpt-4o-mini';
+    process.env.AI_PROVIDER = 'groq';
+    process.env.GROQ_API_KEY = 'gsk_test_key';
+    process.env.OPENROUTER_API_KEY = 'sk-or-test-key';
+    delete process.env.GEMINI_API_KEY;
     process.env.AI_FREE_DAILY_LIMIT = '50';
 
-    const res = await routeRequest('Explain powerplay batting tactics in T20', [], 'test_user_router_1');
+    const res = await routeRequest('Explain powerplay batting tactics in T20', [], 'test_user_router_or');
     assert.equal(res.success, true);
-    assert.equal(res.source, 'openai');
+    assert.equal(res.source, 'openrouter');
     assert.equal(res.intent, 'COMPLEX_AI');
-    assert.match(res.message, /powerplay/i);
+    assert.match(res.message, /OpenRouter fallback/i);
   } finally {
     global.fetch = originalFetch;
     process.env = originalEnv;
   }
 });
 
-test('OpenAIService throws not configured when key missing and checkUsageLimit enforces limit', async () => {
+test('OpenRouter service throws not configured when key missing and checkUsageLimit enforces limit', async () => {
   const originalEnv = { ...process.env };
   try {
-    delete process.env.OPENAI_API_KEY;
-    const service = new OpenAIService();
+    delete process.env.OPENROUTER_API_KEY;
+    const service = getOpenRouterService();
     assert.equal(service.hasApiKey, false);
     await assert.rejects(
       () => service.chat([{ role: 'user', content: 'Hi' }], [], 'System', 'test_user_missing_key'),
@@ -172,37 +183,6 @@ test('GET /api/ai/news route invokes getNews without ReferenceError', async () =
     assert.equal(jsonBody.articles[0].title, 'Cricket News Unavailable');
   } finally {
     if (originalKey !== undefined) process.env.NEWS_API_KEY = originalKey;
-  }
-});
-
-test('aiRouter falls back to Gemini when OpenAI fails upstream', async () => {
-  const originalEnv = { ...process.env };
-  const originalFetch = global.fetch;
-  const gemini = getGeminiService();
-  const originalGeminiChat = gemini.chat.bind(gemini);
-
-  global.fetch = async () => ({
-    ok: false,
-    status: 429,
-    statusText: 'Too Many Requests',
-    json: async () => ({ error: { message: 'insufficient_quota' } }),
-  });
-  gemini.chat = async () => ({ text: 'Fallback from Gemini works.', toolCalls: [], _rawModelParts: [] });
-
-  try {
-    process.env.AI_PROVIDER = 'openai';
-    process.env.OPENAI_API_KEY = 'sk-proj-test-key';
-    process.env.GEMINI_API_KEY = 'test-gemini-key';
-    process.env.AI_FREE_DAILY_LIMIT = '50';
-
-    const res = await routeRequest('Compare batting first vs chasing in T20', [], 'test_user_fallback');
-    assert.equal(res.success, true);
-    assert.equal(res.source, 'gemini');
-    assert.equal(res.message, 'Fallback from Gemini works.');
-  } finally {
-    gemini.chat = originalGeminiChat;
-    global.fetch = originalFetch;
-    process.env = originalEnv;
   }
 });
 

@@ -9,29 +9,30 @@ const { getNews } = require('./newsService');
 const { buildResponse, buildErrorResponse } = require('./responseBuilder');
 const { executeTool, toolDefinitions } = require('./aiTools');
 const { getGeminiService } = require('./geminiService');
-const { getOpenAIService } = require('./openaiService');
+const { getGroqService, getOpenRouterService } = require('./openAICompatService');
+
+const PROVIDER_ORDER = ['groq', 'openrouter', 'gemini'];
+
+function getServiceForProvider(name) {
+  switch (name) {
+    case 'groq': return getGroqService();
+    case 'openrouter': return getOpenRouterService();
+    default: return getGeminiService();
+  }
+}
 
 function getProviderCandidates() {
-  const preferred = (process.env.AI_PROVIDER || 'gemini').toLowerCase().trim();
-  const primaryName = preferred === 'openai' ? 'openai' : 'gemini';
-  const secondaryName = primaryName === 'openai' ? 'gemini' : 'openai';
+  const preferred = (process.env.AI_PROVIDER || 'groq').toLowerCase().trim();
+  const primaryName = PROVIDER_ORDER.includes(preferred) ? preferred : 'groq';
+  const orderedNames = [primaryName, ...PROVIDER_ORDER.filter(p => p !== primaryName)];
 
-  const makeEntry = (name) => ({
+  const entries = orderedNames.map(name => ({
     provider: name,
-    service: name === 'openai' ? getOpenAIService() : getGeminiService(),
-  });
+    service: getServiceForProvider(name),
+  }));
 
-  const primary = makeEntry(primaryName);
-  const secondary = makeEntry(secondaryName);
-
-  if (!primary.service.hasApiKey && secondary.service.hasApiKey) {
-    return [secondary];
-  }
-  const candidates = [primary];
-  if (secondary.service.hasApiKey) {
-    candidates.push(secondary);
-  }
-  return candidates;
+  const configured = entries.filter(e => e.service.hasApiKey);
+  return configured.length > 0 ? configured : [entries[0]];
 }
 
 async function runComplexAIWithProvider(provider, service, messages, userId) {

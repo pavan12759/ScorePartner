@@ -1,20 +1,8 @@
 /**
- * OpenAI Service — Chat Completions & function-calling wrapper using native fetch.
+ * Unified OpenAI-Compatible AI Service — powers Groq and OpenRouter via native fetch.
  */
 
 const { checkUsageLimit } = require('./usageLimit');
-
-const DEFAULT_BASE_URL = 'https://api.openai.com/v1';
-const DEFAULT_MODEL = 'gpt-4o-mini';
-const PLACEHOLDER_KEYS = new Set(['', 'your_openai_api_key', 'your_openai_api_key_here']);
-
-function getConfig() {
-  const apiKey = (process.env.OPENAI_API_KEY || '').trim();
-  const baseUrl = (process.env.OPENAI_BASE_URL || DEFAULT_BASE_URL).trim().replace(/\/+$/, '');
-  const model = (process.env.OPENAI_MODEL || DEFAULT_MODEL).trim();
-  const timeoutMs = parseInt(process.env.OPENAI_TIMEOUT_MS, 10) || 24000;
-  return { apiKey, baseUrl, model, timeoutMs };
-}
 
 function buildOpenAIMessages(messages, systemPrompt) {
   const result = [];
@@ -77,10 +65,29 @@ function parseAssistantMessage(assistantMessage) {
   return { text, toolCalls, preservedMessage };
 }
 
-class OpenAIService {
+class OpenAICompatService {
+  constructor(options) {
+    this.providerName = options.name;
+    this.apiKeyEnv = options.apiKeyEnv;
+    this.baseUrlEnv = options.baseUrlEnv;
+    this.modelEnv = options.modelEnv;
+    this.defaultBaseUrl = options.defaultBaseUrl;
+    this.defaultModel = options.defaultModel;
+    this.extraHeaders = options.extraHeaders || {};
+    this.placeholders = new Set(['', ...(options.placeholders || [])]);
+  }
+
+  _getConfig() {
+    const apiKey = (process.env[this.apiKeyEnv] || '').trim();
+    const baseUrl = (process.env[this.baseUrlEnv] || this.defaultBaseUrl).trim().replace(/\/+$/, '');
+    const model = (process.env[this.modelEnv] || this.defaultModel).trim();
+    const timeoutMs = parseInt(process.env.AI_TIMEOUT_MS, 10) || 24000;
+    return { apiKey, baseUrl, model, timeoutMs };
+  }
+
   get hasApiKey() {
-    const { apiKey } = getConfig();
-    return Boolean(apiKey && !PLACEHOLDER_KEYS.has(apiKey));
+    const { apiKey } = this._getConfig();
+    return Boolean(apiKey && !this.placeholders.has(apiKey));
   }
 
   async _sendRequest(conversationMessages, tools, { apiKey, baseUrl, model, timeoutMs }) {
@@ -99,6 +106,7 @@ class OpenAIService {
       headers: {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${apiKey}`,
+        ...this.extraHeaders,
       },
       body: JSON.stringify(payload),
       signal: AbortSignal.timeout(timeoutMs),
@@ -107,52 +115,54 @@ class OpenAIService {
     const data = await response.json().catch(() => ({}));
     if (!response.ok) {
       const apiMsg = data?.error?.message || response.statusText || `HTTP ${response.status}`;
-      throw new Error(`OpenAI API error (${response.status}): ${apiMsg}`);
+      throw new Error(`${this.providerName} API error (${response.status}): ${apiMsg}`);
     }
 
     const assistantMessage = data.choices?.[0]?.message;
     if (!assistantMessage) {
-      throw new Error('OpenAI API returned no assistant choice');
+      throw new Error(`${this.providerName} API returned no assistant choice`);
     }
 
     return parseAssistantMessage(assistantMessage);
   }
 
   async chat(messages, tools, systemPrompt, userId = null) {
-    const config = getConfig();
-    if (!config.apiKey || PLACEHOLDER_KEYS.has(config.apiKey)) {
-      throw new Error('AI service not configured. Set OPENAI_API_KEY in .env');
+    const config = this._getConfig();
+    if (!config.apiKey || this.placeholders.has(config.apiKey)) {
+      throw new Error(`AI service not configured. Set ${this.apiKeyEnv} in .env`);
     }
 
     checkUsageLimit(userId);
 
     const startTime = Date.now();
+    const tag = this.providerName.toUpperCase();
     try {
       const conversationMessages = buildOpenAIMessages(messages, systemPrompt);
       const { text, toolCalls, preservedMessage } = await this._sendRequest(
         conversationMessages, tools, config
       );
 
-      console.log(`[OPENAI SERVICE] User: ${userId || 'anon'}, Model: ${config.model}, Time: ${Date.now() - startTime}ms, Status: SUCCESS`);
+      console.log(`[${tag} SERVICE] User: ${userId || 'anon'}, Model: ${config.model}, Time: ${Date.now() - startTime}ms, Status: SUCCESS`);
       return {
         text,
         toolCalls,
         _rawModelParts: [...conversationMessages, preservedMessage],
       };
     } catch (error) {
-      console.error(`[OPENAI SERVICE] User: ${userId || 'anon'}, Model: ${config.model}, Time: ${Date.now() - startTime}ms, Status: FAILED`);
-      console.error('❌ OpenAI error:', error.message);
+      console.error(`[${tag} SERVICE] User: ${userId || 'anon'}, Model: ${config.model}, Time: ${Date.now() - startTime}ms, Status: FAILED`);
+      console.error(`❌ ${this.providerName} error:`, error.message);
       throw new Error('AI service temporarily unavailable');
     }
   }
 
   async continueWithToolResults(messages, tools, systemPrompt, toolCallResults, rawModelParts, userId = null) {
-    const config = getConfig();
-    if (!config.apiKey || PLACEHOLDER_KEYS.has(config.apiKey)) {
-      throw new Error('AI service not configured. Set OPENAI_API_KEY in .env');
+    const config = this._getConfig();
+    if (!config.apiKey || this.placeholders.has(config.apiKey)) {
+      throw new Error(`AI service not configured. Set ${this.apiKeyEnv} in .env`);
     }
 
     const startTime = Date.now();
+    const tag = this.providerName.toUpperCase();
     try {
       const conversationMessages = Array.isArray(rawModelParts) && rawModelParts.length > 0
         ? [...rawModelParts]
@@ -174,29 +184,68 @@ class OpenAIService {
         conversationMessages, tools, config
       );
 
-      console.log(`[OPENAI SERVICE] User: ${userId || 'anon'}, Model: ${config.model} (Continue), Time: ${Date.now() - startTime}ms, Status: SUCCESS`);
+      console.log(`[${tag} SERVICE] User: ${userId || 'anon'}, Model: ${config.model} (Continue), Time: ${Date.now() - startTime}ms, Status: SUCCESS`);
       return {
         text,
         toolCalls,
         _rawModelParts: [...conversationMessages, preservedMessage],
       };
     } catch (error) {
-      console.error(`[OPENAI SERVICE] User: ${userId || 'anon'}, Model: ${config.model} (Continue), Time: ${Date.now() - startTime}ms, Status: FAILED`);
-      console.error('❌ OpenAI continuation error:', error.message);
+      console.error(`[${tag} SERVICE] User: ${userId || 'anon'}, Model: ${config.model} (Continue), Time: ${Date.now() - startTime}ms, Status: FAILED`);
+      console.error(`❌ ${this.providerName} continuation error:`, error.message);
       throw new Error('AI service temporarily unavailable');
     }
   }
 }
 
-let _instance = null;
-function getOpenAIService() {
+const GROQ_CONFIG = {
+  name: 'Groq',
+  apiKeyEnv: 'GROQ_API_KEY',
+  baseUrlEnv: 'GROQ_BASE_URL',
+  modelEnv: 'GROQ_MODEL',
+  defaultBaseUrl: 'https://api.groq.com/openai/v1',
+  defaultModel: 'openai/gpt-oss-120b',
+  placeholders: ['your_groq_api_key', 'your_groq_api_key_here'],
+};
+
+const OPENROUTER_CONFIG = {
+  name: 'OpenRouter',
+  apiKeyEnv: 'OPENROUTER_API_KEY',
+  baseUrlEnv: 'OPENROUTER_BASE_URL',
+  modelEnv: 'OPENROUTER_MODEL',
+  defaultBaseUrl: 'https://openrouter.ai/api/v1',
+  defaultModel: 'openrouter/free',
+  placeholders: ['your_openrouter_api_key', 'your_openrouter_api_key_here'],
+  extraHeaders: {
+    'HTTP-Referer': 'https://scorepartner.in',
+    'X-Title': 'ScorePartner AI',
+  },
+};
+
+let _groqInstance = null;
+function getGroqService() {
   try {
     require('dotenv').config();
   } catch (_) {}
-  if (!_instance) {
-    _instance = new OpenAIService();
+  if (!_groqInstance) {
+    _groqInstance = new OpenAICompatService(GROQ_CONFIG);
   }
-  return _instance;
+  return _groqInstance;
 }
 
-module.exports = { OpenAIService, getOpenAIService };
+let _openRouterInstance = null;
+function getOpenRouterService() {
+  try {
+    require('dotenv').config();
+  } catch (_) {}
+  if (!_openRouterInstance) {
+    _openRouterInstance = new OpenAICompatService(OPENROUTER_CONFIG);
+  }
+  return _openRouterInstance;
+}
+
+module.exports = {
+  OpenAICompatService,
+  getGroqService,
+  getOpenRouterService,
+};
