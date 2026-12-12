@@ -38,10 +38,14 @@ async function getNews(query = 'cricket', limit = 5) {
   }
 
   try {
-    const searchQuery = `${query} cricket`;
+    const searchQuery = query.toLowerCase().includes('cricket') ? query : `${query} cricket`;
     const url = `https://newsapi.org/v2/everything?q=${encodeURIComponent(searchQuery)}&sortBy=publishedAt&pageSize=${limit}&language=en&apiKey=${apiKey}`;
 
     const articles = await httpGet(url);
+
+    if (articles && articles.status === 'error') {
+      throw new Error(articles.message || articles.code || 'NewsAPI error');
+    }
 
     if (articles && articles.articles) {
       const result = articles.articles.map(article => ({
@@ -76,7 +80,7 @@ async function getNews(query = 'cricket', limit = 5) {
  */
 function httpGet(url) {
   return new Promise((resolve, reject) => {
-    const req = https.get(url, { timeout: 10000 }, (res) => {
+    const req = https.get(url, { timeout: 10000, headers: { 'User-Agent': 'ScorePartner/1.0' } }, (res) => {
       let data = '';
       res.on('data', chunk => data += chunk);
       res.on('end', () => {

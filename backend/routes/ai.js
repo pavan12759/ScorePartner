@@ -70,7 +70,7 @@ router.get('/news', optionalAuth, aiNewsLimiter, async (req, res) => {
     const query = req.query.q || 'cricket';
     const limit = Math.min(parseInt(req.query.limit) || 5, 10);
 
-    const articles = await newsService.getNews(query, limit);
+    const articles = await getNews(query, limit);
 
     res.json({ articles });
   } catch (error) {

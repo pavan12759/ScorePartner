@@ -5,48 +5,35 @@
  */
 
 const { GoogleGenAI } = require('@google/genai');
-
-// Track usage in memory (in production this would be in Redis/Firebase)
-const userUsage = new Map();
-
-function checkUsageLimit(userId) {
-  if (!userId) return true; // Anonymous users (if any) might have a different rule, but let's allow them or block them.
-  
-  const limit = parseInt(process.env.AI_FREE_DAILY_LIMIT) || 50;
-  const today = new Date().toISOString().split('T')[0];
-  const userKey = `${userId}_${today}`;
-  
-  const usage = userUsage.get(userKey) || 0;
-  if (usage >= limit) {
-    throw new Error(`AI usage limit reached for today. Limit is ${limit} advanced requests.`);
-  }
-  
-  userUsage.set(userKey, usage + 1);
-  return true;
-}
+const { checkUsageLimit } = require('./usageLimit');
 
 // ==================== Gemini AI Service ====================
 
+const GEMINI_PLACEHOLDERS = new Set(['', 'your_gemini_api_key', 'your_gemini_api_key_here']);
+
 class GeminiAIService {
   constructor() {
-    this.apiKey = process.env.GEMINI_API_KEY || '';
-    if (!this.apiKey || this.apiKey === 'your_gemini_api_key_here') {
+    this.apiKey = (process.env.GEMINI_API_KEY || '').trim();
+    if (GEMINI_PLACEHOLDERS.has(this.apiKey)) {
       console.warn('⚠️ GEMINI_API_KEY not set — AI features will not work');
+      this.client = null;
+    } else {
+      this.client = new GoogleGenAI({ apiKey: this.apiKey });
     }
-    this.client = new GoogleGenAI({ apiKey: this.apiKey });
     this.model = process.env.GEMINI_MODEL || 'gemini-3.6-flash';
   }
 
   get hasApiKey() {
-    return Boolean(this.apiKey && this.apiKey !== 'your_gemini_api_key_here');
+    const key = (process.env.GEMINI_API_KEY || this.apiKey || '').trim();
+    return !GEMINI_PLACEHOLDERS.has(key);
   }
 
   async chat(messages, tools, systemPrompt, userId = null) {
-    const key = process.env.GEMINI_API_KEY;
-    if (!key || key === 'your_gemini_api_key_here') {
+    const key = (process.env.GEMINI_API_KEY || '').trim();
+    if (GEMINI_PLACEHOLDERS.has(key)) {
       throw new Error('AI service not configured. Set GEMINI_API_KEY in .env');
     }
-    if (this.apiKey !== key) {
+    if (!this.client || this.apiKey !== key) {
       this.apiKey = key;
       this.client = new GoogleGenAI({ apiKey: key });
     }
@@ -110,7 +97,7 @@ class GeminiAIService {
     } catch (error) {
       console.error(`[GEMINI SERVICE] User: ${userId || 'anon'}, Request: COMPLEX_AI, Time: ${Date.now() - startTime}ms, Status: FAILED`);
       console.error('❌ Gemini AI error:', error.message);
-      throw new Error('AI service temporarily unavailable or usage limit reached');
+      throw new Error('AI service temporarily unavailable');
     }
   }
 
@@ -119,8 +106,13 @@ class GeminiAIService {
    * Uses the raw model parts from the original response to preserve thought_signature.
    */
   async continueWithToolResults(messages, tools, systemPrompt, toolCallResults, rawModelParts, userId = null) {
-    if (!process.env.GEMINI_API_KEY) {
+    const key = (process.env.GEMINI_API_KEY || '').trim();
+    if (GEMINI_PLACEHOLDERS.has(key)) {
       throw new Error('AI service not configured');
+    }
+    if (!this.client || this.apiKey !== key) {
+      this.apiKey = key;
+      this.client = new GoogleGenAI({ apiKey: key });
     }
 
     const startTime = Date.now();

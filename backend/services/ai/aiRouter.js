@@ -9,6 +9,70 @@ const { getNews } = require('./newsService');
 const { buildResponse, buildErrorResponse } = require('./responseBuilder');
 const { executeTool, toolDefinitions } = require('./aiTools');
 const { getGeminiService } = require('./geminiService');
+const { getKimiService } = require('./kimiService');
+
+function getProviderCandidates() {
+  const preferred = (process.env.AI_PROVIDER || 'gemini').toLowerCase().trim();
+  const primaryName = (preferred === 'kimi' || preferred === 'moonshot') ? 'kimi' : 'gemini';
+  const secondaryName = primaryName === 'kimi' ? 'gemini' : 'kimi';
+
+  const makeEntry = (name) => ({
+    provider: name,
+    service: name === 'kimi' ? getKimiService() : getGeminiService(),
+  });
+
+  const primary = makeEntry(primaryName);
+  const secondary = makeEntry(secondaryName);
+
+  if (!primary.service.hasApiKey && secondary.service.hasApiKey) {
+    return [secondary];
+  }
+  const candidates = [primary];
+  if (secondary.service.hasApiKey) {
+    candidates.push(secondary);
+  }
+  return candidates;
+}
+
+async function runComplexAIWithProvider(provider, service, messages, userId) {
+  let result = await service.chat(messages, toolDefinitions, SYSTEM_PROMPT, userId);
+
+  let maxToolRounds = 3;
+  while (result.toolCalls && result.toolCalls.length > 0 && maxToolRounds > 0) {
+    maxToolRounds--;
+
+    const toolResults = [];
+    for (const toolCall of result.toolCalls) {
+      console.log(`🔧 AI tool call: ${toolCall.name}(${JSON.stringify(toolCall.arguments)})`);
+
+      try {
+        const toolResult = await executeTool(toolCall.name, toolCall.arguments, userId);
+        toolResults.push({
+          id: toolCall.id,
+          name: toolCall.name,
+          args: toolCall.arguments,
+          result: toolResult,
+        });
+        console.log(`✅ Tool ${toolCall.name} returned ${JSON.stringify(toolResult).length} bytes`);
+      } catch (toolError) {
+        console.error(`❌ Tool ${toolCall.name} error:`, toolError.message);
+        toolResults.push({
+          id: toolCall.id,
+          name: toolCall.name,
+          args: toolCall.arguments,
+          result: { error: 'Failed to execute search. Please try again.' },
+        });
+      }
+    }
+
+    const rawModelParts = result._rawModelParts;
+    result = await service.continueWithToolResults(
+      messages, toolDefinitions, SYSTEM_PROMPT, toolResults, rawModelParts, userId
+    );
+  }
+
+  return { provider, result };
+}
 
 const SYSTEM_PROMPT = `You are ScorePartner AI — the intelligent cricket assistant built into the ScorePartner app.
 
@@ -48,7 +112,8 @@ const SYSTEM_PROMPT = `You are ScorePartner AI — the intelligent cricket assis
 async function routeRequest(message, conversationHistory, userId) {
   try {
     const intent = classifyIntent(message);
-    console.log(`[AI ROUTER] Intent: ${intent}, Gemini call: ${intent === 'COMPLEX_AI' ? 'YES' : 'NO'}`);
+    const activeProvider = (process.env.AI_PROVIDER || 'gemini').toLowerCase().trim();
+    console.log(`[AI ROUTER] Intent: ${intent}, LLM provider: ${activeProvider}, LLM call: ${intent === 'COMPLEX_AI' ? 'YES' : 'NO'}`);
 
     // ==========================================
     // 1. LOCAL GREETING
@@ -259,10 +324,9 @@ async function routeRequest(message, conversationHistory, userId) {
     }
 
     // ==========================================
-    // 5. COMPLEX AI (Gemini Fallback)
+    // 5. COMPLEX AI (Active LLM Provider + Fallback)
     // ==========================================
-    console.log(`[AI ROUTER] Routing to Gemini for intent: ${intent}`);
-    const geminiService = getGeminiService();
+    const providers = getProviderCandidates();
     
     // Build conversation messages
     const messages = [];
@@ -283,52 +347,37 @@ async function routeRequest(message, conversationHistory, userId) {
     // Add current message
     messages.push({ role: 'user', content: message });
 
-    let result = await geminiService.chat(messages, toolDefinitions, SYSTEM_PROMPT, userId);
+    let activeResult = null;
+    let lastError = null;
 
-    // If AI wants to call tools, execute them and continue
-    let maxToolRounds = 3;
-    while (result.toolCalls && result.toolCalls.length > 0 && maxToolRounds > 0) {
-      maxToolRounds--;
-
-      const toolResults = [];
-      for (const toolCall of result.toolCalls) {
-        console.log(`🔧 AI tool call: ${toolCall.name}(${JSON.stringify(toolCall.arguments)})`);
-
-        try {
-          const toolResult = await executeTool(toolCall.name, toolCall.arguments, userId);
-          toolResults.push({
-            name: toolCall.name,
-            args: toolCall.arguments,
-            result: toolResult,
-          });
-          console.log(`✅ Tool ${toolCall.name} returned ${JSON.stringify(toolResult).length} bytes`);
-        } catch (toolError) {
-          console.error(`❌ Tool ${toolCall.name} error:`, toolError.message);
-          toolResults.push({
-            name: toolCall.name,
-            args: toolCall.arguments,
-            result: { error: 'Failed to execute search. Please try again.' },
-          });
+    for (const candidate of providers) {
+      try {
+        console.log(`[AI ROUTER] Routing to ${candidate.provider} for intent: ${intent}`);
+        activeResult = await runComplexAIWithProvider(candidate.provider, candidate.service, messages, userId);
+        break;
+      } catch (err) {
+        lastError = err;
+        if (err.message && err.message.includes('limit reached')) {
+          throw err;
         }
+        console.warn(`⚠️ [AI ROUTER] ${candidate.provider} failed (${err.message}); trying fallback if available`);
       }
+    }
 
-      // Continue conversation with tool results, passing raw model parts for thought_signature
-      const rawModelParts = result._rawModelParts;
-      result = await geminiService.continueWithToolResults(
-        messages, toolDefinitions, SYSTEM_PROMPT, toolResults, rawModelParts, userId
-      );
+    if (!activeResult) {
+      throw lastError || new Error('AI service is not configured');
     }
 
     // Parse AI response for entity markers and actions
-    const parsed = parseAIResponse(result.text || '');
+    const parsed = parseAIResponse(activeResult.result.text || '');
 
     return buildResponse({
-      source: 'gemini',
+      source: activeResult.provider,
       intent: 'COMPLEX_AI',
       message: parsed.cleanText,
       entities: parsed.entities,
       actions: parsed.actions,
-      raw: result.text
+      raw: activeResult.result.text
     });
 
   } catch (error) {
