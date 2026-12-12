@@ -72,6 +72,11 @@ class ScorePartnerAIService {
       if (discovered != null) {
         return [discovered];
       }
+      // None of the local candidates answered /health; skip 25s chat timeouts on
+      // unroutable local hosts (e.g. 10.0.2.2 on physical devices) and use prod.
+      if (!localCandidates.contains(AppConstants.prodApiBaseUrl)) {
+        return [AppConstants.prodApiBaseUrl];
+      }
     }
 
     if (!kIsWeb && !localCandidates.contains(AppConstants.prodApiBaseUrl)) {

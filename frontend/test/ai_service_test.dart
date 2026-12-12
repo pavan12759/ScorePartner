@@ -14,9 +14,11 @@ void main() {
   });
 
   test('falls back to production API when local AI hosts are unreachable', () async {
-    final requestedHosts = <String>[];
+    final requestedChatOrNewsHosts = <String>[];
     final client = MockClient((request) async {
-      requestedHosts.add(request.url.host);
+      if (!request.url.path.endsWith('/health')) {
+        requestedChatOrNewsHosts.add(request.url.host);
+      }
       if (request.url.host == 'localhost' || request.url.host == '10.0.2.2') {
         throw const SocketException('Connection refused');
       }
@@ -45,7 +47,7 @@ void main() {
       expect(articles.first.title, 'India wins series');
     }, () => client);
 
-    expect(requestedHosts, contains('scorepartner.onrender.com'));
+    expect(requestedChatOrNewsHosts, ['scorepartner.onrender.com']);
   });
 
   test('rediscovers production API when cached localhost subsequently fails', () async {

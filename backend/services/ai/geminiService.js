@@ -20,7 +20,7 @@ class GeminiAIService {
     } else {
       this.client = new GoogleGenAI({ apiKey: this.apiKey });
     }
-    this.model = process.env.GEMINI_MODEL || 'gemini-3.6-flash';
+    this.model = process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite';
   }
 
   get hasApiKey() {
@@ -64,8 +64,9 @@ class GeminiAIService {
         config.tools = [{ functionDeclarations }];
       }
 
+      const model = process.env.GEMINI_MODEL || this.model;
       const response = await this.client.models.generateContent({
-        model: this.model,
+        model,
         contents,
         config,
       });
@@ -156,8 +157,9 @@ class GeminiAIService {
         config.tools = [{ functionDeclarations }];
       }
 
+      const model = process.env.GEMINI_MODEL || this.model;
       const response = await this.client.models.generateContent({
-        model: this.model,
+        model,
         contents,
         config,
       });
