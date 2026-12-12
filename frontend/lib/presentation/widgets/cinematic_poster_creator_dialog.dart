@@ -381,13 +381,14 @@ class _CinematicPosterCreatorDialogState extends State<CinematicPosterCreatorDia
 
   @override
   Widget build(BuildContext context) {
+    final th = ThemeHelper.of(context);
     return Dialog.fullscreen(
-      backgroundColor: Colors.white,
+      backgroundColor: th.cardBg,
       child: Scaffold(
-        backgroundColor: Colors.grey[50],
+        backgroundColor: th.scaffoldBg,
         appBar: AppBar(
-          backgroundColor: Colors.white,
-          foregroundColor: Colors.black87,
+          backgroundColor: th.appBarBg,
+          foregroundColor: th.appBarTitle,
           elevation: 0,
           title: Text(
             'Cinematic Poster Creator 📸',
@@ -425,7 +426,7 @@ class _CinematicPosterCreatorDialogState extends State<CinematicPosterCreatorDia
                   children: [
                     // Top: Preview Area
                     Container(
-                      color: Colors.grey[100],
+                      color: th.containerColor,
                       width: double.infinity,
                       padding: EdgeInsets.symmetric(vertical: 24.h, horizontal: 16.w),
                       child: _selectedPhoto == null
@@ -433,16 +434,16 @@ class _CinematicPosterCreatorDialogState extends State<CinematicPosterCreatorDia
                               mainAxisAlignment: MainAxisAlignment.center,
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                Icon(Icons.add_photo_alternate_rounded, size: 60.sp, color: Colors.grey[400]),
+                                Icon(Icons.add_photo_alternate_rounded, size: 60.sp, color: th.hintColor),
                                 SizedBox(height: 8.h),
                                 Text(
                                   'SELECT A BASE PHOTO FIRST',
-                                  style: GoogleFonts.outfit(fontWeight: FontWeight.w900, color: Colors.grey[500], fontSize: 13.sp),
+                                  style: GoogleFonts.outfit(fontWeight: FontWeight.w900, color: th.textSecondary, fontSize: 13.sp),
                                 ),
                                 SizedBox(height: 4.h),
                                 Text(
                                   'Add a celebration, trophy, or action photo to build your cinematic poster.',
-                                  style: TextStyle(color: Colors.grey[500], fontSize: 11.sp),
+                                  style: TextStyle(color: th.hintColor, fontSize: 11.sp),
                                   textAlign: TextAlign.center,
                                 ),
                               ],
@@ -452,7 +453,7 @@ class _CinematicPosterCreatorDialogState extends State<CinematicPosterCreatorDia
                               children: [
                                 Text(
                                   'LIVE PREVIEW 💫',
-                                  style: GoogleFonts.outfit(fontWeight: FontWeight.w900, fontSize: 11.sp, color: Colors.grey[600], letterSpacing: 1.0),
+                                  style: GoogleFonts.outfit(fontWeight: FontWeight.w900, fontSize: 11.sp, color: th.textSecondary, letterSpacing: 1.0),
                                 ),
                                 SizedBox(height: 12.h),
                                 Center(
@@ -503,28 +504,28 @@ class _CinematicPosterCreatorDialogState extends State<CinematicPosterCreatorDia
                   ),
 
                   // Vertical separator
-                  Container(width: 1.w, color: Colors.grey[200]),
+                  Container(width: 1.w, color: th.dividerColor),
 
                   // Right Column: Live Poster preview
                   Expanded(
                     flex: 5,
                     child: Container(
-                      color: Colors.grey[100],
+                      color: th.containerColor,
                       alignment: Alignment.center,
                       padding: EdgeInsets.all(24.w),
                       child: _selectedPhoto == null
                           ? Column(
                               mainAxisAlignment: MainAxisAlignment.center,
                               children: [
-                                Icon(Icons.add_photo_alternate_rounded, size: 70.sp, color: Colors.grey[400]),
+                                Icon(Icons.add_photo_alternate_rounded, size: 70.sp, color: th.hintColor),
                                 SizedBox(height: 12.h),
                                 Text(
                                   'SELECT A BASE PHOTO FIRST',
-                                  style: GoogleFonts.outfit(fontWeight: FontWeight.w900, color: Colors.grey[500]),
+                                  style: GoogleFonts.outfit(fontWeight: FontWeight.w900, color: th.textSecondary),
                                 ),
                                 Text(
                                   'Add a celebration, trophy, or action photo to build your cinematic poster.',
-                                  style: TextStyle(color: Colors.grey[500], fontSize: 12.sp),
+                                  style: TextStyle(color: th.hintColor, fontSize: 12.sp),
                                   textAlign: TextAlign.center,
                                 ),
                               ],
@@ -534,7 +535,7 @@ class _CinematicPosterCreatorDialogState extends State<CinematicPosterCreatorDia
                               children: [
                                 Text(
                                   'LIVE PREVIEW 💫',
-                                  style: GoogleFonts.outfit(fontWeight: FontWeight.w900, fontSize: 12.sp, color: Colors.grey[600], letterSpacing: 1.0),
+                                  style: GoogleFonts.outfit(fontWeight: FontWeight.w900, fontSize: 12.sp, color: th.textSecondary, letterSpacing: 1.0),
                                 ),
                                 SizedBox(height: 14.h),
                                 // Capture Screenshot Boundary
@@ -575,6 +576,7 @@ class _CinematicPosterCreatorDialogState extends State<CinematicPosterCreatorDia
   }
 
   Widget _buildCustomizerInputs(BuildContext context) {
+    final th = ThemeHelper.of(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -583,7 +585,7 @@ class _CinematicPosterCreatorDialogState extends State<CinematicPosterCreatorDia
           width: double.infinity,
           padding: EdgeInsets.all(4.w),
           decoration: BoxDecoration(
-            color: Colors.grey[200],
+            color: th.containerColor,
             borderRadius: BorderRadius.circular(12.r),
           ),
           child: Row(
@@ -604,7 +606,7 @@ class _CinematicPosterCreatorDialogState extends State<CinematicPosterCreatorDia
                       child: Text(
                         'Cinematic Poster 🤖',
                         style: TextStyle(
-                          color: !_isNormalPhoto ? Colors.white : Colors.black87,
+                          color: !_isNormalPhoto ? Colors.white : th.textPrimary,
                           fontWeight: FontWeight.bold,
                           fontSize: 12.sp,
                         ),
@@ -629,7 +631,7 @@ class _CinematicPosterCreatorDialogState extends State<CinematicPosterCreatorDia
                       child: Text(
                         'Normal Photo 📸',
                         style: TextStyle(
-                          color: _isNormalPhoto ? Colors.white : Colors.black87,
+                          color: _isNormalPhoto ? Colors.white : th.textPrimary,
                           fontWeight: FontWeight.bold,
                           fontSize: 12.sp,
                         ),
@@ -652,7 +654,7 @@ class _CinematicPosterCreatorDialogState extends State<CinematicPosterCreatorDia
         _isLoadingMoments
             ? Center(child: Padding(padding: EdgeInsets.all(12.w), child: CircularProgressIndicator(color: AppTheme.primaryOrange)))
             : _detectedMoments.isEmpty
-                ? Text('No moments detected yet. Register teams or complete matches to trigger AI extraction.', style: TextStyle(color: Colors.grey[600], fontSize: 12.sp))
+                ? Text('No moments detected yet. Register teams or complete matches to trigger AI extraction.', style: TextStyle(color: th.textSecondary, fontSize: 12.sp))
                 : Container(
                     height: 110.h,
                     child: ListView.builder(
@@ -667,24 +669,24 @@ class _CinematicPosterCreatorDialogState extends State<CinematicPosterCreatorDia
                             margin: EdgeInsets.only(right: 10.w),
                             padding: EdgeInsets.all(8.w),
                             decoration: BoxDecoration(
-                              color: Colors.white,
+                              color: th.cardBg,
                               borderRadius: BorderRadius.circular(12.r),
                               border: Border.all(
                                 color: _playerName == m.playerName && _achievementTitle == m.title
                                     ? AppTheme.primaryOrange
-                                    : Colors.grey[200]!,
+                                    : th.borderColor,
                                 width: 1.5.w,
                               ),
-                              boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.04), blurRadius: 4)],
+                              boxShadow: [BoxShadow(color: th.shadowColor, blurRadius: 4)],
                             ),
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               mainAxisAlignment: MainAxisAlignment.center,
                               children: [
-                                Text(m.playerName, style: GoogleFonts.outfit(fontWeight: FontWeight.bold, fontSize: 12.sp), maxLines: 1, overflow: TextOverflow.ellipsis),
-                                Text(m.title, style: TextStyle(fontSize: 10.sp, color: Colors.grey[500], fontWeight: FontWeight.bold), maxLines: 1),
+                                Text(m.playerName, style: GoogleFonts.outfit(fontWeight: FontWeight.bold, fontSize: 12.sp, color: th.textPrimary), maxLines: 1, overflow: TextOverflow.ellipsis),
+                                Text(m.title, style: TextStyle(fontSize: 10.sp, color: th.textSecondary, fontWeight: FontWeight.bold), maxLines: 1),
                                 SizedBox(height: 2.h),
-                                Text(m.description, style: TextStyle(fontSize: 9.sp, color: Colors.grey[600]), maxLines: 2, overflow: TextOverflow.ellipsis),
+                                Text(m.description, style: TextStyle(fontSize: 9.sp, color: th.textSecondary), maxLines: 2, overflow: TextOverflow.ellipsis),
                               ],
                             ),
                           ),
@@ -697,7 +699,7 @@ class _CinematicPosterCreatorDialogState extends State<CinematicPosterCreatorDia
         // 2. Upload photo
         Text(
           'PHOTO SELECTION 📸',
-          style: GoogleFonts.outfit(fontWeight: FontWeight.w900, fontSize: 13.sp, color: Colors.black87),
+          style: GoogleFonts.outfit(fontWeight: FontWeight.w900, fontSize: 13.sp, color: th.textPrimary),
         ),
         SizedBox(height: 8.h),
         Row(
@@ -708,9 +710,9 @@ class _CinematicPosterCreatorDialogState extends State<CinematicPosterCreatorDia
                 icon: Icon(Icons.photo_library),
                 label: const Text('Gallery'),
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: Colors.white,
-                  foregroundColor: Colors.black87,
-                  side: BorderSide(color: Colors.grey[300]!),
+                  backgroundColor: th.cardBg,
+                  foregroundColor: th.textPrimary,
+                  side: BorderSide(color: th.borderColor),
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10.r)),
                   padding: EdgeInsets.symmetric(vertical: 12.h, horizontal: 8.w),
                 ),
@@ -723,9 +725,9 @@ class _CinematicPosterCreatorDialogState extends State<CinematicPosterCreatorDia
                 icon: Icon(Icons.camera_alt),
                 label: const Text('Camera'),
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: Colors.white,
-                  foregroundColor: Colors.black87,
-                  side: BorderSide(color: Colors.grey[300]!),
+                  backgroundColor: th.cardBg,
+                  foregroundColor: th.textPrimary,
+                  side: BorderSide(color: th.borderColor),
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10.r)),
                   padding: EdgeInsets.symmetric(vertical: 12.h, horizontal: 8.w),
                 ),
@@ -738,7 +740,7 @@ class _CinematicPosterCreatorDialogState extends State<CinematicPosterCreatorDia
         // 3. Customize Text
         Text(
           _isNormalPhoto ? 'PHOTO CAPTION & DETAILS ✍️' : 'CUSTOMIZE SPORTS TEXT 🏏',
-          style: GoogleFonts.outfit(fontWeight: FontWeight.w900, fontSize: 13.sp, color: Colors.black87),
+          style: GoogleFonts.outfit(fontWeight: FontWeight.w900, fontSize: 13.sp, color: th.textPrimary),
         ),
         SizedBox(height: 10.h),
         if (!_isNormalPhoto) ...[
@@ -773,7 +775,7 @@ class _CinematicPosterCreatorDialogState extends State<CinematicPosterCreatorDia
           // 4. Badge Selection
           Text(
             'AI SPORTS BADGES 🏆',
-            style: GoogleFonts.outfit(fontWeight: FontWeight.w900, fontSize: 13.sp, color: Colors.black87),
+            style: GoogleFonts.outfit(fontWeight: FontWeight.w900, fontSize: 13.sp, color: th.textPrimary),
           ),
           SizedBox(height: 8.h),
           DropdownButtonFormField<String>(
@@ -817,7 +819,7 @@ class _CinematicPosterCreatorDialogState extends State<CinematicPosterCreatorDia
           // 5. Cinematic Overlay Style
           Text(
             'AI CINEMATIC STYLES 🎭',
-            style: GoogleFonts.outfit(fontWeight: FontWeight.w900, fontSize: 13.sp, color: Colors.black87),
+            style: GoogleFonts.outfit(fontWeight: FontWeight.w900, fontSize: 13.sp, color: th.textPrimary),
           ),
           SizedBox(height: 8.h),
           DropdownButtonFormField<String>(
@@ -842,7 +844,7 @@ class _CinematicPosterCreatorDialogState extends State<CinematicPosterCreatorDia
           // 6. Share Format & Ratios
           Text(
             'SHARE CARD ASPECT RATIO 📱',
-            style: GoogleFonts.outfit(fontWeight: FontWeight.w900, fontSize: 13.sp, color: Colors.black87),
+            style: GoogleFonts.outfit(fontWeight: FontWeight.w900, fontSize: 13.sp, color: th.textPrimary),
           ),
           SizedBox(height: 8.h),
           DropdownButtonFormField<String>(
@@ -869,7 +871,7 @@ class _CinematicPosterCreatorDialogState extends State<CinematicPosterCreatorDia
         // 7. Gallery Category
         Text(
           'GALLERY FILTER CATEGORY 📁',
-          style: GoogleFonts.outfit(fontWeight: FontWeight.w900, fontSize: 13.sp, color: Colors.black87),
+          style: GoogleFonts.outfit(fontWeight: FontWeight.w900, fontSize: 13.sp, color: th.textPrimary),
         ),
         SizedBox(height: 8.h),
         DropdownButtonFormField<String>(

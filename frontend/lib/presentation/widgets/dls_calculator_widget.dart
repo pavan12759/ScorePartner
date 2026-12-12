@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:scorepatner/core/theme/app_theme.dart';
 import 'package:scorepatner/data/models/match_model.dart';
 
 /// Simplified DLS (Duckworth-Lewis-Stern) Calculator for rain-affected matches
@@ -170,16 +171,18 @@ class _DlsCalculatorCardState extends State<DlsCalculatorCard> {
 
   @override
   Widget build(BuildContext context) {
+    final th = ThemeHelper.of(context);
     return Container(
       margin: EdgeInsets.symmetric(horizontal: 16.w, vertical: 8.h),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: th.cardBg,
         borderRadius: BorderRadius.circular(16.r),
+        border: th.isDark ? Border.all(color: th.borderColor) : null,
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.05),
+            color: th.shadowColor,
             blurRadius: 10,
-            offset: Offset(0, 4),
+            offset: const Offset(0, 4),
           ),
         ],
       ),
@@ -257,7 +260,7 @@ class _DlsCalculatorCardState extends State<DlsCalculatorCard> {
                 children: [
                   Text(
                     'If rain reduces Team 2\'s innings, enter the revised overs to calculate the DLS target.',
-                    style: TextStyle(fontSize: 12.sp, color: Colors.grey[600]),
+                    style: TextStyle(fontSize: 12.sp, color: th.textSecondary),
                   ),
                   SizedBox(height: 16.h),
                   Row(
@@ -268,9 +271,9 @@ class _DlsCalculatorCardState extends State<DlsCalculatorCard> {
                           keyboardType: const TextInputType.numberWithOptions(decimal: true),
                           decoration: InputDecoration(
                             labelText: 'Revised Overs for Team 2',
-                            labelStyle: TextStyle(fontSize: 12.sp, color: Colors.grey[600]),
+                            labelStyle: TextStyle(fontSize: 12.sp, color: th.textSecondary),
                             hintText: 'e.g. 15',
-                            hintStyle: TextStyle(fontSize: 13.sp, color: Colors.grey[400]),
+                            hintStyle: TextStyle(fontSize: 13.sp, color: th.hintColor),
                             border: OutlineInputBorder(borderRadius: BorderRadius.circular(12.r)),
                             focusedBorder: OutlineInputBorder(
                               borderRadius: BorderRadius.circular(12.r),
@@ -306,19 +309,44 @@ class _DlsCalculatorCardState extends State<DlsCalculatorCard> {
                       padding: EdgeInsets.all(16.w),
                       decoration: BoxDecoration(
                         gradient: LinearGradient(
-                          colors: [Colors.teal.shade50, Colors.green.shade50],
+                          colors: th.isDark
+                              ? [
+                                  Colors.teal.withValues(alpha: 0.16),
+                                  Colors.green.withValues(alpha: 0.12),
+                                ]
+                              : [Colors.teal.shade50, Colors.green.shade50],
                         ),
                         borderRadius: BorderRadius.circular(12.r),
-                        border: Border.all(color: Colors.teal.shade200),
+                        border: Border.all(
+                          color: th.isDark
+                              ? Colors.teal.withValues(alpha: 0.35)
+                              : Colors.teal.shade200,
+                        ),
                       ),
                       child: Column(
                         children: [
                           Row(
                             mainAxisAlignment: MainAxisAlignment.spaceAround,
                             children: [
-                              Expanded(child: _buildResultStat('REVISED TARGET', '$_revisedTarget', Colors.teal.shade700)),
-                              Container(width: 1.w, height: 40.h, color: Colors.teal.shade200),
-                              Expanded(child: _buildResultStat('PAR SCORE', '${_parScore ?? "-"}', Colors.green.shade700)),
+                              Expanded(
+                                child: _buildResultStat(
+                                  'REVISED TARGET',
+                                  '$_revisedTarget',
+                                  th.isDark ? Colors.teal.shade300 : Colors.teal.shade700,
+                                ),
+                              ),
+                              Container(
+                                width: 1.w,
+                                height: 40.h,
+                                color: th.isDark ? Colors.teal.withValues(alpha: 0.35) : Colors.teal.shade200,
+                              ),
+                              Expanded(
+                                child: _buildResultStat(
+                                  'PAR SCORE',
+                                  '${_parScore ?? "-"}',
+                                  th.isDark ? Colors.green.shade300 : Colors.green.shade700,
+                                ),
+                              ),
                             ],
                           ),
                           SizedBox(height: 12.h),
@@ -327,7 +355,7 @@ class _DlsCalculatorCardState extends State<DlsCalculatorCard> {
                             style: TextStyle(
                               fontSize: 11.sp,
                               fontWeight: FontWeight.w600,
-                              color: Colors.teal.shade800,
+                              color: th.isDark ? Colors.teal.shade200 : Colors.teal.shade800,
                             ),
                             textAlign: TextAlign.center,
                           ),
@@ -338,7 +366,7 @@ class _DlsCalculatorCardState extends State<DlsCalculatorCard> {
                   SizedBox(height: 8.h),
                   Text(
                     '⚡ Simplified D/L method for gully & club cricket',
-                    style: TextStyle(fontSize: 9.sp, color: Colors.grey[400], fontStyle: FontStyle.italic),
+                    style: TextStyle(fontSize: 9.sp, color: th.textSecondary, fontStyle: FontStyle.italic),
                   ),
                 ],
               ),

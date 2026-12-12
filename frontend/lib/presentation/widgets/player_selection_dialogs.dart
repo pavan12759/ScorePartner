@@ -206,21 +206,23 @@ class _PlayerSelectionDialogState extends State<PlayerSelectionDialog> {
   }
 
   Widget _buildSectionHeader(String title) {
+    final th = ThemeHelper.of(context);
     return Container(
       padding: EdgeInsets.symmetric(horizontal: 16.w, vertical: 8.h),
-      color: Colors.grey[100],
+      color: th.containerColor,
       child: Text(
         title.toUpperCase(),
         style: TextStyle(
           fontSize: 12.sp,
           fontWeight: FontWeight.bold,
-          color: Colors.grey[600],
+          color: th.textSecondary,
         ),
       ),
     );
   }
 
   Widget _buildBatterTile(BatterStats batter) {
+    final th = ThemeHelper.of(context);
     final isOut = batter.isOut;
     final isPlaying = batter.isPlaying;
 
@@ -235,7 +237,7 @@ class _PlayerSelectionDialogState extends State<PlayerSelectionDialog> {
         batter.playerName,
         style: TextStyle(
           fontWeight: FontWeight.w600,
-          color: isOut ? Colors.grey : Colors.black87,
+          color: isOut ? th.hintColor : th.textPrimary,
           decoration: isOut ? TextDecoration.lineThrough : null,
         ),
       ),
@@ -245,7 +247,7 @@ class _PlayerSelectionDialogState extends State<PlayerSelectionDialog> {
             : isPlaying
                 ? '${batter.runs}(${batter.balls}) - On crease'
                 : 'Yet to bat',
-        style: TextStyle(fontSize: 12.sp, color: Colors.grey[600]),
+        style: TextStyle(fontSize: 12.sp, color: th.textSecondary),
       ),
       trailing: isOut
           ? Icon(Icons.close, color: Colors.red, size: 18.sp)
@@ -439,7 +441,7 @@ class ChangeBowlerDialog extends StatelessWidget {
                     ),
                     subtitle: Text(
                       '${bowler.oversDisplay}-${bowler.maidens}-${bowler.runs}-${bowler.wickets} | Eco: ${bowler.economy.toStringAsFixed(1)}',
-                      style: TextStyle(fontSize: 12.sp, color: Colors.grey[600]),
+                      style: TextStyle(fontSize: 12.sp, color: ThemeHelper.of(context).textSecondary),
                     ),
                     trailing: Icon(Icons.arrow_forward_ios, size: 16.sp),
                     onTap: () => Navigator.pop(context, bowler),
@@ -496,7 +498,7 @@ class InningsChangeDialog extends StatelessWidget {
             Container(
               padding: EdgeInsets.all(16.w),
               decoration: BoxDecoration(
-                color: Colors.grey[100],
+                color: ThemeHelper.of(context).containerColor,
                 borderRadius: BorderRadius.circular(12.r),
               ),
               child: Column(

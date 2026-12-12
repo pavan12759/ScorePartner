@@ -268,12 +268,12 @@ class _MatchInitializationDialogState extends State<MatchInitializationDialog> {
           child: Container(
             padding: EdgeInsets.symmetric(horizontal: 8.w, vertical: 2.h),
             decoration: BoxDecoration(
-              color: Colors.grey[200],
+              color: ThemeHelper.of(context).containerColor,
               borderRadius: BorderRadius.circular(10.r),
             ),
             child: Text(
               teamName,
-              style: TextStyle(fontSize: 12.sp, color: Colors.grey[700]),
+              style: TextStyle(fontSize: 12.sp, color: ThemeHelper.of(context).textSecondary),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
             ),
@@ -300,27 +300,35 @@ class _MatchInitializationDialogState extends State<MatchInitializationDialog> {
       child: Container(
         padding: EdgeInsets.symmetric(horizontal: 16.w, vertical: 14.h),
         decoration: BoxDecoration(
-          border: Border.all(color: selectedName != null ? AppTheme.primaryOrange : Colors.grey[300]!),
+          border: Border.all(
+            color: selectedName != null
+                ? AppTheme.primaryOrange
+                : ThemeHelper.of(context).borderColor,
+          ),
           borderRadius: BorderRadius.circular(10.r),
-          color: selectedName != null ? AppTheme.primaryOrange.withOpacity(0.05) : null,
+          color: selectedName != null ? AppTheme.primaryOrange.withValues(alpha: 0.08) : null,
         ),
         child: Row(
           children: [
             Icon(
               selectedName != null ? Icons.check_circle : Icons.person_outline,
-              color: selectedName != null ? AppTheme.primaryOrange : Colors.grey,
+              color: selectedName != null
+                  ? AppTheme.primaryOrange
+                  : ThemeHelper.of(context).textSecondary,
             ),
             SizedBox(width: 12.w),
             Expanded(
               child: Text(
                 selectedName ?? 'Select $label',
                 style: TextStyle(
-                  color: selectedName != null ? Colors.black87 : Colors.grey[600],
+                  color: selectedName != null
+                      ? ThemeHelper.of(context).textPrimary
+                      : ThemeHelper.of(context).textSecondary,
                   fontWeight: selectedName != null ? FontWeight.w600 : FontWeight.normal,
                 ),
               ),
             ),
-            Icon(Icons.arrow_drop_down, color: Colors.grey),
+            Icon(Icons.arrow_drop_down, color: ThemeHelper.of(context).textSecondary),
           ],
         ),
       ),
@@ -368,7 +376,7 @@ class _MatchInitializationDialogState extends State<MatchInitializationDialog> {
                       hintText: 'Search or add player...',
                       prefixIcon: Icon(Icons.search),
                       filled: true,
-                      fillColor: Colors.grey[100],
+                      fillColor: ThemeHelper.of(context).containerColor,
                       border: OutlineInputBorder(borderRadius: BorderRadius.circular(12.r), borderSide: BorderSide.none),
                       contentPadding: EdgeInsets.symmetric(vertical: 0.h),
                     ),
@@ -839,11 +847,11 @@ class EndOfOverBowlerDialog extends StatelessWidget {
                     title: Text(bowler.playerName, style: TextStyle(fontWeight: FontWeight.w600)),
                     subtitle: Text(
                       '${bowler.oversDisplay} - ${bowler.maidens} - ${bowler.runs} - ${bowler.wickets}',
-                      style: TextStyle(color: Colors.grey[600]),
+                      style: TextStyle(color: ThemeHelper.of(context).textSecondary),
                     ),
                     trailing: Text(
                       'Eco: ${bowler.economy.toStringAsFixed(1)}',
-                      style: TextStyle(color: Colors.grey[500], fontSize: 12.sp),
+                      style: TextStyle(color: ThemeHelper.of(context).hintColor, fontSize: 12.sp),
                     ),
                     onTap: () => Navigator.pop(context, bowler),
                   );
@@ -926,7 +934,7 @@ class InningsEndDialog extends StatelessWidget {
                 ),
                 Text(
                   '(${score.oversDisplay} Overs)',
-                  style: TextStyle(color: Colors.grey[600], fontSize: 16.sp),
+                  style: TextStyle(color: ThemeHelper.of(context).textSecondary, fontSize: 16.sp),
                 ),
                 SizedBox(height: 24.h),
                 if (match.matchFormat != 'Test') ...[
@@ -934,7 +942,7 @@ class InningsEndDialog extends StatelessWidget {
                   SizedBox(height: 16.h),
                   Text(
                     'TARGET',
-                    style: TextStyle(fontSize: 14.sp, letterSpacing: 2, color: Colors.grey),
+                    style: TextStyle(fontSize: 14.sp, letterSpacing: 2, color: ThemeHelper.of(context).hintColor),
                   ),
                   SizedBox(height: 4.h),
                   Text(
@@ -943,7 +951,7 @@ class InningsEndDialog extends StatelessWidget {
                   ),
                   Text(
                     'Runs in ${match.oversPerSide} overs',
-                    style: TextStyle(color: Colors.grey[600]),
+                    style: TextStyle(color: ThemeHelper.of(context).textSecondary),
                   ),
                 ] else ...[
                   const Divider(),
@@ -955,7 +963,7 @@ class InningsEndDialog extends StatelessWidget {
                       children: [
                         Text(
                           match.currentInnings == 3 && targetVal != null ? 'TARGET FOR 4TH INNINGS' : 'MATCH POSITION',
-                          style: TextStyle(fontSize: 12.sp, letterSpacing: 1.5, color: Colors.grey),
+                          style: TextStyle(fontSize: 12.sp, letterSpacing: 1.5, color: ThemeHelper.of(context).hintColor),
                         ),
                         SizedBox(height: 6.h),
                         if (match.currentInnings == 3 && targetVal != null) ...[

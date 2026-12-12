@@ -20,7 +20,7 @@ class MatchSummaryScreen extends StatelessWidget {
     final dataService = FirebaseDataService.instance;
 
     return Scaffold(
-      backgroundColor: ThemeHelper.of(context).dividerColor,
+      backgroundColor: ThemeHelper.of(context).scaffoldBg,
       appBar: AppBar(
         title: const Text('Match Summary'),
         backgroundColor: AppTheme.primaryOrange,
@@ -60,11 +60,11 @@ class MatchSummaryScreen extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 // Result Card
-                _buildResultCard(match, result),
+                _buildResultCard(context, match, result),
                 SizedBox(height: 20.h),
 
                 // Score Comparison
-                _buildScoreComparison(match),
+                _buildScoreComparison(context, match),
                 SizedBox(height: 20.h),
 
                 // Manhattan Chart
@@ -80,13 +80,13 @@ class MatchSummaryScreen extends StatelessWidget {
                 // Run Rate Chart
                 _buildSectionTitle('Run Rate'),
                 SizedBox(height: 8.h),
-                _buildRunRateCard(match),
+                _buildRunRateCard(context, match),
                 SizedBox(height: 20.h),
 
                 // Top Performers
                 _buildSectionTitle(match.matchFormat == 'Test' ? 'Top Performers (Both Innings)' : 'Top Performers'),
                 SizedBox(height: 8.h),
-                _buildTopPerformers(match),
+                _buildTopPerformers(context, match),
                 SizedBox(height: 20.h),
 
                 // MVP Ratings
@@ -119,7 +119,7 @@ class MatchSummaryScreen extends StatelessWidget {
                     children: [
                       _buildSectionTitle('Man of the Match'),
                       SizedBox(height: 8.h),
-                      _buildManOfMatch(momName, match: match),
+                      _buildManOfMatch(context, momName, match: match),
                     ],
                   );
                 }),
@@ -132,7 +132,8 @@ class MatchSummaryScreen extends StatelessWidget {
     );
   }
 
-  Widget _buildResultCard(MatchModel match, MatchResult? result) {
+  Widget _buildResultCard(BuildContext context, MatchModel match, MatchResult? result) {
+    final th = ThemeHelper.of(context);
     final isTest = match.matchFormat == 'Test';
     final winner = match.winnerTeam ?? (result?.winner ?? 'Match In Progress');
     final margin = match.winningMargin.isNotEmpty ? match.winningMargin : (result?.margin ?? '');
@@ -143,16 +144,16 @@ class MatchSummaryScreen extends StatelessWidget {
       width: double.infinity,
       padding: EdgeInsets.all(24.w),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: th.cardBg,
         borderRadius: BorderRadius.circular(20.r),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.05),
+            color: th.shadowColor,
             blurRadius: 15,
-            offset: Offset(0, 5),
+            offset: const Offset(0, 5),
           ),
         ],
-        border: Border.all(color: AppTheme.primaryOrange.withOpacity(0.1)),
+        border: Border.all(color: AppTheme.primaryOrange.withValues(alpha: 0.15)),
       ),
       child: Column(
         children: [
@@ -223,7 +224,7 @@ class MatchSummaryScreen extends StatelessWidget {
               style: TextStyle(
                 fontSize: 20.sp,
                 fontWeight: FontWeight.bold,
-                color: Colors.black,
+                color: th.textPrimary,
               ),
             )
           else if (!isDrawOrTie && margin.isNotEmpty)
@@ -233,23 +234,23 @@ class MatchSummaryScreen extends StatelessWidget {
               style: TextStyle(
                 fontSize: 24.sp,
                 fontWeight: FontWeight.bold,
-                color: Colors.black,
+                color: th.textPrimary,
               ),
             ),
           SizedBox(height: 12.h),
           Text(
             match.matchName,
-            style: TextStyle(fontSize: 14.sp, color: Colors.grey[600], fontStyle: FontStyle.italic),
+            style: TextStyle(fontSize: 14.sp, color: th.textSecondary, fontStyle: FontStyle.italic),
           ),
           SizedBox(height: 16.h),
           Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Icon(Icons.location_on, size: 14.sp, color: Colors.grey[600]),
+              Icon(Icons.location_on, size: 14.sp, color: th.textSecondary),
               SizedBox(width: 4.w),
               Text(
                 match.ground,
-                style: TextStyle(fontSize: 12.sp, color: Colors.grey[600]),
+                style: TextStyle(fontSize: 12.sp, color: th.textSecondary),
               ),
             ],
           ),
@@ -258,7 +259,7 @@ class MatchSummaryScreen extends StatelessWidget {
     );
   }
 
-  Widget _buildScoreComparison(MatchModel match) {
+  Widget _buildScoreComparison(BuildContext context, MatchModel match) {
     if (match.matchFormat == 'Test') {
       final innings = TestMatchEngine.resolveInnings(match);
       final winnerName = match.winnerTeam ?? match.result?.winner;
@@ -267,6 +268,7 @@ class MatchSummaryScreen extends StatelessWidget {
           for (int i = 0; i < innings.length; i++) ...[
             if (i > 0) SizedBox(height: 12.h),
             _buildInningsCard(
+              context,
               inningsLabel: TestMatchEngine.inningsLabel(innings[i]).toUpperCase(),
               teamName: innings[i].teamName,
               score: innings[i].score,
@@ -301,6 +303,7 @@ class MatchSummaryScreen extends StatelessWidget {
       children: [
         // 1st Innings
         _buildInningsCard(
+          context,
           inningsLabel: '1ST INNINGS',
           teamName: firstInningsTeam,
           score: firstInningsScore,
@@ -309,6 +312,7 @@ class MatchSummaryScreen extends StatelessWidget {
         SizedBox(height: 12.h),
         // 2nd Innings
         _buildInningsCard(
+          context,
           inningsLabel: '2ND INNINGS',
           teamName: secondInningsTeam,
           score: secondInningsScore,
@@ -318,28 +322,30 @@ class MatchSummaryScreen extends StatelessWidget {
     );
   }
 
-  Widget _buildInningsCard({
+  Widget _buildInningsCard(
+    BuildContext context, {
     required String inningsLabel,
     required String teamName,
     required TeamScore score,
     bool isWinner = false,
   }) {
+    final th = ThemeHelper.of(context);
     final runRate = score.runRate;
     
     return Container(
       width: double.infinity,
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: th.cardBg,
         borderRadius: BorderRadius.circular(16.r),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.06),
+            color: th.shadowColor,
             blurRadius: 12,
-            offset: Offset(0, 4),
+            offset: const Offset(0, 4),
           ),
         ],
         border: isWinner
-            ? Border.all(color: AppTheme.primaryOrange.withOpacity(0.3), width: 1.5.w)
+            ? Border.all(color: AppTheme.primaryOrange.withValues(alpha: 0.3), width: 1.5.w)
             : null,
       ),
       child: Column(
@@ -430,7 +436,7 @@ class MatchSummaryScreen extends StatelessWidget {
                     style: TextStyle(
                       fontWeight: FontWeight.w800,
                       fontSize: 15.sp,
-                      color: Colors.black,
+                      color: th.textPrimary,
                       letterSpacing: 0.3,
                     ),
                   ),
@@ -450,7 +456,7 @@ class MatchSummaryScreen extends StatelessWidget {
                     Text(
                       '(${score.oversDisplay} ov, RR: ${runRate.toStringAsFixed(2)})',
                       style: TextStyle(
-                        color: Colors.grey[600],
+                        color: th.textSecondary,
                         fontSize: 12.sp,
                         fontWeight: FontWeight.w500,
                       ),
@@ -476,7 +482,8 @@ class MatchSummaryScreen extends StatelessWidget {
     );
   }
 
-  Widget _buildRunRateCard(MatchModel match) {
+  Widget _buildRunRateCard(BuildContext context, MatchModel match) {
+    final th = ThemeHelper.of(context);
     double team1RR = match.team1Score.runRate;
     double team2RR = match.team2Score.runRate;
     if (match.matchFormat == 'Test') {
@@ -503,19 +510,19 @@ class MatchSummaryScreen extends StatelessWidget {
         child: Row(
           mainAxisAlignment: MainAxisAlignment.spaceAround,
           children: [
-            _buildRunRateStat(match.team1Name, team1RR),
-            Container(height: 40.h, width: 1.w, color: Colors.grey[300]),
-            _buildRunRateStat(match.team2Name, team2RR),
+            _buildRunRateStat(context, match.team1Name, team1RR),
+            Container(height: 40.h, width: 1.w, color: th.dividerColor),
+            _buildRunRateStat(context, match.team2Name, team2RR),
           ],
         ),
       ),
     );
   }
 
-  Widget _buildRunRateStat(String team, double runRate) {
+  Widget _buildRunRateStat(BuildContext context, String team, double runRate) {
     return Column(
       children: [
-        Text(team, style: TextStyle(fontWeight: FontWeight.w500)),
+        Text(team, style: const TextStyle(fontWeight: FontWeight.w500)),
         SizedBox(height: 4.h),
         Text(
           runRate.toStringAsFixed(2),
@@ -525,12 +532,12 @@ class MatchSummaryScreen extends StatelessWidget {
             color: AppTheme.primaryOrange,
           ),
         ),
-        Text('Run Rate', style: TextStyle(fontSize: 12.sp, color: Colors.grey[600])),
+        Text('Run Rate', style: TextStyle(fontSize: 12.sp, color: ThemeHelper.of(context).textSecondary)),
       ],
     );
   }
 
-  Widget _buildTopPerformers(MatchModel match) {
+  Widget _buildTopPerformers(BuildContext context, MatchModel match) {
     if (match.matchFormat == 'Test') {
       final batters = TestMatchEngine.topBatters(match);
       final bowlers = TestMatchEngine.topBowlers(match);
@@ -546,6 +553,7 @@ class MatchSummaryScreen extends StatelessWidget {
             children: [
               if (topBat != null)
                 _buildPerformerRow(
+                  context,
                   '🏏',
                   'Top Scorer (${topBat.teamName})',
                   topBat.playerName,
@@ -554,6 +562,7 @@ class MatchSummaryScreen extends StatelessWidget {
               if (topBat != null && topBowl != null) Divider(height: 20.h),
               if (topBowl != null)
                 _buildPerformerRow(
+                  context,
                   '🎯',
                   'Top Bowler (${topBowl.teamName})',
                   topBowl.playerName,
@@ -595,6 +604,7 @@ class MatchSummaryScreen extends StatelessWidget {
           children: [
             if (allBatters.isNotEmpty)
               _buildPerformerRow(
+                context,
                 '🏏',
                 'Top Scorer (${allBatters.first.teamName})',
                 allBatters.first.stats.playerName,
@@ -604,6 +614,7 @@ class MatchSummaryScreen extends StatelessWidget {
               Divider(height: 20.h),
             if (allBowlers.isNotEmpty)
               _buildPerformerRow(
+                context,
                 '🎯',
                 'Top Bowler (${allBowlers.first.teamName})',
                 allBowlers.first.stats.playerName,
@@ -615,7 +626,7 @@ class MatchSummaryScreen extends StatelessWidget {
     );
   }
 
-  Widget _buildPerformerRow(String emoji, String label, String name, String stat) {
+  Widget _buildPerformerRow(BuildContext context, String emoji, String label, String name, String stat) {
     return Row(
       children: [
         Text(emoji, style: TextStyle(fontSize: 24.sp)),
@@ -624,8 +635,8 @@ class MatchSummaryScreen extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(label, style: TextStyle(fontSize: 12.sp, color: Colors.grey[600])),
-              Text(name, style: TextStyle(fontWeight: FontWeight.bold)),
+              Text(label, style: TextStyle(fontSize: 12.sp, color: ThemeHelper.of(context).textSecondary)),
+              Text(name, style: const TextStyle(fontWeight: FontWeight.bold)),
             ],
           ),
         ),
@@ -643,7 +654,7 @@ class MatchSummaryScreen extends StatelessWidget {
     );
   }
 
-  Widget _buildManOfMatch(String name, {MatchModel? match}) {
+  Widget _buildManOfMatch(BuildContext context, String name, {MatchModel? match}) {
     final List<String> parts = [];
     if (match != null && match.matchFormat == 'Test') {
       final agg = TestMatchEngine.findPlayerAggregate(match, name);
@@ -700,7 +711,7 @@ class MatchSummaryScreen extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('Man of the Match', style: TextStyle(fontSize: 12.sp, color: Colors.grey[600])),
+                  Text('Man of the Match', style: TextStyle(fontSize: 12.sp, color: ThemeHelper.of(context).textSecondary)),
                   Text(
                     name,
                     style: TextStyle(fontSize: 18.sp, fontWeight: FontWeight.bold),

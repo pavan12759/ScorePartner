@@ -252,18 +252,18 @@ class _PlacesAutocompleteFieldState extends State<PlacesAutocompleteField> {
                   : null,
           border: OutlineInputBorder(
             borderRadius: BorderRadius.circular(12.r),
-            borderSide: BorderSide(color: Colors.grey.shade300),
+            borderSide: BorderSide(color: ThemeHelper.of(context).borderColor),
           ),
           enabledBorder: OutlineInputBorder(
             borderRadius: BorderRadius.circular(12.r),
-            borderSide: BorderSide(color: Colors.grey.shade300),
+            borderSide: BorderSide(color: ThemeHelper.of(context).borderColor),
           ),
           focusedBorder: OutlineInputBorder(
             borderRadius: BorderRadius.circular(12.r),
             borderSide: BorderSide(color: AppTheme.primaryOrange, width: 1.5),
           ),
           filled: true,
-          fillColor: isDark ? Colors.grey.shade900 : Colors.grey.shade50,
+          fillColor: ThemeHelper.of(context).containerColor,
           contentPadding: EdgeInsets.symmetric(horizontal: 16.w, vertical: 14.h),
         ),
       ),

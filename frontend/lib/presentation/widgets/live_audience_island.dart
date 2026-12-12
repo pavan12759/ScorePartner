@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
+import '../../core/theme/app_theme.dart';
 
 /// Cricbuzz-style floating live audience indicator.
 ///
@@ -54,12 +55,10 @@ class _LiveAudienceIslandState extends State<LiveAudienceIsland>
   Timer? _autoHideTimer;
 
   // ── Cricbuzz colors ──────────────────────────────────────────────
-  static const _bgDark = Color(0xFF1B1B2F);
-  static const _bgCard = Colors.white;
   static const _liveGreen = Color(0xFF00C853);
   static const _accentTeal = Color(0xFF26A69A);
-  static const _statOrange = Color(0xFFE64A19); // Darker orange for white bg
-  static const _statYellow = Color(0xFFF57F17); // Darker yellow for white bg
+  static const _statOrange = Color(0xFFE64A19);
+  static const _statYellow = Color(0xFFF57F17);
 
   // ── Dimensions ───────────────────────────────────────────────────
   static const double _collapsedH = 60.0;
@@ -156,10 +155,10 @@ class _LiveAudienceIslandState extends State<LiveAudienceIsland>
               borderRadius: BorderRadius.circular(radius),
               child: Container(
                 decoration: BoxDecoration(
-                  color: Color.lerp(Colors.white, _bgCard, t),
+                  color: ThemeHelper.of(context).cardBg,
                   borderRadius: BorderRadius.circular(radius),
                   border: Border.all(
-                    color: Colors.black.withOpacity(0.08 + 0.04 * t),
+                    color: ThemeHelper.of(context).borderColor.withValues(alpha: 0.7 + 0.3 * t),
                     width: 1,
                   ),
                 ),
@@ -184,7 +183,7 @@ class _LiveAudienceIslandState extends State<LiveAudienceIsland>
         // Eye icon
         Icon(
           Icons.remove_red_eye_rounded,
-          color: Colors.black87,
+          color: ThemeHelper.of(context).textPrimary,
           size: 22.sp,
         ),
 
@@ -351,7 +350,7 @@ class _LiveAudienceIslandState extends State<LiveAudienceIsland>
           child: Text(
             '${widget.team1Name} vs ${widget.team2Name}',
             style: TextStyle(
-              color: Colors.black87,
+              color: ThemeHelper.of(context).textPrimary,
               fontSize: 11.sp,
               fontWeight: FontWeight.w600,
             ),
@@ -413,7 +412,7 @@ class _LiveAudienceIslandState extends State<LiveAudienceIsland>
             Text(
               value,
               style: TextStyle(
-                color: Colors.black87,
+                color: ThemeHelper.of(context).textPrimary,
                 fontSize: 12.sp,
                 fontWeight: FontWeight.w700,
               ),
@@ -424,7 +423,7 @@ class _LiveAudienceIslandState extends State<LiveAudienceIsland>
         Text(
           label,
           style: TextStyle(
-            color: Colors.black54,
+            color: ThemeHelper.of(context).textSecondary,
             fontSize: 8.sp,
             fontWeight: FontWeight.w500,
           ),
@@ -438,7 +437,7 @@ class _LiveAudienceIslandState extends State<LiveAudienceIsland>
       width: 1,
       height: 22,
       margin: EdgeInsets.symmetric(horizontal: 4.w),
-      color: Colors.black12,
+      color: ThemeHelper.of(context).dividerColor,
     );
   }
 }

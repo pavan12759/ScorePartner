@@ -689,18 +689,22 @@ class _CreateMatchScreenState extends State<CreateMatchScreen> {
   }
 
   Widget _buildTeamInput(int teamNumber) {
+    final th = ThemeHelper.of(context);
     if (widget.tournament != null && widget.tournamentTeams != null) {
       // Dropdown for tournament matches
       return Card(
         elevation: 0,
-        color: Colors.grey[50],
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16.r)),
+        color: th.cardBg,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(16.r),
+          side: BorderSide(color: th.borderColor),
+        ),
         child: Padding(
           padding: EdgeInsets.all(16.w),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('Team $teamNumber', style: TextStyle(color: ThemeHelper.of(context).textSecondary, fontSize: 12.sp)),
+              Text('Team $teamNumber', style: TextStyle(color: th.textSecondary, fontSize: 12.sp)),
               SizedBox(height: 8.h),
               DropdownButtonFormField<String>(
                 value: teamNumber == 1 ? _selectedTeam1Id : _selectedTeam2Id,
@@ -708,8 +712,8 @@ class _CreateMatchScreenState extends State<CreateMatchScreen> {
                 decoration: InputDecoration(
                   border: OutlineInputBorder(borderRadius: BorderRadius.circular(12.r)),
                   filled: true,
-                  fillColor: Colors.white,
-                  prefixIcon: Icon(Icons.groups),
+                  fillColor: th.containerColor,
+                  prefixIcon: const Icon(Icons.groups),
                 ),
                 hint: const Text('Select Team'),
                 items: widget.tournamentTeams!.map((team) => DropdownMenuItem(
@@ -736,10 +740,10 @@ class _CreateMatchScreenState extends State<CreateMatchScreen> {
 
     return Card(
       elevation: 0,
-      color: Colors.grey[50],
+      color: th.cardBg,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(16.r),
-        side: BorderSide(color: ThemeHelper.of(context).dividerColor!),
+        side: BorderSide(color: th.borderColor),
       ),
       child: Padding(
         padding: EdgeInsets.all(16.w),
@@ -756,7 +760,7 @@ class _CreateMatchScreenState extends State<CreateMatchScreen> {
                       labelText: 'SPT ID',
                       prefixIcon: Icon(Icons.search, size: 20.sp),
                       filled: true,
-                      fillColor: Colors.white,
+                      fillColor: th.containerColor,
                       contentPadding: EdgeInsets.symmetric(horizontal: 16.w),
                       border: OutlineInputBorder(
                         borderRadius: BorderRadius.circular(30.r),

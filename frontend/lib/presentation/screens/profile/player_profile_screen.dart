@@ -182,7 +182,7 @@ class _PlayerProfileScreenState extends State<PlayerProfileScreen> {
                 floating: true,
                 pinned: true,
                 backgroundColor: ThemeHelper.of(context).scaffoldBg,
-                foregroundColor: Colors.black,
+                foregroundColor: ThemeHelper.of(context).textPrimary,
                 elevation: 0,
                 title: Text(player.name, style: TextStyle(fontWeight: FontWeight.bold), maxLines: 1, overflow: TextOverflow.ellipsis),
               ),

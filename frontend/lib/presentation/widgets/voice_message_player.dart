@@ -129,15 +129,16 @@ class _VoiceMessagePlayerState extends State<VoiceMessagePlayer> {
 
   @override
   Widget build(BuildContext context) {
+    final th = ThemeHelper.of(context);
     final progress = _duration.inMilliseconds > 0
         ? (_position.inMilliseconds / _duration.inMilliseconds).clamp(0.0, 1.0)
         : 0.0;
     final activeBars = (_waveformHeights.length * progress).round();
 
-    final mainColor = widget.isMe ? Colors.white : Colors.black87;
-    final secondaryColor = widget.isMe ? Colors.white60 : Colors.black38;
+    final mainColor = widget.isMe ? Colors.white : th.textPrimary;
+    final secondaryColor = widget.isMe ? Colors.white60 : th.textSecondary;
     final activeBarColor = widget.isMe ? Colors.white : AppTheme.primaryOrange;
-    final inactiveBarColor = widget.isMe ? Colors.white24 : Colors.grey[300]!;
+    final inactiveBarColor = widget.isMe ? Colors.white24 : th.borderColor;
 
     return Row(
       mainAxisSize: MainAxisSize.min,
@@ -148,7 +149,9 @@ class _VoiceMessagePlayerState extends State<VoiceMessagePlayer> {
           child: Container(
             padding: EdgeInsets.all(4.w),
             decoration: BoxDecoration(
-              color: widget.isMe ? Colors.white24 : Colors.grey[200],
+              color: widget.isMe
+                  ? Colors.white24
+                  : th.textPrimary.withValues(alpha: 0.08),
               shape: BoxShape.circle,
             ),
             child: Icon(
@@ -209,7 +212,9 @@ class _VoiceMessagePlayerState extends State<VoiceMessagePlayer> {
           child: Container(
             padding: EdgeInsets.symmetric(horizontal: 6.w, vertical: 3.h),
             decoration: BoxDecoration(
-              color: widget.isMe ? Colors.white24 : Colors.grey[200],
+              color: widget.isMe
+                  ? Colors.white24
+                  : th.textPrimary.withValues(alpha: 0.08),
               borderRadius: BorderRadius.circular(12.r),
             ),
             child: Text(

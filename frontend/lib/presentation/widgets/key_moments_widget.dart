@@ -294,6 +294,7 @@ class _KeyMomentsCardState extends State<KeyMomentsCard> {
 
   @override
   Widget build(BuildContext context) {
+    final th = ThemeHelper.of(context);
     final allMoments = extractKeyMoments(widget.match);
     final posters = KeyMomentPosterModel.extractPosters(widget.match);
     final displayMoments = widget.showAll ? allMoments : allMoments.take(widget.maxMoments).toList();
@@ -305,16 +306,16 @@ class _KeyMomentsCardState extends State<KeyMomentsCard> {
         Container(
           padding: EdgeInsets.symmetric(horizontal: 16.w, vertical: 16.h),
           decoration: BoxDecoration(
-            color: Colors.white,
+            color: th.cardBg,
             borderRadius: BorderRadius.circular(22.r),
             boxShadow: [
               BoxShadow(
-                color: Colors.black.withOpacity(0.04),
+                color: th.shadowColor,
                 blurRadius: 12,
                 offset: const Offset(0, 4),
               ),
             ],
-            border: Border.all(color: Colors.orange.withOpacity(0.15), width: 1.5.w),
+            border: Border.all(color: Colors.orange.withValues(alpha: 0.18), width: 1.5.w),
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -344,7 +345,7 @@ class _KeyMomentsCardState extends State<KeyMomentsCard> {
                                 style: TextStyle(
                                   fontSize: 13.sp,
                                   fontWeight: FontWeight.w900,
-                                  color: Colors.black87,
+                                  color: th.textPrimary,
                                   letterSpacing: 0.6,
                                 ),
                                 maxLines: 1,
@@ -355,7 +356,7 @@ class _KeyMomentsCardState extends State<KeyMomentsCard> {
                                 style: TextStyle(
                                   fontSize: 9.5.sp,
                                   fontWeight: FontWeight.w500,
-                                  color: Colors.grey[600],
+                                  color: th.textSecondary,
                                 ),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
@@ -399,7 +400,7 @@ class _KeyMomentsCardState extends State<KeyMomentsCard> {
                         decoration: BoxDecoration(
                           color: _selectedTheme == null
                               ? AppTheme.primaryOrange
-                              : Colors.grey.shade100,
+                              : th.containerColor,
                           borderRadius: BorderRadius.circular(12.r),
                         ),
                         child: Text(
@@ -407,7 +408,7 @@ class _KeyMomentsCardState extends State<KeyMomentsCard> {
                           style: TextStyle(
                             fontSize: 9.sp,
                             fontWeight: FontWeight.w800,
-                            color: _selectedTheme == null ? Colors.white : Colors.grey.shade700,
+                            color: _selectedTheme == null ? Colors.white : th.textPrimary,
                           ),
                         ),
                       ),
@@ -420,10 +421,10 @@ class _KeyMomentsCardState extends State<KeyMomentsCard> {
                           margin: EdgeInsets.only(right: 6.w),
                           padding: EdgeInsets.symmetric(horizontal: 9.w, vertical: 4.h),
                           decoration: BoxDecoration(
-                            color: isSelected ? theme.primary : Colors.grey.shade100,
+                            color: isSelected ? theme.primary : th.containerColor,
                             borderRadius: BorderRadius.circular(12.r),
                             border: Border.all(
-                              color: isSelected ? Colors.transparent : theme.primary.withOpacity(0.35),
+                              color: isSelected ? Colors.transparent : theme.primary.withValues(alpha: 0.35),
                               width: 1.w,
                             ),
                           ),
@@ -444,7 +445,7 @@ class _KeyMomentsCardState extends State<KeyMomentsCard> {
                                 style: TextStyle(
                                   fontSize: 8.5.sp,
                                   fontWeight: FontWeight.w800,
-                                  color: isSelected ? Colors.black : Colors.grey.shade800,
+                                  color: isSelected ? Colors.black : th.textPrimary,
                                 ),
                               ),
                             ],
@@ -496,16 +497,16 @@ class _KeyMomentsCardState extends State<KeyMomentsCard> {
         Container(
           padding: EdgeInsets.all(20.w),
           decoration: BoxDecoration(
-            color: Colors.white,
+            color: th.cardBg,
             borderRadius: BorderRadius.circular(24.r),
             boxShadow: [
               BoxShadow(
-                color: Colors.black.withOpacity(0.04),
+                color: th.shadowColor,
                 blurRadius: 12,
                 offset: const Offset(0, 4),
               ),
             ],
-            border: Border.all(color: Colors.grey[100]!),
+            border: Border.all(color: th.borderColor),
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -520,7 +521,7 @@ class _KeyMomentsCardState extends State<KeyMomentsCard> {
                       style: TextStyle(
                         fontSize: 13.sp,
                         fontWeight: FontWeight.w900,
-                        color: Colors.black87,
+                        color: th.textPrimary,
                         letterSpacing: 0.8,
                       ),
                       maxLines: 1,
@@ -576,7 +577,7 @@ class _KeyMomentsCardState extends State<KeyMomentsCard> {
                                         child: Container(
                                           width: 2.w,
                                           margin: EdgeInsets.symmetric(vertical: 4.h),
-                                          color: Colors.grey[200],
+                                          color: th.dividerColor,
                                         ),
                                       ),
                                   ],
@@ -591,15 +592,15 @@ class _KeyMomentsCardState extends State<KeyMomentsCard> {
                                   child: Container(
                                     padding: EdgeInsets.symmetric(horizontal: 12.w, vertical: 8.h),
                                     decoration: BoxDecoration(
-                                      color: Colors.white,
+                                      color: th.isDark ? th.containerColor : Colors.white,
                                       borderRadius: BorderRadius.circular(16.r),
                                       border: Border.all(
-                                        color: Colors.orange.withOpacity(0.08),
+                                        color: Colors.orange.withValues(alpha: 0.14),
                                         width: 1.2.w,
                                       ),
                                       boxShadow: [
                                         BoxShadow(
-                                          color: Colors.black.withOpacity(0.02),
+                                          color: th.shadowColor,
                                           blurRadius: 4,
                                           offset: const Offset(0, 2),
                                         ),
@@ -653,7 +654,7 @@ class _KeyMomentsCardState extends State<KeyMomentsCard> {
                                                     moment.overInfo,
                                                     style: TextStyle(
                                                       fontSize: 10.sp,
-                                                      color: Colors.grey[500],
+                                                      color: th.textSecondary,
                                                       fontWeight: FontWeight.bold,
                                                     ),
                                                   ),
@@ -664,7 +665,7 @@ class _KeyMomentsCardState extends State<KeyMomentsCard> {
                                                 moment.description,
                                                 style: TextStyle(
                                                   fontSize: 12.sp,
-                                                  color: Colors.black87,
+                                                  color: th.textPrimary,
                                                   fontWeight: FontWeight.w600,
                                                   height: 1.0,
                                                 ),

@@ -127,9 +127,14 @@ class _SelectTeamBottomSheetState extends State<SelectTeamBottomSheet> {
 
   @override
   Widget build(BuildContext context) {
+    final th = ThemeHelper.of(context);
     return Container(
       height: MediaQuery.of(context).size.height * 0.7,
       padding: EdgeInsets.fromLTRB(20.w, 20.h, 20.w, 0),
+      decoration: BoxDecoration(
+        color: th.sheetBg,
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -138,7 +143,7 @@ class _SelectTeamBottomSheetState extends State<SelectTeamBottomSheet> {
               width: 40.w,
               height: 4.h,
               decoration: BoxDecoration(
-                color: Colors.grey[300],
+                color: th.dividerColor,
                 borderRadius: BorderRadius.circular(2.r),
               ),
             ),
@@ -146,12 +151,12 @@ class _SelectTeamBottomSheetState extends State<SelectTeamBottomSheet> {
           SizedBox(height: 20.h),
           Text(
             'Select Team',
-            style: TextStyle(fontSize: 20.sp, fontWeight: FontWeight.bold),
+            style: TextStyle(fontSize: 20.sp, fontWeight: FontWeight.bold, color: th.textPrimary),
           ),
           SizedBox(height: 8.h),
           Text(
             'Choose a team to register for ${widget.tournament.name}',
-            style: TextStyle(fontSize: 14.sp, color: Colors.grey[600]),
+            style: TextStyle(fontSize: 14.sp, color: th.textSecondary),
           ),
           SizedBox(height: 16.h),
           Expanded(
@@ -167,16 +172,16 @@ class _SelectTeamBottomSheetState extends State<SelectTeamBottomSheet> {
                               child: Column(
                                 mainAxisAlignment: MainAxisAlignment.center,
                                 children: [
-                                  Icon(Icons.group_off, size: 64.sp, color: Colors.grey[400]),
+                                  Icon(Icons.group_off, size: 64.sp, color: th.textSecondary),
                                   SizedBox(height: 16.h),
                                   Text(
                                     'No Teams Found',
-                                    style: TextStyle(fontSize: 18.sp, fontWeight: FontWeight.bold),
+                                    style: TextStyle(fontSize: 18.sp, fontWeight: FontWeight.bold, color: th.textPrimary),
                                   ),
                                   SizedBox(height: 8.h),
                                   Text(
                                     'You need to be part of a team to register for this tournament.',
-                                    style: TextStyle(fontSize: 14.sp, color: Colors.grey[600]),
+                                    style: TextStyle(fontSize: 14.sp, color: th.textSecondary),
                                     textAlign: TextAlign.center,
                                   ),
                                 ],
@@ -191,9 +196,12 @@ class _SelectTeamBottomSheetState extends State<SelectTeamBottomSheet> {
                               
                               return Card(
                                 margin: EdgeInsets.only(bottom: 12.h),
-                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12.r)),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(12.r),
+                                  side: BorderSide(color: th.borderColor),
+                                ),
                                 elevation: 0,
-                                color: isAlreadyRegistered ? Colors.grey[200] : Colors.white,
+                                color: isAlreadyRegistered ? th.containerColor : th.cardBg,
                                 child: ListTile(
                                   contentPadding: EdgeInsets.all(12.w),
                                   leading: CircleAvatar(

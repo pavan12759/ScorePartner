@@ -30,7 +30,7 @@ class _LeaderboardScreenState extends State<LeaderboardScreen>
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: ThemeHelper.of(context).dividerColor,
+      backgroundColor: ThemeHelper.of(context).scaffoldBg,
       appBar: AppBar(
         title: const Text('Leaderboard'),
         backgroundColor: AppTheme.primaryOrange,

@@ -22,26 +22,33 @@ class FloatingBubbleSettingsScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final th = ThemeHelper.of(context);
+    final isDark = th.isDark;
+
     // Only supported on Android
     if (kIsWeb || !Platform.isAndroid) {
       return Scaffold(
+        backgroundColor: th.scaffoldBg,
         appBar: AppBar(title: const Text('Floating Score')),
-        body: const Center(
-          child: Text('Floating Score Bubble is only available on Android.'),
+        body: Center(
+          child: Text(
+            'Floating Score Bubble is only available on Android.',
+            style: TextStyle(color: th.textPrimary),
+          ),
         ),
       );
     }
 
     return Scaffold(
-      backgroundColor: Colors.grey.shade50,
+      backgroundColor: isDark ? th.scaffoldBg : Colors.grey.shade50,
       appBar: AppBar(
         title: const Text('Floating Score Bubble'),
-        backgroundColor: Colors.white,
-        foregroundColor: Colors.black87,
+        backgroundColor: th.appBarBg,
+        foregroundColor: th.appBarTitle,
         elevation: 0,
         bottom: PreferredSize(
           preferredSize: Size.fromHeight(1.h),
-          child: Divider(height: 1, color: Colors.grey.shade200),
+          child: Divider(height: 1, color: th.dividerColor),
         ),
       ),
       body: Consumer<FloatingBubbleProvider>(
@@ -92,7 +99,7 @@ class FloatingBubbleSettingsScreen extends StatelessWidget {
                               style: TextStyle(
                                 fontSize: 16.sp,
                                 fontWeight: FontWeight.bold,
-                                color: Colors.black87,
+                                color: th.textPrimary,
                               ),
                             ),
                             SizedBox(height: 4.h),
@@ -100,7 +107,7 @@ class FloatingBubbleSettingsScreen extends StatelessWidget {
                               'View live scores over other apps',
                               style: TextStyle(
                                 fontSize: 12.sp,
-                                color: Colors.grey.shade600,
+                                color: th.textSecondary,
                               ),
                             ),
                           ],
@@ -113,8 +120,9 @@ class FloatingBubbleSettingsScreen extends StatelessWidget {
                 SizedBox(height: 24.h),
 
                 // ── Enable/Disable ──
-                _buildSectionTitle('General'),
+                _buildSectionTitle(context, 'General'),
                 _buildToggleTile(
+                  context: context,
                   icon: Icons.toggle_on_outlined,
                   title: 'Enable Floating Bubble',
                   subtitle: 'Show floating score bubble for pinned matches',
@@ -125,7 +133,7 @@ class FloatingBubbleSettingsScreen extends StatelessWidget {
                 SizedBox(height: 20.h),
 
                 // ── Appearance ──
-                _buildSectionTitle('Appearance'),
+                _buildSectionTitle(context, 'Appearance'),
                 _buildSizeSelectorTile(context, provider),
                 SizedBox(height: 8.h),
                 _buildTransparencyTile(context, provider),
@@ -133,8 +141,9 @@ class FloatingBubbleSettingsScreen extends StatelessWidget {
                 SizedBox(height: 20.h),
 
                 // ── Behaviour ──
-                _buildSectionTitle('Behaviour'),
+                _buildSectionTitle(context, 'Behaviour'),
                 _buildToggleTile(
+                  context: context,
                   icon: Icons.lock_outline,
                   title: 'Lock Position',
                   subtitle: 'Prevent accidental dragging',
@@ -144,6 +153,7 @@ class FloatingBubbleSettingsScreen extends StatelessWidget {
                       : null,
                 ),
                 _buildToggleTile(
+                  context: context,
                   icon: Icons.timer_outlined,
                   title: 'Auto Close After Match',
                   subtitle: 'Automatically dismiss when match ends',
@@ -156,8 +166,9 @@ class FloatingBubbleSettingsScreen extends StatelessWidget {
                 SizedBox(height: 20.h),
 
                 // ── Feedback ──
-                _buildSectionTitle('Feedback'),
+                _buildSectionTitle(context, 'Feedback'),
                 _buildToggleTile(
+                  context: context,
                   icon: Icons.vibration,
                   title: 'Vibrate on Wickets',
                   subtitle: 'Haptic feedback when a wicket falls',
@@ -167,6 +178,7 @@ class FloatingBubbleSettingsScreen extends StatelessWidget {
                       : null,
                 ),
                 _buildToggleTile(
+                  context: context,
                   icon: Icons.volume_up_outlined,
                   title: 'Sound Effects',
                   subtitle: 'Audio alerts for boundaries and wickets',
@@ -183,16 +195,22 @@ class FloatingBubbleSettingsScreen extends StatelessWidget {
                   Container(
                     padding: EdgeInsets.all(12.w),
                     decoration: BoxDecoration(
-                      color: Colors.green.shade50,
+                      color: isDark
+                          ? Colors.green.withValues(alpha: 0.14)
+                          : Colors.green.shade50,
                       borderRadius: BorderRadius.circular(12.r),
-                      border: Border.all(color: Colors.green.shade200),
+                      border: Border.all(
+                        color: isDark
+                            ? Colors.green.withValues(alpha: 0.4)
+                            : Colors.green.shade200,
+                      ),
                     ),
                     child: Row(
                       children: [
-                        Icon(
+                        const Icon(
                           Icons.check_circle,
                           color: Colors.green,
-                          size: 20.sp,
+                          size: 20,
                         ),
                         SizedBox(width: 8.w),
                         Expanded(
@@ -200,7 +218,9 @@ class FloatingBubbleSettingsScreen extends StatelessWidget {
                             'Bubble is currently active',
                             style: TextStyle(
                               fontSize: 13.sp,
-                              color: Colors.green.shade700,
+                              color: isDark
+                                  ? Colors.green.shade300
+                                  : Colors.green.shade700,
                               fontWeight: FontWeight.w500,
                             ),
                             maxLines: 2,
@@ -219,13 +239,13 @@ class FloatingBubbleSettingsScreen extends StatelessWidget {
                     onPressed: () => _confirmReset(context, provider),
                     icon: Icon(
                       Icons.restart_alt,
-                      color: Colors.grey.shade600,
+                      color: th.textSecondary,
                       size: 18.sp,
                     ),
                     label: Text(
                       'Reset to Defaults',
                       style: TextStyle(
-                        color: Colors.grey.shade600,
+                        color: th.textSecondary,
                         fontSize: 13.sp,
                       ),
                     ),
@@ -243,7 +263,8 @@ class FloatingBubbleSettingsScreen extends StatelessWidget {
 
   // ── Helper Widgets ────────────────────────────────────────
 
-  Widget _buildSectionTitle(String title) {
+  Widget _buildSectionTitle(BuildContext context, String title) {
+    final th = ThemeHelper.of(context);
     return Padding(
       padding: EdgeInsets.only(bottom: 8.h),
       child: Text(
@@ -251,7 +272,7 @@ class FloatingBubbleSettingsScreen extends StatelessWidget {
         style: TextStyle(
           fontSize: 11.sp,
           fontWeight: FontWeight.bold,
-          color: Colors.grey.shade500,
+          color: th.textSecondary,
           letterSpacing: 1.2,
         ),
       ),
@@ -259,19 +280,21 @@ class FloatingBubbleSettingsScreen extends StatelessWidget {
   }
 
   Widget _buildToggleTile({
+    required BuildContext context,
     required IconData icon,
     required String title,
     required String subtitle,
     required bool value,
     required ValueChanged<bool>? onChanged,
   }) {
+    final th = ThemeHelper.of(context);
     return Padding(
       padding: EdgeInsets.only(bottom: 4.h),
       child: Material(
-        color: Colors.white,
+        color: th.cardBg,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(12.r),
-          side: BorderSide(color: Colors.grey.shade200),
+          side: BorderSide(color: th.borderColor),
         ),
         clipBehavior: Clip.antiAlias,
         child: SwitchListTile(
@@ -281,19 +304,21 @@ class FloatingBubbleSettingsScreen extends StatelessWidget {
             style: TextStyle(
               fontSize: 14.sp,
               fontWeight: FontWeight.w500,
-              color: onChanged != null ? Colors.black87 : Colors.grey.shade400,
+              color: onChanged != null
+                  ? th.textPrimary
+                  : th.textSecondary.withValues(alpha: 0.6),
             ),
           ),
           subtitle: Text(
             subtitle,
             style: TextStyle(
               fontSize: 11.sp,
-              color: Colors.grey.shade500,
+              color: th.textSecondary,
             ),
           ),
           value: value,
           onChanged: onChanged,
-          activeColor: AppTheme.primaryOrange,
+          activeThumbColor: AppTheme.primaryOrange,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(12.r),
           ),
@@ -304,12 +329,13 @@ class FloatingBubbleSettingsScreen extends StatelessWidget {
 
   Widget _buildSizeSelectorTile(
       BuildContext context, FloatingBubbleProvider provider) {
+    final th = ThemeHelper.of(context);
     return Container(
       padding: EdgeInsets.all(16.w),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: th.cardBg,
         borderRadius: BorderRadius.circular(12.r),
-        border: Border.all(color: Colors.grey.shade200),
+        border: Border.all(color: th.borderColor),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -323,6 +349,7 @@ class FloatingBubbleSettingsScreen extends StatelessWidget {
                 style: TextStyle(
                   fontSize: 14.sp,
                   fontWeight: FontWeight.w500,
+                  color: th.textPrimary,
                 ),
               ),
             ],
@@ -354,6 +381,7 @@ class FloatingBubbleSettingsScreen extends StatelessWidget {
     String label,
     int previewSize,
   ) {
+    final th = ThemeHelper.of(context);
     final isSelected = provider.bubbleSize == value;
     return GestureDetector(
       onTap: provider.isEnabled ? () => provider.setBubbleSize(value) : null,
@@ -366,18 +394,18 @@ class FloatingBubbleSettingsScreen extends StatelessWidget {
             decoration: BoxDecoration(
               shape: BoxShape.circle,
               color: isSelected
-                  ? AppTheme.primaryOrange.withOpacity(0.15)
-                  : Colors.grey.shade100,
+                  ? AppTheme.primaryOrange.withValues(alpha: 0.15)
+                  : th.containerColor,
               border: Border.all(
                 color: isSelected
                     ? AppTheme.primaryOrange
-                    : Colors.grey.shade300,
+                    : th.borderColor,
                 width: isSelected ? 2 : 1,
               ),
               boxShadow: isSelected
                   ? [
                       BoxShadow(
-                        color: AppTheme.primaryOrange.withOpacity(0.2),
+                        color: AppTheme.primaryOrange.withValues(alpha: 0.2),
                         blurRadius: 8,
                         spreadRadius: 2,
                       )
@@ -392,7 +420,7 @@ class FloatingBubbleSettingsScreen extends StatelessWidget {
                   fontWeight: FontWeight.bold,
                   color: isSelected
                       ? AppTheme.primaryOrange
-                      : Colors.grey.shade500,
+                      : th.textSecondary,
                 ),
               ),
             ),
@@ -402,7 +430,7 @@ class FloatingBubbleSettingsScreen extends StatelessWidget {
             value[0].toUpperCase() + value.substring(1),
             style: TextStyle(
               fontSize: 10.sp,
-              color: isSelected ? AppTheme.primaryOrange : Colors.grey.shade500,
+              color: isSelected ? AppTheme.primaryOrange : th.textSecondary,
               fontWeight: isSelected ? FontWeight.w600 : FontWeight.normal,
             ),
           ),
@@ -413,12 +441,13 @@ class FloatingBubbleSettingsScreen extends StatelessWidget {
 
   Widget _buildTransparencyTile(
       BuildContext context, FloatingBubbleProvider provider) {
+    final th = ThemeHelper.of(context);
     return Container(
       padding: EdgeInsets.all(16.w),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: th.cardBg,
         borderRadius: BorderRadius.circular(12.r),
-        border: Border.all(color: Colors.grey.shade200),
+        border: Border.all(color: th.borderColor),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -433,6 +462,7 @@ class FloatingBubbleSettingsScreen extends StatelessWidget {
                   style: TextStyle(
                     fontSize: 14.sp,
                     fontWeight: FontWeight.w500,
+                    color: th.textPrimary,
                   ),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,

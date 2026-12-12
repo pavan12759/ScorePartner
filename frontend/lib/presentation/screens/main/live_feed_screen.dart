@@ -34,7 +34,7 @@ class _LiveFeedScreenState extends State<LiveFeedScreen>
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: ThemeHelper.of(context).dividerColor!,
+      backgroundColor: ThemeHelper.of(context).scaffoldBg,
       appBar: AppBar(
         title: const Text('Matches'),
         backgroundColor: AppTheme.primaryOrange,

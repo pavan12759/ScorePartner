@@ -25,6 +25,7 @@ class ScorePartnerEmptyState extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final th = ThemeHelper.of(context);
     return Center(
       child: SingleChildScrollView(
         padding: EdgeInsets.symmetric(horizontal: 24.w, vertical: 32.h),
@@ -35,7 +36,7 @@ class ScorePartnerEmptyState extends StatelessWidget {
             Container(
               padding: EdgeInsets.all(24.w),
               decoration: BoxDecoration(
-                color: AppTheme.primaryOrange.withOpacity(0.1),
+                color: AppTheme.primaryOrange.withValues(alpha: 0.1),
                 shape: BoxShape.circle,
               ),
               child: Icon(
@@ -51,7 +52,7 @@ class ScorePartnerEmptyState extends StatelessWidget {
               style: GoogleFonts.fredoka(
                 fontSize: 24.sp,
                 fontWeight: FontWeight.w600,
-                color: Colors.black87,
+                color: th.textPrimary,
               ),
             ),
             SizedBox(height: 12.h),
@@ -60,7 +61,7 @@ class ScorePartnerEmptyState extends StatelessWidget {
               textAlign: TextAlign.center,
               style: TextStyle(
                 fontSize: 14.sp,
-                color: Colors.black54,
+                color: th.textSecondary,
                 height: 1.4,
               ),
             ),

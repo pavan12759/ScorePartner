@@ -951,20 +951,25 @@ class TournamentListScreen extends StatelessWidget {
   }
 
   Widget _buildInfoChip(IconData icon, String text) {
-    return Container(
-      padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 6.h),
-      decoration: BoxDecoration(
-        color: Colors.grey[200],
-        borderRadius: BorderRadius.circular(8.r),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 16.sp, color: Colors.grey[600]),
-          SizedBox(width: 4.w),
-          Text(text, style: TextStyle(color: Colors.grey[600], fontSize: 12.sp)),
-        ],
-      ),
+    return Builder(
+      builder: (context) {
+        final th = ThemeHelper.of(context);
+        return Container(
+          padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 6.h),
+          decoration: BoxDecoration(
+            color: th.containerColor,
+            borderRadius: BorderRadius.circular(8.r),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: 16.sp, color: th.textSecondary),
+              SizedBox(width: 4.w),
+              Text(text, style: TextStyle(color: th.textSecondary, fontSize: 12.sp)),
+            ],
+          ),
+        );
+      },
     );
   }
 }

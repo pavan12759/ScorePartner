@@ -173,8 +173,9 @@ class _SplashScreenState extends State<SplashScreen>
     return AnimatedBuilder(
       animation: _master,
       builder: (context, _) {
+        final isDark = Theme.of(context).brightness == Brightness.dark;
         return Scaffold(
-          backgroundColor: Colors.white,
+          backgroundColor: isDark ? const Color(0xFF000000) : Colors.white,
           body: Opacity(
             opacity: _fadeOut.value.clamp(0.0, 1.0),
             child: LayoutBuilder(builder: (context, box) {
@@ -385,7 +386,7 @@ class _SplashScreenState extends State<SplashScreen>
                           style: GoogleFonts.fredoka(
                             fontSize: textFs,
                             fontWeight: FontWeight.w600,
-                            color: const Color(0xFF2D2D2D),
+                            color: isDark ? Colors.white : const Color(0xFF2D2D2D),
                             letterSpacing: -0.5,
                           ),
                         ),

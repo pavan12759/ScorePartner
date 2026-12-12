@@ -7,15 +7,17 @@ class AboutScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final th = ThemeHelper.of(context);
+
     return Scaffold(
-      backgroundColor: Colors.white,
+      backgroundColor: th.scaffoldBg,
       appBar: AppBar(
         title: const Text('About'),
-        backgroundColor: Colors.white,
+        backgroundColor: th.appBarBg,
         elevation: 0,
-        iconTheme: const IconThemeData(color: Colors.black87),
+        iconTheme: IconThemeData(color: th.textPrimary),
         titleTextStyle: TextStyle(
-          color: Colors.black87,
+          color: th.appBarTitle,
           fontSize: 18.sp,
           fontWeight: FontWeight.bold,
         ),
@@ -30,7 +32,7 @@ class AboutScreen extends StatelessWidget {
                 Container(
                   padding: EdgeInsets.all(20.w),
                   decoration: BoxDecoration(
-                    color: AppTheme.primaryOrange.withOpacity(0.1),
+                    color: AppTheme.primaryOrange.withValues(alpha: 0.1),
                     shape: BoxShape.circle,
                   ),
                   child: Icon(Icons.sports_cricket, size: 60.sp, color: AppTheme.primaryOrange),
@@ -41,7 +43,7 @@ class AboutScreen extends StatelessWidget {
                   style: TextStyle(
                     fontSize: 24.sp,
                     fontWeight: FontWeight.bold,
-                    color: Colors.black87,
+                    color: th.textPrimary,
                   ),
                 ),
                 SizedBox(height: 8.h),
@@ -49,7 +51,7 @@ class AboutScreen extends StatelessWidget {
                   'Version 1.0.0',
                   style: TextStyle(
                     fontSize: 14.sp,
-                    color: Colors.grey[600],
+                    color: th.textSecondary,
                   ),
                 ),
                 SizedBox(height: 32.h),
@@ -60,7 +62,7 @@ class AboutScreen extends StatelessWidget {
                     textAlign: TextAlign.center,
                     style: TextStyle(
                       fontSize: 14.sp,
-                      color: Colors.grey[800],
+                      color: th.textPrimary.withValues(alpha: 0.85),
                       height: 1.5,
                     ),
                   ),
@@ -70,7 +72,7 @@ class AboutScreen extends StatelessWidget {
                   '© 2026 ScorePartner. All rights reserved.',
                   style: TextStyle(
                     fontSize: 12.sp,
-                    color: Colors.grey[500],
+                    color: th.textSecondary,
                   ),
                 ),
               ],

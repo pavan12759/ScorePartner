@@ -35,13 +35,14 @@ class MatchHighlightsBadgesWidget extends StatelessWidget {
   Widget build(BuildContext context) {
     if (match.highlights.isEmpty) return SizedBox.shrink();
 
+    final th = ThemeHelper.of(context);
     return Container(
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: th.cardBg,
         borderRadius: BorderRadius.circular(16.r),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.05),
+            color: th.shadowColor,
             blurRadius: 10,
             offset: Offset(0, 4),
           ),
@@ -62,7 +63,7 @@ class MatchHighlightsBadgesWidget extends StatelessWidget {
                     fontSize: 14.sp,
                     fontWeight: FontWeight.w900,
                     letterSpacing: 1.0,
-                    color: Colors.grey[800],
+                    color: th.textPrimary,
                   ),
                 ),
               ],
@@ -119,7 +120,7 @@ class MatchHighlightsBadgesWidget extends StatelessWidget {
                 offset: Offset(0, 3),
               ),
             ],
-            border: Border.all(color: Colors.grey.shade200),
+            border: Border.all(color: ThemeHelper.of(context).borderColor),
           ),
           child: ClipRRect(
             borderRadius: BorderRadius.circular(16.r),

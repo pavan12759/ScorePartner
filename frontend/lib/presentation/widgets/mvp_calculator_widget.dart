@@ -219,21 +219,23 @@ class MvpRatingCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final th = ThemeHelper.of(context);
     final mvpList = calculateMvpRatings(match);
-    if (mvpList.isEmpty) return SizedBox.shrink();
+    if (mvpList.isEmpty) return const SizedBox.shrink();
 
     final displayList = mvpList.take(maxPlayers).toList();
     final topScore = displayList.isNotEmpty ? displayList.first.mvpPoints : 1;
 
     return Container(
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: th.cardBg,
         borderRadius: BorderRadius.circular(16.r),
+        border: th.isDark ? Border.all(color: th.borderColor) : null,
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.05),
+            color: th.shadowColor,
             blurRadius: 10,
-            offset: Offset(0, 4),
+            offset: const Offset(0, 4),
           ),
         ],
       ),
@@ -301,9 +303,9 @@ class MvpRatingCard extends StatelessWidget {
               padding: EdgeInsets.symmetric(horizontal: 16.w, vertical: 12.h),
               decoration: BoxDecoration(
                 border: index < displayList.length - 1
-                    ? const Border(bottom: BorderSide(color: Color(0xFFF5F5F5)))
+                    ? Border(bottom: BorderSide(color: th.dividerColor))
                     : null,
-                color: index == 0 ? Colors.amber.withOpacity(0.05) : null,
+                color: index == 0 ? Colors.amber.withValues(alpha: th.isDark ? 0.08 : 0.05) : null,
               ),
               child: Column(
                 children: [
@@ -319,15 +321,15 @@ class MvpRatingCard extends StatelessWidget {
                           color: index == 0
                               ? Colors.amber
                               : index == 1
-                                  ? Colors.grey.shade400
+                                  ? Colors.grey.shade500
                                   : index == 2
                                       ? Colors.brown.shade300
-                                      : Colors.grey.shade200,
+                                      : th.containerColor,
                         ),
                         child: Text(
                           '${index + 1}',
                           style: TextStyle(
-                            color: index < 3 ? Colors.white : Colors.black54,
+                            color: index < 3 ? Colors.white : th.textSecondary,
                             fontWeight: FontWeight.bold,
                             fontSize: 12.sp,
                           ),
@@ -347,7 +349,9 @@ class MvpRatingCard extends StatelessWidget {
                                     style: TextStyle(
                                       fontWeight: FontWeight.bold,
                                       fontSize: 13.sp,
-                                      color: index == 0 ? Colors.amber.shade800 : Colors.black87,
+                                      color: index == 0
+                                          ? (th.isDark ? Colors.amber.shade400 : Colors.amber.shade800)
+                                          : th.textPrimary,
                                     ),
                                     overflow: TextOverflow.ellipsis,
                                   ),
@@ -377,7 +381,7 @@ class MvpRatingCard extends StatelessWidget {
                               _buildPerformanceSummary(mvp),
                               maxLines: 2,
                               overflow: TextOverflow.ellipsis,
-                              style: TextStyle(fontSize: 10.sp, color: Colors.grey[600]),
+                              style: TextStyle(fontSize: 10.sp, color: th.textSecondary),
                             ),
                           ],
                         ),
@@ -389,8 +393,8 @@ class MvpRatingCard extends StatelessWidget {
                           padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 4.h),
                           decoration: BoxDecoration(
                             color: index == 0
-                                ? Colors.amber.withOpacity(0.15)
-                                : AppTheme.primaryOrange.withOpacity(0.1),
+                                ? Colors.amber.withValues(alpha: 0.15)
+                                : AppTheme.primaryOrange.withValues(alpha: 0.1),
                             borderRadius: BorderRadius.circular(12.r),
                           ),
                           child: FittedBox(
@@ -400,7 +404,9 @@ class MvpRatingCard extends StatelessWidget {
                               style: TextStyle(
                                 fontWeight: FontWeight.w900,
                                 fontSize: 14.sp,
-                                color: index == 0 ? Colors.amber.shade800 : AppTheme.primaryOrange,
+                                color: index == 0
+                                    ? (th.isDark ? Colors.amber.shade400 : Colors.amber.shade800)
+                                    : AppTheme.primaryOrange,
                               ),
                             ),
                           ),
@@ -415,7 +421,7 @@ class MvpRatingCard extends StatelessWidget {
                     child: LinearProgressIndicator(
                       value: barWidth.clamp(0.0, 1.0),
                       minHeight: 4,
-                      backgroundColor: Colors.grey.shade100,
+                      backgroundColor: th.containerColor,
                       valueColor: AlwaysStoppedAnimation(
                         index == 0
                             ? Colors.amber

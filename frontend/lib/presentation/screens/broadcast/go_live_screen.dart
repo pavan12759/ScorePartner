@@ -142,11 +142,13 @@ class _GoLiveScreenState extends State<GoLiveScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final th = ThemeHelper.of(context);
     return Scaffold(
+      backgroundColor: th.scaffoldBg,
       appBar: AppBar(
         title: const Text('Live Broadcast Setup'),
-        backgroundColor: Colors.white,
-        foregroundColor: Colors.black,
+        backgroundColor: th.appBarBg,
+        foregroundColor: th.appBarTitle,
         elevation: 0,
       ),
       body: _isLoading

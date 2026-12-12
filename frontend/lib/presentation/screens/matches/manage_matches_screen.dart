@@ -72,27 +72,28 @@ class _ManageMatchesScreenState extends State<ManageMatchesScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final th = ThemeHelper.of(context);
     return DefaultTabController(
       length: 2,
       child: Scaffold(
-        backgroundColor: Colors.grey[50],
+        backgroundColor: th.scaffoldBg,
         appBar: AppBar(
         title: Text(
           'Manage Matches',
           style: TextStyle(
-            color: ThemeHelper.of(context).textPrimary,
+            color: th.textPrimary,
             fontSize: 24.sp,
             fontWeight: FontWeight.bold,
             letterSpacing: -0.5,
           ),
         ),
-        backgroundColor: ThemeHelper.of(context).scaffoldBg,
+        backgroundColor: th.scaffoldBg,
         centerTitle: false,
         elevation: 0,
-        iconTheme: const IconThemeData(color: Colors.black),
+        iconTheme: IconThemeData(color: th.textPrimary),
         actions: [
           IconButton(
-            icon: Icon(Icons.refresh, color: Colors.black),
+            icon: Icon(Icons.refresh, color: th.textPrimary),
             onPressed: () {
               setState(() => _isLoading = true);
               _fetchMatches();

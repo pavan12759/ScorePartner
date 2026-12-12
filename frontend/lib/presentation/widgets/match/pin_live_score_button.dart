@@ -62,7 +62,7 @@ class PinLiveScoreButton extends StatelessWidget {
                   : Icon(
                       isPinned ? Icons.push_pin : Icons.push_pin_outlined,
                       key: ValueKey(isPinned),
-                      color: isPinned ? AppTheme.primaryOrange : Colors.black87,
+                      color: isPinned ? AppTheme.primaryOrange : ThemeHelper.of(context).textPrimary,
                     ),
             ),
             tooltip: isPinned ? 'Unpin Live Score' : 'Pin Live Score',
@@ -85,13 +85,13 @@ class PinLiveScoreButton extends StatelessWidget {
               padding: EdgeInsets.symmetric(horizontal: 16.w, vertical: 10.h),
               decoration: BoxDecoration(
                 color: isPinned
-                    ? AppTheme.primaryOrange.withOpacity(0.1)
-                    : Colors.grey.shade100,
+                    ? AppTheme.primaryOrange.withValues(alpha: 0.1)
+                    : ThemeHelper.of(context).containerColor,
                 borderRadius: BorderRadius.circular(12.r),
                 border: Border.all(
                   color: isPinned
-                      ? AppTheme.primaryOrange.withOpacity(0.3)
-                      : Colors.grey.shade300,
+                      ? AppTheme.primaryOrange.withValues(alpha: 0.3)
+                      : ThemeHelper.of(context).borderColor,
                 ),
               ),
               child: Row(
@@ -115,7 +115,7 @@ class PinLiveScoreButton extends StatelessWidget {
                             size: 16.sp,
                             color: isPinned
                                 ? AppTheme.primaryOrange
-                                : Colors.grey.shade700,
+                                : ThemeHelper.of(context).textSecondary,
                           ),
                   ),
                   SizedBox(width: 8.w),
@@ -129,7 +129,7 @@ class PinLiveScoreButton extends StatelessWidget {
                         fontWeight: FontWeight.w600,
                         color: isPinned
                             ? AppTheme.primaryOrange
-                            : Colors.grey.shade700,
+                            : ThemeHelper.of(context).textSecondary,
                       ),
                     ),
                   ),
@@ -214,14 +214,14 @@ class PinLiveScoreButton extends StatelessWidget {
             ),
             content: Text(
               'Another match is currently pinned. Replacing it will show $team1Name vs $team2Name instead.',
-              style: TextStyle(fontSize: 14.sp, color: Colors.grey.shade700),
+              style: TextStyle(fontSize: 14.sp, color: ThemeHelper.of(ctx).textSecondary),
             ),
             actions: [
               TextButton(
                 onPressed: () => Navigator.pop(ctx, false),
                 child: Text(
                   'Cancel',
-                  style: TextStyle(color: Colors.grey.shade600),
+                  style: TextStyle(color: ThemeHelper.of(ctx).textSecondary),
                 ),
               ),
               ElevatedButton(
@@ -261,14 +261,14 @@ class PinLiveScoreButton extends StatelessWidget {
           children: [
             Text(
               'ScorePartner needs the "Display over other apps" permission to show live scores while you use other apps.',
-              style: TextStyle(fontSize: 14.sp, color: Colors.grey.shade700),
+              style: TextStyle(fontSize: 14.sp, color: ThemeHelper.of(ctx).textSecondary),
             ),
             SizedBox(height: 12.h),
             Text(
               'Please go to Settings → Apps → ScorePartner → Display over other apps and enable it.',
               style: TextStyle(
                 fontSize: 13.sp,
-                color: Colors.grey.shade600,
+                color: ThemeHelper.of(ctx).textSecondary,
                 fontStyle: FontStyle.italic,
               ),
             ),

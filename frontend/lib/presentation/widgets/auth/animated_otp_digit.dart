@@ -28,18 +28,19 @@ class AnimatedOtpDigit extends StatefulWidget {
 class _AnimatedOtpDigitState extends State<AnimatedOtpDigit> {
   @override
   Widget build(BuildContext context) {
+    final th = ThemeHelper.of(context);
     return Container(
       width: 50.w,
       height: 65.h,
       decoration: BoxDecoration(
-        color: const Color(0xFFFFF7F2), // ScorePartner light orange tint card
+        color: th.isDark ? th.containerColor : const Color(0xFFFFF7F2),
         borderRadius: BorderRadius.circular(12.r),
         border: Border.all(
           color: widget.hasError
               ? Colors.red
               : widget.isFocused
                   ? AppTheme.primaryOrange
-                  : Colors.grey.shade300,
+                  : th.borderColor,
           width: widget.isFocused || widget.hasError ? 2 : 1,
         ),
         boxShadow: widget.isFocused
@@ -140,7 +141,7 @@ class _AnimatedOtpDigitState extends State<AnimatedOtpDigit> {
                       style: TextStyle(
                         fontSize: 28.sp,
                         fontWeight: FontWeight.bold,
-                        color: AppTheme.deepBlack,
+                        color: th.textPrimary,
                       ),
                     ),
                   );

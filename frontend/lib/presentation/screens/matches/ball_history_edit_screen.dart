@@ -1,4 +1,4 @@
-﻿import 'package:flutter/material.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:provider/provider.dart';
 import 'package:scorepatner/core/theme/app_theme.dart';
@@ -15,8 +15,9 @@ class BallHistoryEditScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final th = ThemeHelper.of(context);
     return Scaffold(
-      backgroundColor: Colors.grey[50],
+      backgroundColor: th.scaffoldBg,
       appBar: AppBar(
         title: const Text('Ball History'),
         backgroundColor: AppTheme.primaryOrange,
@@ -75,7 +76,9 @@ class BallHistoryEditScreen extends StatelessWidget {
                         width: 45.w,
                         height: 45.h,
                         decoration: BoxDecoration(
-                          color: isSystemEvent ? Colors.blue[50] : AppTheme.primaryOrange.withOpacity(0.1),
+                          color: isSystemEvent
+                              ? (th.isDark ? Colors.blue.withValues(alpha: 0.2) : Colors.blue[50])
+                              : AppTheme.primaryOrange.withValues(alpha: 0.1),
                           shape: BoxShape.circle,
                         ),
                         child: Center(
@@ -84,7 +87,9 @@ class BallHistoryEditScreen extends StatelessWidget {
                             style: TextStyle(
                               fontWeight: FontWeight.bold,
                               fontSize: 12.sp,
-                              color: isSystemEvent ? Colors.blue[800] : AppTheme.primaryOrange,
+                              color: isSystemEvent
+                                  ? (th.isDark ? Colors.blue[300] : Colors.blue[800])
+                                  : AppTheme.primaryOrange,
                             ),
                           ),
                         ),
@@ -110,12 +115,16 @@ class BallHistoryEditScreen extends StatelessWidget {
                                   Container(
                                     padding: EdgeInsets.symmetric(horizontal: 6.w, vertical: 2.h),
                                     decoration: BoxDecoration(
-                                      color: Colors.red[50],
+                                      color: th.isDark ? Colors.red.withValues(alpha: 0.2) : Colors.red[50],
                                       borderRadius: BorderRadius.circular(4.r),
                                     ),
                                     child: Text(
                                       'WICKET',
-                                      style: TextStyle(color: Colors.red[700], fontSize: 10.sp, fontWeight: FontWeight.bold),
+                                      style: TextStyle(
+                                        color: th.isDark ? Colors.red[300] : Colors.red[700],
+                                        fontSize: 10.sp,
+                                        fontWeight: FontWeight.bold,
+                                      ),
                                     ),
                                   ),
                                 ],

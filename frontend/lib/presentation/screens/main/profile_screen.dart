@@ -245,26 +245,31 @@ class ProfileScreen extends StatelessWidget {
   }
 
   Widget _buildStatCard(String label, String value) {
-    return Container(
-      padding: EdgeInsets.all(12.w),
-      decoration: BoxDecoration(
-        color: Colors.grey[200],
-        borderRadius: BorderRadius.circular(8.r),
-      ),
-      child: Column(
-        children: [
-          Text(
-            value,
-            style: TextStyle(
-              fontSize: 18.sp,
-              fontWeight: FontWeight.bold,
-              color: Colors.green,
-            ),
+    return Builder(
+      builder: (context) {
+        final th = ThemeHelper.of(context);
+        return Container(
+          padding: EdgeInsets.all(12.w),
+          decoration: BoxDecoration(
+            color: th.containerColor,
+            borderRadius: BorderRadius.circular(8.r),
           ),
-          SizedBox(height: 4.h),
-          Text(label, style: TextStyle(fontSize: 12.sp, color: Colors.grey[600])),
-        ],
-      ),
+          child: Column(
+            children: [
+              Text(
+                value,
+                style: TextStyle(
+                  fontSize: 18.sp,
+                  fontWeight: FontWeight.bold,
+                  color: Colors.green,
+                ),
+              ),
+              SizedBox(height: 4.h),
+              Text(label, style: TextStyle(fontSize: 12.sp, color: th.textSecondary)),
+            ],
+          ),
+        );
+      },
     );
   }
 

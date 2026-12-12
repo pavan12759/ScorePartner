@@ -1,4 +1,4 @@
-﻿import 'package:flutter/material.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import '../../core/theme/app_theme.dart';
 
@@ -103,7 +103,7 @@ class _TossSelectionDialogState extends State<TossSelectionDialog> {
                 backgroundColor: AppTheme.primaryOrange,
                 padding: EdgeInsets.symmetric(vertical: 16.h),
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12.r)),
-                disabledBackgroundColor: Colors.grey[300],
+                disabledBackgroundColor: ThemeHelper.of(context).borderColor,
               ),
               child: const Text('Start Match', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
             ),
@@ -119,12 +119,13 @@ class _TossSelectionDialogState extends State<TossSelectionDialog> {
     required bool isSelected,
     required VoidCallback onTap,
   }) {
+    final th = ThemeHelper.of(context);
     return GestureDetector(
       onTap: onTap,
       child: Container(
         padding: EdgeInsets.symmetric(vertical: 16.h, horizontal: 8.w),
         decoration: BoxDecoration(
-          color: isSelected ? AppTheme.primaryOrange.withOpacity(0.1) : Colors.grey[100],
+          color: isSelected ? AppTheme.primaryOrange.withValues(alpha: 0.12) : th.containerColor,
           borderRadius: BorderRadius.circular(12.r),
           border: Border.all(
             color: isSelected ? AppTheme.primaryOrange : Colors.transparent,
@@ -136,7 +137,7 @@ class _TossSelectionDialogState extends State<TossSelectionDialog> {
             if (icon != null) ...[
               Icon(
                 icon,
-                color: isSelected ? AppTheme.primaryOrange : Colors.grey[600],
+                color: isSelected ? AppTheme.primaryOrange : th.textSecondary,
                 size: 28.sp,
               ),
               SizedBox(height: 8.h),
@@ -145,7 +146,7 @@ class _TossSelectionDialogState extends State<TossSelectionDialog> {
               title,
               textAlign: TextAlign.center,
               style: TextStyle(
-                color: isSelected ? AppTheme.primaryOrange : Colors.grey[800],
+                color: isSelected ? AppTheme.primaryOrange : th.textPrimary,
                 fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
                 fontSize: 14.sp,
               ),

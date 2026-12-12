@@ -183,7 +183,7 @@ class _ManageAdminsDialogState extends State<ManageAdminsDialog> {
             SizedBox(height: 8.h),
             Text(
               'Co-admins can start and score matches',
-              style: TextStyle(color: Colors.grey[600], fontSize: 13.sp),
+              style: TextStyle(color: ThemeHelper.of(context).textSecondary, fontSize: 13.sp),
             ),
             SizedBox(height: 16.h),
 
@@ -205,7 +205,7 @@ class _ManageAdminsDialogState extends State<ManageAdminsDialog> {
                       )
                     : null,
                 filled: true,
-                fillColor: Colors.grey[100],
+                fillColor: ThemeHelper.of(context).containerColor,
                 border: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(12.r),
                   borderSide: BorderSide.none,
@@ -218,10 +218,10 @@ class _ManageAdminsDialogState extends State<ManageAdminsDialog> {
             if (_searchResults.isNotEmpty) ...[
               SizedBox(height: 8.h),
               Material(
-                color: Colors.grey[50],
+                color: ThemeHelper.of(context).containerColor,
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(8.r),
-                  side: BorderSide(color: Colors.grey[200]!),
+                  side: BorderSide(color: ThemeHelper.of(context).borderColor),
                 ),
                 clipBehavior: Clip.antiAlias,
                 child: ConstrainedBox(
@@ -268,22 +268,22 @@ class _ManageAdminsDialogState extends State<ManageAdminsDialog> {
               Container(
                 padding: EdgeInsets.all(24.w),
                 decoration: BoxDecoration(
-                  color: Colors.grey[50],
+                  color: ThemeHelper.of(context).containerColor,
                   borderRadius: BorderRadius.circular(12.r),
                 ),
                 child: Center(
                   child: Column(
                     children: [
-                      Icon(Icons.group_off, size: 40.sp, color: Colors.grey[400]),
+                      Icon(Icons.group_off, size: 40.sp, color: ThemeHelper.of(context).hintColor),
                       SizedBox(height: 8.h),
                       Text(
                         'No co-admins yet',
-                        style: TextStyle(color: Colors.grey[600]),
+                        style: TextStyle(color: ThemeHelper.of(context).textSecondary),
                       ),
                       SizedBox(height: 4.h),
                       Text(
                         'Search and add users above',
-                        style: TextStyle(color: Colors.grey[400], fontSize: 12.sp),
+                        style: TextStyle(color: ThemeHelper.of(context).hintColor, fontSize: 12.sp),
                       ),
                     ],
                   ),

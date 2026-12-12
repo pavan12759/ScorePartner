@@ -12,8 +12,9 @@ class MatchCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final th = ThemeHelper.of(context);
     if (match == null) {
-      return _buildLoadingCard();
+      return _buildLoadingCard(context);
     }
 
     return Container(
@@ -22,7 +23,7 @@ class MatchCard extends StatelessWidget {
       child: Card(
         elevation: 2,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16.r)),
-        color: Colors.white,
+        color: th.cardBg,
         child: InkWell(
           onTap: onTap,
           borderRadius: BorderRadius.circular(16.r),
@@ -42,7 +43,7 @@ class MatchCard extends StatelessWidget {
                   style: TextStyle(
                     fontWeight: FontWeight.bold,
                     fontSize: 14.sp,
-                    color: Colors.black87,
+                    color: th.textPrimary,
                     letterSpacing: 0.5,
                   ),
                   maxLines: 1,
@@ -61,7 +62,7 @@ class MatchCard extends StatelessWidget {
                             style: TextStyle(
                               fontWeight: FontWeight.w600,
                               fontSize: 13.sp,
-                              color: Colors.grey[700],
+                              color: th.textSecondary,
                             ),
                             textAlign: TextAlign.center,
                             maxLines: 1,
@@ -76,7 +77,7 @@ class MatchCard extends StatelessWidget {
                               style: TextStyle(
                                 fontSize: match!.matchFormat == 'Test' ? 16.sp : 20.sp,
                                 fontWeight: FontWeight.bold,
-                                color: Colors.black,
+                                color: th.textPrimary,
                               ),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
@@ -97,9 +98,9 @@ class MatchCard extends StatelessWidget {
                     Container(
                       padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 4.h),
                       decoration: BoxDecoration(
-                        color: AppTheme.primaryOrange.withOpacity(0.1),
+                        color: AppTheme.primaryOrange.withValues(alpha: 0.1),
                         borderRadius: BorderRadius.circular(8.r),
-                        border: Border.all(color: AppTheme.primaryOrange.withOpacity(0.3)),
+                        border: Border.all(color: AppTheme.primaryOrange.withValues(alpha: 0.3)),
                       ),
                       child: Text(
                         'VS',
@@ -118,7 +119,7 @@ class MatchCard extends StatelessWidget {
                             style: TextStyle(
                               fontWeight: FontWeight.w600,
                               fontSize: 13.sp,
-                              color: Colors.grey[700],
+                              color: th.textSecondary,
                             ),
                             textAlign: TextAlign.center,
                             maxLines: 1,
@@ -133,7 +134,7 @@ class MatchCard extends StatelessWidget {
                               style: TextStyle(
                                 fontSize: match!.matchFormat == 'Test' ? 16.sp : 20.sp,
                                 fontWeight: FontWeight.bold,
-                                color: Colors.black,
+                                color: th.textPrimary,
                               ),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
@@ -155,7 +156,7 @@ class MatchCard extends StatelessWidget {
                 ),
 
                 SizedBox(height: 16.h),
-                Divider(color: Colors.grey[300], height: 1.h),
+                Divider(color: th.dividerColor, height: 1.h),
                 SizedBox(height: 12.h),
 
                 // Match Info
@@ -164,13 +165,13 @@ class MatchCard extends StatelessWidget {
                     Icon(
                       Icons.location_on,
                       size: 14.sp,
-                      color: Colors.grey[600],
+                      color: th.textSecondary,
                     ),
                     SizedBox(width: 4.w),
                     Expanded(
                       child: Text(
                         match!.ground,
-                        style: TextStyle(fontSize: 11.sp, color: Colors.grey[600], fontWeight: FontWeight.w500),
+                        style: TextStyle(fontSize: 11.sp, color: th.textSecondary, fontWeight: FontWeight.w500),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),
@@ -183,12 +184,12 @@ class MatchCard extends StatelessWidget {
                     Icon(
                       Icons.timer_outlined,
                       size: 14.sp,
-                      color: Colors.grey[600],
+                      color: th.textSecondary,
                     ),
                     SizedBox(width: 4.w),
                     Text(
                       _formatDate(match!.scheduledDate),
-                      style: TextStyle(fontSize: 11.sp, color: Colors.grey[600], fontWeight: FontWeight.w500),
+                      style: TextStyle(fontSize: 11.sp, color: th.textSecondary, fontWeight: FontWeight.w500),
                     ),
                   ],
                 ),
@@ -256,12 +257,13 @@ class MatchCard extends StatelessWidget {
     );
   }
 
-  Widget _buildLoadingCard() {
+  Widget _buildLoadingCard(BuildContext context) {
+    final th = ThemeHelper.of(context);
     return Container(
       width: 280.w,
       margin: EdgeInsets.only(right: 12.w),
       child: Card(
-        color: Colors.white,
+        color: th.cardBg,
         elevation: 2,
         child: Padding(
           padding: EdgeInsets.all(16.w),
@@ -270,21 +272,21 @@ class MatchCard extends StatelessWidget {
             children: [
               Container(
                 width: 60.w, height: 20.h,
-                decoration: BoxDecoration(color: Colors.grey[200], borderRadius: BorderRadius.circular(8.r)),
+                decoration: BoxDecoration(color: th.shimmerBase, borderRadius: BorderRadius.circular(8.r)),
               ),
               SizedBox(height: 12.h),
               Container(
                 width: double.infinity, height: 16.h,
-                decoration: BoxDecoration(color: Colors.grey[200], borderRadius: BorderRadius.circular(4.r)),
+                decoration: BoxDecoration(color: th.shimmerBase, borderRadius: BorderRadius.circular(4.r)),
               ),
               SizedBox(height: 16.h),
               Row(
                 children: [
-                  Expanded(child: Container(height: 40.h, decoration: BoxDecoration(color: Colors.grey[200], borderRadius: BorderRadius.circular(8.r)))),
+                  Expanded(child: Container(height: 40.h, decoration: BoxDecoration(color: th.shimmerBase, borderRadius: BorderRadius.circular(8.r)))),
                   SizedBox(width: 8.w),
-                  Container(width: 30.w, height: 20.h, decoration: BoxDecoration(color: Colors.grey[200], borderRadius: BorderRadius.circular(4.r))),
+                  Container(width: 30.w, height: 20.h, decoration: BoxDecoration(color: th.shimmerBase, borderRadius: BorderRadius.circular(4.r))),
                   SizedBox(width: 8.w),
-                  Expanded(child: Container(height: 40.h, decoration: BoxDecoration(color: Colors.grey[200], borderRadius: BorderRadius.circular(8.r)))),
+                  Expanded(child: Container(height: 40.h, decoration: BoxDecoration(color: th.shimmerBase, borderRadius: BorderRadius.circular(8.r)))),
                 ],
               ),
             ],

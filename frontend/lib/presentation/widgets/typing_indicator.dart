@@ -194,6 +194,7 @@ class TypingIndicatorBubble extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (!isTyping) return const SizedBox.shrink();
+    final th = ThemeHelper.of(context);
 
     return Padding(
       padding: EdgeInsets.only(left: 16.w, bottom: 8.h),
@@ -202,7 +203,7 @@ class TypingIndicatorBubble extends StatelessWidget {
         child: Container(
           padding: EdgeInsets.symmetric(horizontal: 12.w, vertical: 6.h),
           decoration: BoxDecoration(
-            color: const Color(0xFFF3F2EE),
+            color: th.isDark ? th.containerColor : const Color(0xFFF3F2EE),
             borderRadius: BorderRadius.only(
               topLeft: Radius.circular(20.r),
               topRight: Radius.circular(20.r),
@@ -210,7 +211,7 @@ class TypingIndicatorBubble extends StatelessWidget {
               bottomLeft: Radius.circular(4.r),
             ),
             border: Border.all(
-              color: Colors.grey.withValues(alpha: 0.22),
+              color: th.borderColor,
               width: 1,
             ),
           ),

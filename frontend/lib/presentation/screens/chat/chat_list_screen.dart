@@ -31,16 +31,23 @@ class _ChatListScreenState extends State<ChatListScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final th = ThemeHelper.of(context);
     final currentUserId = context.watch<AuthProvider>().user?.uid;
 
     if (currentUserId == null) {
-      return const Scaffold(
-        body: Center(child: Text('Please login to view messages')),
+      return Scaffold(
+        backgroundColor: th.scaffoldBg,
+        body: Center(
+          child: Text(
+            'Please login to view messages',
+            style: TextStyle(color: th.textPrimary),
+          ),
+        ),
       );
     }
 
     return Scaffold(
-      backgroundColor: Colors.white,
+      backgroundColor: th.scaffoldBg,
       floatingActionButton: FloatingActionButton(
         onPressed: () {
           // Future: Open contacts or search screen to start new chat
@@ -52,17 +59,21 @@ class _ChatListScreenState extends State<ChatListScreen> {
         child: const Icon(Icons.message, color: Colors.white),
       ),
       appBar: AppBar(
-        title: const Text(
+        title: Text(
           'Messages',
-          style: TextStyle(fontWeight: FontWeight.bold, color: Colors.black, letterSpacing: 0.5),
+          style: TextStyle(
+            fontWeight: FontWeight.bold,
+            color: th.appBarTitle,
+            letterSpacing: 0.5,
+          ),
         ),
-        backgroundColor: Colors.white,
+        backgroundColor: th.appBarBg,
         elevation: 0,
-        iconTheme: const IconThemeData(color: Colors.black),
+        iconTheme: IconThemeData(color: th.appBarTitle),
         bottom: PreferredSize(
-          preferredSize: Size.fromHeight(1.0),
+          preferredSize: const Size.fromHeight(1.0),
           child: Container(
-            color: Colors.grey[200],
+            color: th.dividerColor,
             height: 1.0,
           ),
         ),
@@ -128,9 +139,10 @@ class _ChatListScreenState extends State<ChatListScreen> {
                   },
                   decoration: InputDecoration(
                     hintText: 'Search conversations...',
-                    prefixIcon: const Icon(Icons.search, color: Colors.grey),
+                    hintStyle: TextStyle(color: th.hintColor),
+                    prefixIcon: Icon(Icons.search, color: th.iconColor),
                     filled: true,
-                    fillColor: Colors.grey[100],
+                    fillColor: th.containerColor,
                     border: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(24.r),
                       borderSide: BorderSide.none,
@@ -225,12 +237,12 @@ class _ChatListScreenState extends State<ChatListScreen> {
                             borderRadius: BorderRadius.circular(12.r),
                           ),
                           child: Material(
-                            color: Colors.grey[50],
+                            color: th.cardBg,
                             borderRadius: BorderRadius.circular(12.r),
                             clipBehavior: Clip.antiAlias,
                             child: ListTile(
-                              leading: CircleAvatar(backgroundColor: Colors.grey[200]),
-                              title: Text('Loading...', style: TextStyle(color: Colors.grey[500])),
+                              leading: CircleAvatar(backgroundColor: th.containerColor),
+                              title: Text('Loading...', style: TextStyle(color: th.textSecondary)),
                             ),
                           ),
                         );
@@ -266,17 +278,17 @@ class _ChatListScreenState extends State<ChatListScreen> {
                         margin: EdgeInsets.symmetric(horizontal: 16.w, vertical: 4.h),
                         decoration: BoxDecoration(
                           borderRadius: BorderRadius.circular(12.r),
-                          border: Border.all(color: Colors.grey[200]!),
+                          border: Border.all(color: th.borderColor),
                           boxShadow: [
                             BoxShadow(
-                              color: Colors.black.withOpacity(0.02),
+                              color: th.shadowColor,
                               blurRadius: 4,
-                              offset: Offset(0, 2),
+                              offset: const Offset(0, 2),
                             )
                           ],
                         ),
                         child: Material(
-                          color: Colors.white,
+                          color: th.cardBg,
                           borderRadius: BorderRadius.circular(12.r),
                           clipBehavior: Clip.antiAlias,
                           child: ListTile(
@@ -285,12 +297,12 @@ class _ChatListScreenState extends State<ChatListScreen> {
                             final imgProvider = getProfileImageProvider(otherUser.profileImageUrl);
                             return CircleAvatar(
                               radius: 26,
-                              backgroundColor: const Color(0xFFA0522D).withOpacity(0.1),
+                              backgroundColor: const Color(0xFFA0522D).withValues(alpha: 0.14),
                               backgroundImage: imgProvider,
                               child: imgProvider == null
                                   ? Text(
                                       otherUser.name.isNotEmpty ? otherUser.name[0].toUpperCase() : '?',
-                                      style: TextStyle(color: const Color(0xFFA0522D), fontWeight: FontWeight.bold),
+                                      style: const TextStyle(color: Color(0xFFA0522D), fontWeight: FontWeight.bold),
                                     )
                                   : null,
                             );
@@ -300,16 +312,16 @@ class _ChatListScreenState extends State<ChatListScreen> {
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
-                              fontWeight: FontWeight.bold, 
+                              fontWeight: FontWeight.bold,
                               fontSize: 16.sp,
-                              color: Colors.black87,
+                              color: th.textPrimary,
                             ),
                           ),
                           subtitle: Text(
                             lastMessage,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: TextStyle(color: Colors.grey[600]),
+                            style: TextStyle(color: th.textSecondary),
                           ),
                           trailing: Column(
                             mainAxisAlignment: MainAxisAlignment.center,
@@ -318,7 +330,7 @@ class _ChatListScreenState extends State<ChatListScreen> {
                               Text(
                                 timeText,
                                 style: TextStyle(
-                                  color: hasUnread ? AppTheme.primaryOrange : Colors.grey[500], 
+                                  color: hasUnread ? AppTheme.primaryOrange : th.textSecondary,
                                   fontSize: 12.sp,
                                   fontWeight: hasUnread ? FontWeight.bold : FontWeight.normal,
                                 ),

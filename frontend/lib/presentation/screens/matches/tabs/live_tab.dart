@@ -92,7 +92,7 @@ class _LiveTabState extends State<LiveTab> with SingleTickerProviderStateMixin {
                   Container(
                     padding: EdgeInsets.symmetric(horizontal: 16.w, vertical: 12.h),
                     decoration: BoxDecoration(
-                      border: Border(top: BorderSide(color: Color(0xFFF5F5F5), width: 1.w)),
+                      border: Border(top: BorderSide(color: ThemeHelper.of(context).dividerColor, width: 1.w)),
                     ),
                     child: Row(
                       children: [
@@ -164,7 +164,7 @@ class _LiveTabState extends State<LiveTab> with SingleTickerProviderStateMixin {
                       return Container(
                         padding: EdgeInsets.symmetric(horizontal: 16.w, vertical: 12.h),
                         decoration: BoxDecoration(
-                          border: Border(top: BorderSide(color: Color(0xFFF5F5F5), width: 1.w)),
+                          border: Border(top: BorderSide(color: ThemeHelper.of(context).dividerColor, width: 1.w)),
                         ),
                         child: Row(
                           children: [
@@ -995,16 +995,18 @@ class _LiveTabState extends State<LiveTab> with SingleTickerProviderStateMixin {
         Container(
           padding: EdgeInsets.all(20.w),
           decoration: BoxDecoration(
-            gradient: const LinearGradient(
-              colors: [Color(0xFFFFF3E0), Color(0xFFFFE0B2)],
+            gradient: LinearGradient(
+              colors: ThemeHelper.of(context).isDark
+                  ? const [Color(0xFF2D1E10), Color(0xFF1F160E)]
+                  : const [Color(0xFFFFF3E0), Color(0xFFFFE0B2)],
               begin: Alignment.topLeft,
               end: Alignment.bottomRight,
             ),
             borderRadius: BorderRadius.circular(16.r),
-            border: Border.all(color: AppTheme.primaryOrange.withOpacity(0.5)),
+            border: Border.all(color: AppTheme.primaryOrange.withValues(alpha: 0.5)),
             boxShadow: [
               BoxShadow(
-                color: AppTheme.primaryOrange.withOpacity(0.15),
+                color: AppTheme.primaryOrange.withValues(alpha: 0.15),
                 blurRadius: 10,
                 offset: Offset(0, 4),
               ),
@@ -1018,13 +1020,20 @@ class _LiveTabState extends State<LiveTab> with SingleTickerProviderStateMixin {
                   color: AppTheme.primaryOrange,
                   shape: BoxShape.circle,
                 ),
-                child: Icon(Icons.show_chart, color: ThemeHelper.of(context).cardBg, size: 28.sp),
+                child: Icon(Icons.show_chart, color: Colors.white, size: 28.sp),
               ),
               SizedBox(width: 16.w),
               Expanded(
                 child: Text(
                   turningPointText,
-                  style: TextStyle(fontSize: 15.sp, height: 1.4, fontWeight: FontWeight.w700, color: Color(0xFFE65100)),
+                  style: TextStyle(
+                    fontSize: 15.sp,
+                    height: 1.4,
+                    fontWeight: FontWeight.w700,
+                    color: ThemeHelper.of(context).isDark
+                        ? const Color(0xFFFFB74D)
+                        : const Color(0xFFE65100),
+                  ),
                 ),
               ),
             ],
@@ -1648,11 +1657,14 @@ class _LiveTabState extends State<LiveTab> with SingleTickerProviderStateMixin {
   }
 
   Widget _buildBatterHeader() {
+    final th = ThemeHelper.of(context);
+    final headerBg = th.isDark ? th.containerColor : const Color(0xFFF3F5FC);
+    final headerFg = th.isDark ? th.textPrimary : const Color(0xFF1A3365);
     return Container(
       width: double.infinity,
       padding: EdgeInsets.symmetric(horizontal: 16.w, vertical: 14.h),
       decoration: BoxDecoration(
-        color: const Color(0xFFF3F5FC),
+        color: headerBg,
         borderRadius: BorderRadius.only(
           topLeft: Radius.circular(8.r),
           topRight: Radius.circular(8.r),
@@ -1665,7 +1677,7 @@ class _LiveTabState extends State<LiveTab> with SingleTickerProviderStateMixin {
              flex: 2,
              child: Text(
                'BATTER',
-               style: TextStyle(fontSize: 12.sp, fontWeight: FontWeight.w900, color: const Color(0xFF1A3365), letterSpacing: 1),
+               style: TextStyle(fontSize: 12.sp, fontWeight: FontWeight.w900, color: headerFg, letterSpacing: 1),
                maxLines: 1,
                overflow: TextOverflow.ellipsis,
              ),
@@ -1679,11 +1691,11 @@ class _LiveTabState extends State<LiveTab> with SingleTickerProviderStateMixin {
                child: Row(
                  mainAxisSize: MainAxisSize.min,
                  children: [
-                    SizedBox(width: 35.w, child: FittedBox(fit: BoxFit.scaleDown, child: Text("R", textAlign: TextAlign.center, style: TextStyle(fontSize: 12.sp, fontWeight: FontWeight.bold, color: const Color(0xFF1A3365))))),
-                    SizedBox(width: 35.w, child: FittedBox(fit: BoxFit.scaleDown, child: Text("B", textAlign: TextAlign.center, style: TextStyle(fontSize: 12.sp, fontWeight: FontWeight.bold, color: const Color(0xFF1A3365))))),
-                    SizedBox(width: 35.w, child: FittedBox(fit: BoxFit.scaleDown, child: Text("4S", textAlign: TextAlign.center, style: TextStyle(fontSize: 12.sp, fontWeight: FontWeight.bold, color: const Color(0xFF1A3365))))),
-                    SizedBox(width: 35.w, child: FittedBox(fit: BoxFit.scaleDown, child: Text("6S", textAlign: TextAlign.center, style: TextStyle(fontSize: 12.sp, fontWeight: FontWeight.bold, color: const Color(0xFF1A3365))))),
-                    SizedBox(width: 45.w, child: FittedBox(fit: BoxFit.scaleDown, child: Text("SR", textAlign: TextAlign.center, style: TextStyle(fontSize: 12.sp, fontWeight: FontWeight.bold, color: const Color(0xFF1A3365))))),
+                    SizedBox(width: 35.w, child: FittedBox(fit: BoxFit.scaleDown, child: Text("R", textAlign: TextAlign.center, style: TextStyle(fontSize: 12.sp, fontWeight: FontWeight.bold, color: headerFg)))),
+                    SizedBox(width: 35.w, child: FittedBox(fit: BoxFit.scaleDown, child: Text("B", textAlign: TextAlign.center, style: TextStyle(fontSize: 12.sp, fontWeight: FontWeight.bold, color: headerFg)))),
+                    SizedBox(width: 35.w, child: FittedBox(fit: BoxFit.scaleDown, child: Text("4S", textAlign: TextAlign.center, style: TextStyle(fontSize: 12.sp, fontWeight: FontWeight.bold, color: headerFg)))),
+                    SizedBox(width: 35.w, child: FittedBox(fit: BoxFit.scaleDown, child: Text("6S", textAlign: TextAlign.center, style: TextStyle(fontSize: 12.sp, fontWeight: FontWeight.bold, color: headerFg)))),
+                    SizedBox(width: 45.w, child: FittedBox(fit: BoxFit.scaleDown, child: Text("SR", textAlign: TextAlign.center, style: TextStyle(fontSize: 12.sp, fontWeight: FontWeight.bold, color: headerFg)))),
                  ],
                ),
              ),
@@ -1755,11 +1767,14 @@ class _LiveTabState extends State<LiveTab> with SingleTickerProviderStateMixin {
   }
   
   Widget _buildBowlerHeader() {
+    final th = ThemeHelper.of(context);
+    final headerBg = th.isDark ? th.containerColor : const Color(0xFFF3F5FC);
+    final headerFg = th.isDark ? th.textPrimary : const Color(0xFF1A3365);
     return Container(
       width: double.infinity,
       padding: EdgeInsets.symmetric(horizontal: 16.w, vertical: 14.h),
       decoration: BoxDecoration(
-        color: const Color(0xFFF3F5FC),
+        color: headerBg,
         borderRadius: BorderRadius.only(
           topLeft: Radius.circular(8.r),
           topRight: Radius.circular(8.r),
@@ -1772,7 +1787,7 @@ class _LiveTabState extends State<LiveTab> with SingleTickerProviderStateMixin {
              flex: 2,
              child: Text(
                'BOWLER',
-               style: TextStyle(fontSize: 12.sp, fontWeight: FontWeight.w900, color: const Color(0xFF1A3365), letterSpacing: 1),
+               style: TextStyle(fontSize: 12.sp, fontWeight: FontWeight.w900, color: headerFg, letterSpacing: 1),
                maxLines: 1,
                overflow: TextOverflow.ellipsis,
              ),
@@ -1786,11 +1801,11 @@ class _LiveTabState extends State<LiveTab> with SingleTickerProviderStateMixin {
                child: Row(
                  mainAxisSize: MainAxisSize.min,
                  children: [
-                    SizedBox(width: 35.w, child: FittedBox(fit: BoxFit.scaleDown, child: Text("O", textAlign: TextAlign.center, style: TextStyle(fontSize: 12.sp, fontWeight: FontWeight.bold, color: const Color(0xFF1A3365))))),
-                    SizedBox(width: 25.w, child: FittedBox(fit: BoxFit.scaleDown, child: Text("M", textAlign: TextAlign.center, style: TextStyle(fontSize: 12.sp, fontWeight: FontWeight.bold, color: const Color(0xFF1A3365))))),
-                    SizedBox(width: 35.w, child: FittedBox(fit: BoxFit.scaleDown, child: Text("R", textAlign: TextAlign.center, style: TextStyle(fontSize: 12.sp, fontWeight: FontWeight.bold, color: const Color(0xFF1A3365))))),
-                    SizedBox(width: 35.w, child: FittedBox(fit: BoxFit.scaleDown, child: Text("W", textAlign: TextAlign.center, style: TextStyle(fontSize: 12.sp, fontWeight: FontWeight.bold, color: const Color(0xFF1A3365))))),
-                    SizedBox(width: 45.w, child: FittedBox(fit: BoxFit.scaleDown, child: Text("ECO", textAlign: TextAlign.center, style: TextStyle(fontSize: 12.sp, fontWeight: FontWeight.bold, color: const Color(0xFF1A3365))))),
+                    SizedBox(width: 35.w, child: FittedBox(fit: BoxFit.scaleDown, child: Text("O", textAlign: TextAlign.center, style: TextStyle(fontSize: 12.sp, fontWeight: FontWeight.bold, color: headerFg)))),
+                    SizedBox(width: 25.w, child: FittedBox(fit: BoxFit.scaleDown, child: Text("M", textAlign: TextAlign.center, style: TextStyle(fontSize: 12.sp, fontWeight: FontWeight.bold, color: headerFg)))),
+                    SizedBox(width: 35.w, child: FittedBox(fit: BoxFit.scaleDown, child: Text("R", textAlign: TextAlign.center, style: TextStyle(fontSize: 12.sp, fontWeight: FontWeight.bold, color: headerFg)))),
+                    SizedBox(width: 35.w, child: FittedBox(fit: BoxFit.scaleDown, child: Text("W", textAlign: TextAlign.center, style: TextStyle(fontSize: 12.sp, fontWeight: FontWeight.bold, color: headerFg)))),
+                    SizedBox(width: 45.w, child: FittedBox(fit: BoxFit.scaleDown, child: Text("ECO", textAlign: TextAlign.center, style: TextStyle(fontSize: 12.sp, fontWeight: FontWeight.bold, color: headerFg)))),
                  ],
                ),
              ),
@@ -2048,15 +2063,16 @@ class _LiveTabState extends State<LiveTab> with SingleTickerProviderStateMixin {
       scrollDirection: Axis.horizontal,
       child: Row(
         children: balls.map((ball) {
-          Color bgColor = ThemeHelper.of(context).cardBg;
-          Color textColor = ThemeHelper.of(context).textPrimary;
-          Color borderColor = const Color(0xFFD6DBE9);
+          final th = ThemeHelper.of(context);
+          Color bgColor = th.cardBg;
+          Color textColor = th.textPrimary;
+          Color borderColor = th.isDark ? th.borderColor : const Color(0xFFD6DBE9);
           String label = ball.displayString;
           
           if (ball.wicket != null) { 
-            bgColor = const Color(0xFFFFEBEE); 
-            textColor = Colors.red.shade700;
-            borderColor = Colors.red.shade700;
+            bgColor = th.isDark ? Colors.red.withValues(alpha: 0.22) : const Color(0xFFFFEBEE); 
+            textColor = th.isDark ? Colors.red.shade300 : Colors.red.shade700;
+            borderColor = th.isDark ? Colors.red.shade400 : Colors.red.shade700;
             label = 'W';
           } else if (ball.runs == 4 && ball.extraType == null) { 
             bgColor = const Color(0xFF1565C0);
@@ -2067,9 +2083,9 @@ class _LiveTabState extends State<LiveTab> with SingleTickerProviderStateMixin {
             textColor = Colors.white; 
             borderColor = const Color(0xFF2E7D32);
           } else if (ball.runs == 0 && ball.extraType == null) {
-            bgColor = const Color(0xFFEEF2FA);
-            textColor = const Color(0xFF1A3365);
-            borderColor = const Color(0xFFD6DBE9);
+            bgColor = th.isDark ? th.containerColor : const Color(0xFFEEF2FA);
+            textColor = th.isDark ? th.textPrimary : const Color(0xFF1A3365);
+            borderColor = th.isDark ? th.borderColor : const Color(0xFFD6DBE9);
           } else if (ball.extraType == 'wide' || ball.extraType == 'no-ball') {
             bgColor = Colors.amber.shade700;
             textColor = Colors.white;

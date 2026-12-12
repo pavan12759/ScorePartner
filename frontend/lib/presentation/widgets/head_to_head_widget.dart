@@ -59,6 +59,7 @@ class _HeadToHeadCardState extends State<HeadToHeadCard> {
 
   @override
   Widget build(BuildContext context) {
+    final th = ThemeHelper.of(context);
     if (_isLoading) {
       return Container(
         padding: EdgeInsets.all(20.w),
@@ -73,23 +74,24 @@ class _HeadToHeadCardState extends State<HeadToHeadCard> {
         width: double.infinity,
         padding: EdgeInsets.all(16.w),
         decoration: BoxDecoration(
-          color: Colors.white,
+          color: th.cardBg,
           borderRadius: BorderRadius.circular(16.r),
+          border: th.isDark ? Border.all(color: th.borderColor) : null,
           boxShadow: [
             BoxShadow(
-              color: Colors.black.withValues(alpha: 0.05),
+              color: th.shadowColor,
               blurRadius: 10,
-              offset: Offset(0, 4),
+              offset: const Offset(0, 4),
             ),
           ],
         ),
         child: Column(
           children: [
-            Icon(Icons.compare_arrows, size: 32.sp, color: Colors.grey),
+            Icon(Icons.compare_arrows, size: 32.sp, color: th.textSecondary),
             SizedBox(height: 8.h),
             Text(
               'No previous meetings',
-              style: TextStyle(fontSize: 13.sp, color: Colors.grey[500], fontWeight: FontWeight.w500),
+              style: TextStyle(fontSize: 13.sp, color: th.textSecondary, fontWeight: FontWeight.w500),
             ),
           ],
         ),
@@ -167,13 +169,14 @@ class _HeadToHeadCardState extends State<HeadToHeadCard> {
 
     return Container(
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: th.cardBg,
         borderRadius: BorderRadius.circular(16.r),
+        border: th.isDark ? Border.all(color: th.borderColor) : null,
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(alpha: 0.05),
+            color: th.shadowColor,
             blurRadius: 10,
-            offset: Offset(0, 4),
+            offset: const Offset(0, 4),
           ),
         ],
       ),
@@ -245,10 +248,10 @@ class _HeadToHeadCardState extends State<HeadToHeadCard> {
                         style: TextStyle(
                           fontSize: 28.sp,
                           fontWeight: FontWeight.w900,
-                          color: team1Wins > team2Wins ? Colors.green : Colors.black54,
+                          color: team1Wins > team2Wins ? Colors.green : th.textSecondary,
                         ),
                       ),
-                      Text('WINS', style: TextStyle(fontSize: 9.sp, color: Colors.grey[500], fontWeight: FontWeight.bold)),
+                      Text('WINS', style: TextStyle(fontSize: 9.sp, color: th.textSecondary, fontWeight: FontWeight.bold)),
                     ],
                   ),
                 ),
@@ -260,17 +263,17 @@ class _HeadToHeadCardState extends State<HeadToHeadCard> {
                       height: 50.h,
                       decoration: BoxDecoration(
                         shape: BoxShape.circle,
-                        color: Colors.grey[100],
-                        border: Border.all(color: Colors.grey[300]!, width: 2.w),
+                        color: th.containerColor,
+                        border: Border.all(color: th.borderColor, width: 2.w),
                       ),
                       child: Column(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
                           Text(
                             '$ties',
-                            style: TextStyle(fontSize: 18.sp, fontWeight: FontWeight.w900, color: Colors.black54),
+                            style: TextStyle(fontSize: 18.sp, fontWeight: FontWeight.w900, color: th.textPrimary),
                           ),
-                          Text('DRAW', style: TextStyle(fontSize: 7.sp, fontWeight: FontWeight.bold, color: Colors.grey)),
+                          Text('DRAW', style: TextStyle(fontSize: 7.sp, fontWeight: FontWeight.bold, color: th.textSecondary)),
                         ],
                       ),
                     ),
@@ -290,10 +293,10 @@ class _HeadToHeadCardState extends State<HeadToHeadCard> {
                         style: TextStyle(
                           fontSize: 28.sp,
                           fontWeight: FontWeight.w900,
-                          color: team2Wins > team1Wins ? Colors.green : Colors.black54,
+                          color: team2Wins > team1Wins ? Colors.green : th.textSecondary,
                         ),
                       ),
-                      Text('WINS', style: TextStyle(fontSize: 9.sp, color: Colors.grey[500], fontWeight: FontWeight.bold)),
+                      Text('WINS', style: TextStyle(fontSize: 9.sp, color: th.textSecondary, fontWeight: FontWeight.bold)),
                     ],
                   ),
                 ),
@@ -315,7 +318,7 @@ class _HeadToHeadCardState extends State<HeadToHeadCard> {
                   if (ties > 0)
                     Expanded(
                       flex: ties,
-                      child: Container(height: 8.h, color: Colors.grey[300]),
+                      child: Container(height: 8.h, color: th.borderColor),
                     ),
                   if (team2Wins > 0)
                     Expanded(
@@ -332,11 +335,11 @@ class _HeadToHeadCardState extends State<HeadToHeadCard> {
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceAround,
               children: [
-                _buildH2HStat('Avg Score', '${total > 0 ? (totalTeam1Runs / total).round() : 0}', widget.team1Name),
-                Container(width: 1.w, height: 30.h, color: Colors.grey[200]),
-                _buildH2HStat('Avg Score', '${total > 0 ? (totalTeam2Runs / total).round() : 0}', widget.team2Name),
-                Container(width: 1.w, height: 30.h, color: Colors.grey[200]),
-                _buildH2HStat('Highest', '$highestTotal', highestTotalTeam),
+                _buildH2HStat(context, 'Avg Score', '${total > 0 ? (totalTeam1Runs / total).round() : 0}', widget.team1Name),
+                Container(width: 1.w, height: 30.h, color: th.dividerColor),
+                _buildH2HStat(context, 'Avg Score', '${total > 0 ? (totalTeam2Runs / total).round() : 0}', widget.team2Name),
+                Container(width: 1.w, height: 30.h, color: th.dividerColor),
+                _buildH2HStat(context, 'Highest', '$highestTotal', highestTotalTeam),
               ],
             ),
           ),
@@ -350,7 +353,7 @@ class _HeadToHeadCardState extends State<HeadToHeadCard> {
                 children: [
                   Text(
                     'RECENT RESULTS',
-                    style: TextStyle(fontSize: 10.sp, fontWeight: FontWeight.w900, color: Colors.grey[500], letterSpacing: 1),
+                    style: TextStyle(fontSize: 10.sp, fontWeight: FontWeight.w900, color: th.textSecondary, letterSpacing: 1),
                   ),
                   SizedBox(height: 8.h),
                   ..._h2hMatches!.take(3).map((m) => _buildRecentResult(m)),
@@ -363,12 +366,13 @@ class _HeadToHeadCardState extends State<HeadToHeadCard> {
     );
   }
 
-  Widget _buildH2HStat(String label, String value, String team) {
+  Widget _buildH2HStat(BuildContext context, String label, String value, String team) {
+    final th = ThemeHelper.of(context);
     return Column(
       children: [
-        Text(value, style: TextStyle(fontSize: 16.sp, fontWeight: FontWeight.w900, color: Colors.black87)),
-        Text(label, style: TextStyle(fontSize: 9.sp, color: Colors.grey[500])),
-        Text(team, style: TextStyle(fontSize: 8.sp, color: Colors.grey[400], fontWeight: FontWeight.bold), overflow: TextOverflow.ellipsis),
+        Text(value, style: TextStyle(fontSize: 16.sp, fontWeight: FontWeight.w900, color: th.textPrimary)),
+        Text(label, style: TextStyle(fontSize: 9.sp, color: th.textSecondary)),
+        Text(team, style: TextStyle(fontSize: 8.sp, color: th.textSecondary, fontWeight: FontWeight.bold), overflow: TextOverflow.ellipsis),
       ],
     );
   }

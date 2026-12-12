@@ -319,11 +319,20 @@ class _MatchScorecardScreenState extends State<MatchScorecardScreen>
   }
 
   Widget _buildBatterHeader() {
+    final th = ThemeHelper.of(context);
     return Container(
       padding: EdgeInsets.symmetric(horizontal: 12.w, vertical: 12.h),
       decoration: BoxDecoration(
-        color: Color(0xFFFFF3E0),
-        border: Border(bottom: BorderSide(color: Color(0xFFFFE0B2))),
+        color: th.isDark
+            ? AppTheme.primaryOrange.withValues(alpha: 0.14)
+            : const Color(0xFFFFF3E0),
+        border: Border(
+          bottom: BorderSide(
+            color: th.isDark
+                ? AppTheme.primaryOrange.withValues(alpha: 0.3)
+                : const Color(0xFFFFE0B2),
+          ),
+        ),
       ),
       child: Row(
         children: [
@@ -342,11 +351,20 @@ class _MatchScorecardScreenState extends State<MatchScorecardScreen>
   }
 
   Widget _buildBowlerHeader() {
+    final th = ThemeHelper.of(context);
     return Container(
       padding: EdgeInsets.symmetric(horizontal: 12.w, vertical: 12.h),
       decoration: BoxDecoration(
-        color: Color(0xFFFFF3E0),
-        border: Border(bottom: BorderSide(color: Color(0xFFFFE0B2))),
+        color: th.isDark
+            ? AppTheme.primaryOrange.withValues(alpha: 0.14)
+            : const Color(0xFFFFF3E0),
+        border: Border(
+          bottom: BorderSide(
+            color: th.isDark
+                ? AppTheme.primaryOrange.withValues(alpha: 0.3)
+                : const Color(0xFFFFE0B2),
+          ),
+        ),
       ),
       child: Row(
         children: [
@@ -365,10 +383,11 @@ class _MatchScorecardScreenState extends State<MatchScorecardScreen>
   }
 
   Widget _buildBatterRow(BatterStats b) {
+    final th = ThemeHelper.of(context);
     return Container(
       padding: EdgeInsets.symmetric(horizontal: 12.w, vertical: 14.h),
       decoration: BoxDecoration(
-        border: Border(bottom: BorderSide(color: Color(0xFFF5F5F5), width: 1.w)),
+        border: Border(bottom: BorderSide(color: th.dividerColor, width: 1.w)),
       ),
       child: Row(
         children: [
@@ -386,7 +405,7 @@ class _MatchScorecardScreenState extends State<MatchScorecardScreen>
                           b.playerName,
                           style: TextStyle(
                             fontWeight: FontWeight.bold,
-                            color: b.isOut ? ThemeHelper.of(context).textPrimary : Colors.black,
+                            color: th.textPrimary,
                             fontSize: 13.sp,
                             decoration: TextDecoration.underline,
                             decorationColor: Colors.orange.withOpacity(0.4),
@@ -430,7 +449,7 @@ class _MatchScorecardScreenState extends State<MatchScorecardScreen>
     return Container(
       padding: EdgeInsets.symmetric(horizontal: 12.w, vertical: 14.h),
       decoration: BoxDecoration(
-        border: Border(bottom: BorderSide(color: Color(0xFFF5F5F5), width: 1.w)),
+        border: Border(bottom: BorderSide(color: ThemeHelper.of(context).dividerColor, width: 1.w)),
       ),
       child: Row(
         children: [

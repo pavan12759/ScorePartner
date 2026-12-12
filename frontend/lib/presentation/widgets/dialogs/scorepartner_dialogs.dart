@@ -28,7 +28,7 @@ class ScorePartnerDialogs {
           content: Text(
             description,
             style: TextStyle(
-              color: Colors.black87,
+              color: ThemeHelper.of(context).textSecondary,
               fontSize: 14.sp,
               height: 1.4,
             ),
@@ -37,7 +37,7 @@ class ScorePartnerDialogs {
             TextButton(
               onPressed: () => Navigator.of(context).pop(false),
               style: TextButton.styleFrom(
-                foregroundColor: Colors.grey.shade700,
+                foregroundColor: ThemeHelper.of(context).textSecondary,
               ),
               child: Text(
                 cancelText,

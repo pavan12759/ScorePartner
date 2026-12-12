@@ -1066,7 +1066,9 @@ ${AppConstants.tournamentUrl(t.id)}
                         child: Container(
                           padding: EdgeInsets.symmetric(horizontal: 14.w, vertical: 16.h),
                           decoration: BoxDecoration(
-                            color: const Color(0xFFFFF3E0),
+                            color: ThemeHelper.of(context).isDark
+                                ? AppTheme.primaryOrange.withValues(alpha: 0.14)
+                                : const Color(0xFFFFF3E0),
                             borderRadius: BorderRadius.circular(14.r),
                           ),
                           child: Row(
@@ -4264,13 +4266,14 @@ ${AppConstants.tournamentUrl(t.id)}
     String Function(TournamentLeaderboardEntry) valueFormatter,
   ) {
     if (data.isEmpty) {
+      final th = ThemeHelper.of(context);
       return Container(
         width: double.infinity,
         padding: EdgeInsets.all(16.w),
         decoration: BoxDecoration(
-          color: Colors.grey[50],
+          color: th.containerColor,
           borderRadius: BorderRadius.circular(8.r),
-          border: Border.all(color: ThemeHelper.of(context).dividerColor!),
+          border: Border.all(color: th.borderColor),
         ),
         child: Row(
           children: [
@@ -4303,9 +4306,9 @@ ${AppConstants.tournamentUrl(t.id)}
           Container(
             padding: EdgeInsets.symmetric(horizontal: 12.w, vertical: 10.h),
             decoration: BoxDecoration(
-              color: Colors.grey[50],
+              color: ThemeHelper.of(context).containerColor,
               borderRadius: BorderRadius.vertical(top: Radius.circular(8.r)),
-              border: Border(bottom: BorderSide(color: ThemeHelper.of(context).dividerColor!)),
+              border: Border(bottom: BorderSide(color: ThemeHelper.of(context).dividerColor)),
             ),
             child: Row(
               children: [
@@ -4334,8 +4337,10 @@ ${AppConstants.tournamentUrl(t.id)}
             Container(
               padding: EdgeInsets.symmetric(horizontal: 12.w, vertical: 10.h),
               decoration: BoxDecoration(
-                color: Colors.amber[50],
-                border: Border(bottom: BorderSide(color: ThemeHelper.of(context).dividerColor!)),
+                color: ThemeHelper.of(context).isDark
+                    ? Colors.amber.withValues(alpha: 0.14)
+                    : Colors.amber[50],
+                border: Border(bottom: BorderSide(color: ThemeHelper.of(context).dividerColor)),
               ),
               child: Row(
                 children: [
@@ -4404,11 +4409,13 @@ ${AppConstants.tournamentUrl(t.id)}
             return Container(
               padding: EdgeInsets.symmetric(horizontal: 12.w, vertical: 10.h),
               decoration: BoxDecoration(
-                color: index.isEven ? Colors.grey[50] : Colors.white,
+                color: index.isEven
+                    ? ThemeHelper.of(context).containerColor
+                    : ThemeHelper.of(context).cardBg,
                 border: Border(
                   bottom: isLast
                       ? BorderSide.none
-                      : BorderSide(color: ThemeHelper.of(context).dividerColor!, width: 0.5),
+                      : BorderSide(color: ThemeHelper.of(context).dividerColor, width: 0.5),
                 ),
               ),
               child: Row(
@@ -4419,12 +4426,14 @@ ${AppConstants.tournamentUrl(t.id)}
                     height: 28.h,
                     decoration: BoxDecoration(
                       color: rank == 2
-                          ? ThemeHelper.of(context).dividerColor!
+                          ? ThemeHelper.of(context).textSecondary
                           : rank == 3
-                              ? Colors.amber[200]
+                              ? (ThemeHelper.of(context).isDark
+                                  ? Colors.amber.withValues(alpha: 0.25)
+                                  : Colors.amber[200])
                               : Colors.transparent,
                       shape: rank <= 3 ? BoxShape.circle : BoxShape.rectangle,
-                      border: rank > 3 ? Border.all(color: ThemeHelper.of(context).dividerColor!) : null,
+                      border: rank > 3 ? Border.all(color: ThemeHelper.of(context).dividerColor) : null,
                       borderRadius: rank > 3 ? BorderRadius.circular(14.r) : null,
                     ),
                     child: Center(
@@ -6012,7 +6021,7 @@ void _navigateToOrganizerProfile(String organizerId) async {
           // 1. Horizontal Scroll Filter Bar
           Container(
             height: 54.h,
-            color: Colors.grey[50],
+            color: ThemeHelper.of(context).containerColor,
             child: ListView.builder(
               scrollDirection: Axis.horizontal,
               padding: EdgeInsets.symmetric(horizontal: 14.w, vertical: 10.h),
@@ -6032,7 +6041,9 @@ void _navigateToOrganizerProfile(String organizerId) async {
                     child: Container(
                       padding: EdgeInsets.symmetric(horizontal: 14.w, vertical: 6.h),
                       decoration: BoxDecoration(
-                        color: isSelected ? AppTheme.primaryOrange : Colors.white,
+                        color: isSelected
+                            ? AppTheme.primaryOrange
+                            : ThemeHelper.of(context).cardBg,
                         borderRadius: BorderRadius.circular(20.r),
                         border: Border.all(
                           color: isSelected ? AppTheme.primaryOrange : ThemeHelper.of(context).dividerColor!,

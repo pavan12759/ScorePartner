@@ -39,7 +39,7 @@ class _TournamentSetupScreenState extends State<TournamentSetupScreen>
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xFFF5F5F5),
+      backgroundColor: ThemeHelper.of(context).scaffoldBg,
       body: NestedScrollView(
         headerSliverBuilder: (context, innerBoxIsScrolled) => [
           // App Bar with Tournament Name
@@ -373,57 +373,62 @@ class _ScheduleTab extends StatelessWidget {
   }
 
   Widget _buildTeamRow(String logo, String name, String score, String overs, bool isWinner) {
-    return Row(
-      children: [
-        // Team Logo
-        Container(
-          width: 40.w,
-          height: 40.h,
-          decoration: BoxDecoration(
-            color: Colors.grey.withOpacity(0.1),
-            borderRadius: BorderRadius.circular(8.r),
-          ),
-          child: Center(
-            child: Text(logo, style: TextStyle(fontSize: 24.sp)),
-          ),
-        ),
-        SizedBox(width: 12.w),
-        // Team Name
-        Expanded(
-          child: Text(
-            name,
-            style: TextStyle(
-              fontSize: 15.sp,
-              fontWeight: isWinner ? FontWeight.bold : FontWeight.w500,
-              color: isWinner ? Colors.black : Colors.black,
+    return Builder(
+      builder: (context) {
+        final th = ThemeHelper.of(context);
+        return Row(
+          children: [
+            // Team Logo
+            Container(
+              width: 40.w,
+              height: 40.h,
+              decoration: BoxDecoration(
+                color: Colors.grey.withValues(alpha: 0.1),
+                borderRadius: BorderRadius.circular(8.r),
+              ),
+              child: Center(
+                child: Text(logo, style: TextStyle(fontSize: 24.sp)),
+              ),
             ),
-          ),
-        ),
-        // Score
-        if (score != '-')
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              Text(
-                score,
+            SizedBox(width: 12.w),
+            // Team Name
+            Expanded(
+              child: Text(
+                name,
                 style: TextStyle(
-                  fontSize: 16.sp,
-                  fontWeight: FontWeight.bold,
-                  color: isWinner ? Color(0xFF2E7D32) : Colors.black,
+                  fontSize: 15.sp,
+                  fontWeight: isWinner ? FontWeight.bold : FontWeight.w500,
+                  color: th.textPrimary,
                 ),
               ),
+            ),
+            // Score
+            if (score != '-')
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Text(
+                    score,
+                    style: TextStyle(
+                      fontSize: 16.sp,
+                      fontWeight: FontWeight.bold,
+                      color: isWinner ? const Color(0xFF2E7D32) : th.textPrimary,
+                    ),
+                  ),
+                  Text(
+                    '($overs ov)',
+                    style: TextStyle(fontSize: 11.sp, color: th.textSecondary),
+                  ),
+                ],
+              )
+            else
               Text(
-                '($overs ov)',
-                style: TextStyle(fontSize: 11.sp, color: Colors.grey[600]),
+                '-',
+                style: TextStyle(fontSize: 16.sp, color: th.textSecondary),
               ),
-            ],
-          )
-        else
-          Text(
-            '-',
-            style: TextStyle(fontSize: 16.sp, color: Colors.grey[600]),
-          ),
-      ],
+          ],
+        );
+      },
     );
   }
 }
@@ -805,9 +810,9 @@ class _StatsTabState extends State<_StatsTab> with SingleTickerProviderStateMixi
             width: 48.w,
             height: 48.h,
             decoration: BoxDecoration(
-              color: const Color(0xFFF5F5F5),
+              color: ThemeHelper.of(context).containerColor,
               borderRadius: BorderRadius.circular(12.r),
-              border: Border.all(color: Colors.grey.withOpacity(0.2)),
+              border: Border.all(color: ThemeHelper.of(context).borderColor),
             ),
             child: Icon(Icons.person, color: ThemeHelper.of(context).textSecondary, size: 28.sp),
           ),
@@ -1021,35 +1026,40 @@ class _MVPPointsTab extends StatelessWidget {
           ),
 
           // Points
-          Container(
-            padding: EdgeInsets.symmetric(horizontal: 14.w, vertical: 10.h),
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                colors: isTop3 
-                    ? [_getRankColor(index), _getRankColor(index).withOpacity(0.7)]
-                    : [Colors.grey[200]!, Colors.grey[200]!],
-              ),
-              borderRadius: BorderRadius.circular(12.r),
-            ),
-            child: Column(
-              children: [
-                Text(
-                  '${player['points']}',
-                  style: TextStyle(
-                    fontWeight: FontWeight.bold,
-                    fontSize: 18.sp,
-                    color: isTop3 ? Colors.white : Colors.grey[600],
+          Builder(
+            builder: (context) {
+              final th = ThemeHelper.of(context);
+              return Container(
+                padding: EdgeInsets.symmetric(horizontal: 14.w, vertical: 10.h),
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    colors: isTop3
+                        ? [_getRankColor(index), _getRankColor(index).withValues(alpha: 0.7)]
+                        : [th.containerColor, th.containerColor],
                   ),
+                  borderRadius: BorderRadius.circular(12.r),
                 ),
-                Text(
-                  'PTS',
-                  style: TextStyle(
-                    fontSize: 9.sp,
-                    color: isTop3 ? Colors.white70 : Colors.grey[600],
-                  ),
+                child: Column(
+                  children: [
+                    Text(
+                      '${player['points']}',
+                      style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 18.sp,
+                        color: isTop3 ? Colors.white : th.textSecondary,
+                      ),
+                    ),
+                    Text(
+                      'PTS',
+                      style: TextStyle(
+                        fontSize: 9.sp,
+                        color: isTop3 ? Colors.white70 : th.hintColor,
+                      ),
+                    ),
+                  ],
                 ),
-              ],
-            ),
+              );
+            },
           ),
         ],
       ),

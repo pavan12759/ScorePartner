@@ -80,7 +80,13 @@ class AIQuickPrompts extends StatelessWidget {
               // Divider
               Row(
                 children: [
-                  Expanded(child: Divider(color: Colors.grey.shade200)),
+                  Expanded(
+                    child: Divider(
+                      color: Theme.of(context).brightness == Brightness.dark
+                          ? Colors.white12
+                          : Colors.grey.shade200,
+                    ),
+                  ),
                   Padding(
                     padding: EdgeInsets.symmetric(horizontal: 12.w),
                     child: Text(
@@ -93,7 +99,13 @@ class AIQuickPrompts extends StatelessWidget {
                       ),
                     ),
                   ),
-                  Expanded(child: Divider(color: Colors.grey.shade200)),
+                  Expanded(
+                    child: Divider(
+                      color: Theme.of(context).brightness == Brightness.dark
+                          ? Colors.white12
+                          : Colors.grey.shade200,
+                    ),
+                  ),
                 ],
               ),
               SizedBox(height: 16.h),

@@ -1029,7 +1029,9 @@ class _MatchDetailScreenState extends State<MatchDetailScreen>
                             width: double.infinity,
                             padding: EdgeInsets.symmetric(vertical: 10.h),
                             decoration: BoxDecoration(
-                              color: Color(0xFFFFF8F0), // Very light orange background
+                              color: ThemeHelper.of(context).isDark
+                                  ? AppTheme.primaryOrange.withValues(alpha: 0.12)
+                                  : const Color(0xFFFFF8F0),
                               borderRadius: BorderRadius.only(
                                 bottomLeft: Radius.circular(20.r),
                                 bottomRight: Radius.circular(20.r),

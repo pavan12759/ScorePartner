@@ -12,22 +12,29 @@ class NotificationsScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final th = ThemeHelper.of(context);
     final user = FirebaseAuth.instance.currentUser;
     if (user == null) {
       return Scaffold(
+        backgroundColor: th.scaffoldBg,
         appBar: AppBar(title: const Text('Notifications')),
-        body: const Center(child: Text('Please log in to view notifications')),
+        body: Center(
+          child: Text(
+            'Please log in to view notifications',
+            style: TextStyle(color: th.textPrimary),
+          ),
+        ),
       );
     }
 
     return Scaffold(
-      backgroundColor: Colors.grey[50],
+      backgroundColor: th.scaffoldBg,
       appBar: AppBar(
         title: const Text('Notifications', style: TextStyle(fontWeight: FontWeight.bold)),
         centerTitle: true,
         elevation: 0,
-        backgroundColor: Colors.white,
-        foregroundColor: Colors.black87,
+        backgroundColor: th.appBarBg,
+        foregroundColor: th.appBarTitle,
       ),
       body: StreamBuilder<List<NotificationModel>>(
         stream: FirebaseDataService.instance.getNotifications(user.uid),
@@ -47,16 +54,16 @@ class NotificationsScreen extends StatelessWidget {
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  Icon(Icons.notifications_none, size: 80.sp, color: Colors.grey[300]),
+                  Icon(Icons.notifications_none, size: 80.sp, color: th.textSecondary.withValues(alpha: 0.5)),
                   SizedBox(height: 16.h),
                   Text(
                     'No notifications yet',
-                    style: TextStyle(fontSize: 18.sp, color: Colors.grey[600], fontWeight: FontWeight.w500),
+                    style: TextStyle(fontSize: 18.sp, color: th.textPrimary, fontWeight: FontWeight.w500),
                   ),
                   SizedBox(height: 8.h),
                   Text(
                     'When you get updates, they\'ll appear here.',
-                    style: TextStyle(color: Colors.grey[500]),
+                    style: TextStyle(color: th.textSecondary),
                   ),
                 ],
               ),
@@ -65,7 +72,7 @@ class NotificationsScreen extends StatelessWidget {
 
           return ListView.separated(
             itemCount: notifications.length,
-            separatorBuilder: (context, index) => Divider(height: 1.h, color: Colors.grey[200]),
+            separatorBuilder: (context, index) => Divider(height: 1.h, color: th.dividerColor),
             itemBuilder: (context, index) {
               final notification = notifications[index];
               return _NotificationTile(
@@ -88,6 +95,7 @@ class _NotificationTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final th = ThemeHelper.of(context);
     IconData iconData;
     Color iconColor;
     Color bgColor;
@@ -170,14 +178,14 @@ class _NotificationTile extends StatelessWidget {
                           style: TextStyle(
                             fontWeight: notification.isRead ? FontWeight.w600 : FontWeight.bold,
                             fontSize: 15.sp,
-                            color: Colors.black87,
+                            color: th.textPrimary,
                           ),
                         ),
                       ),
                       Text(
                         timeago.format(notification.createdAt),
                         style: TextStyle(
-                          color: notification.isRead ? Colors.grey[500] : AppTheme.primaryOrange,
+                          color: notification.isRead ? th.textSecondary : AppTheme.primaryOrange,
                           fontSize: 12.sp,
                           fontWeight: notification.isRead ? FontWeight.normal : FontWeight.w500,
                         ),
@@ -188,7 +196,7 @@ class _NotificationTile extends StatelessWidget {
                   Text(
                     notification.body,
                     style: TextStyle(
-                      color: notification.isRead ? Colors.grey[700] : Colors.black87,
+                      color: notification.isRead ? th.textSecondary : th.textPrimary,
                       fontSize: 14.sp,
                       height: 1.3,
                     ),

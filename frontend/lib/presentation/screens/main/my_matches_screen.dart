@@ -1874,7 +1874,9 @@ class _MyMatchesScreenState extends State<MyMatchesScreen> {
       margin: EdgeInsets.only(bottom: 12.h),
       padding: EdgeInsets.all(16.w),
       decoration: BoxDecoration(
-        color: isUnread ? AppTheme.primaryOrange.withOpacity(0.05) : Colors.grey[50],
+        color: isUnread
+            ? AppTheme.primaryOrange.withValues(alpha: 0.08)
+            : ThemeHelper.of(context).containerColor,
         borderRadius: BorderRadius.circular(12.r),
         border: isUnread ? Border.all(color: AppTheme.primaryOrange.withOpacity(0.2)) : null,
       ),

@@ -154,7 +154,11 @@ class AIMessageBubble extends StatelessWidget {
                     ? const Color(0xFF1E1E2E)
                     : Colors.grey.shade50,
                 borderRadius: BorderRadius.circular(16.r),
-                border: Border.all(color: Colors.grey.shade200),
+                border: Border.all(
+                  color: Theme.of(context).brightness == Brightness.dark
+                      ? Colors.white10
+                      : Colors.grey.shade200,
+                ),
               ),
               child: Row(
                 mainAxisSize: MainAxisSize.min,

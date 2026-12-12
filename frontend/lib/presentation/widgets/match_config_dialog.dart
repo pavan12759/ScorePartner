@@ -50,6 +50,7 @@ class _MatchConfigDialogState extends State<MatchConfigDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final th = ThemeHelper.of(context);
     return Dialog(
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16.r)),
       child: Padding(
@@ -82,7 +83,7 @@ class _MatchConfigDialogState extends State<MatchConfigDialog> {
             SizedBox(height: 8.h),
             Text(
               '${widget.team1Name} vs ${widget.team2Name}',
-              style: TextStyle(color: Colors.grey[600], fontSize: 14.sp),
+              style: TextStyle(color: th.textSecondary, fontSize: 14.sp),
             ),
             SizedBox(height: 16.h),
             
@@ -90,9 +91,9 @@ class _MatchConfigDialogState extends State<MatchConfigDialog> {
             Container(
               padding: EdgeInsets.all(12.w),
               decoration: BoxDecoration(
-                color: Colors.grey[100],
+                color: th.containerColor,
                 borderRadius: BorderRadius.circular(8.r),
-                border: Border.all(color: Colors.grey[300]!),
+                border: Border.all(color: th.borderColor),
               ),
               child: Row(
                 children: [
@@ -100,7 +101,7 @@ class _MatchConfigDialogState extends State<MatchConfigDialog> {
                     widget.matchFormat == 'T20' ? Icons.flash_on :
                     widget.matchFormat == 'ODI' ? Icons.sports_cricket : Icons.shield,
                     size: 20.sp,
-                    color: Colors.grey[700],
+                    color: th.textSecondary,
                   ),
                   SizedBox(width: 8.w),
                   Expanded(
@@ -109,7 +110,7 @@ class _MatchConfigDialogState extends State<MatchConfigDialog> {
                       'Format: ${widget.matchFormat}',
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontWeight: FontWeight.bold, color: Colors.black87),
+                      style: TextStyle(fontWeight: FontWeight.bold, color: th.textPrimary),
                     ),
                   ),
                   if (widget.matchFormat == 'Test') ...[
@@ -121,7 +122,7 @@ class _MatchConfigDialogState extends State<MatchConfigDialog> {
                         textAlign: TextAlign.end,
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
-                        style: TextStyle(fontSize: 12.sp, color: Colors.grey),
+                        style: TextStyle(fontSize: 12.sp, color: th.textSecondary),
                       ),
                     ),
                   ],
@@ -153,7 +154,7 @@ class _MatchConfigDialogState extends State<MatchConfigDialog> {
               SizedBox(height: 8.h),
               Text(
                 'Follow-on lead required: ${TestMatchEngine.followOnThresholdForDuration(matchDurationDays: _durationDays)} runs',
-                style: TextStyle(fontSize: 12.sp, color: Colors.grey[700]),
+                style: TextStyle(fontSize: 12.sp, color: th.textSecondary),
               ),
               SizedBox(height: 8.h),
               SwitchListTile.adaptive(
@@ -176,7 +177,7 @@ class _MatchConfigDialogState extends State<MatchConfigDialog> {
               Container(
                 padding: EdgeInsets.symmetric(horizontal: 12.w, vertical: 8.h),
                 decoration: BoxDecoration(
-                  color: Colors.grey[100],
+                  color: th.containerColor,
                   borderRadius: BorderRadius.circular(12.r),
                 ),
                 child: FittedBox(

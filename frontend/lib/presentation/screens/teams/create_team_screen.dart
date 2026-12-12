@@ -526,7 +526,7 @@ class _CreateTeamScreenState extends State<CreateTeamScreen> {
                   hintText: 'Enter your team name',
                   prefixIcon: Icon(Icons.sports_cricket, color: Color(0xFFFF6B35)),
                   filled: true,
-                  fillColor: Colors.white,
+                  fillColor: ThemeHelper.of(context).containerColor,
                   border: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(12.r),
                     borderSide: BorderSide.none,

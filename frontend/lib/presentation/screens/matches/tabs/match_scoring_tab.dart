@@ -1808,16 +1808,32 @@ class _MatchScoringTabState extends State<MatchScoringTab> {
                 children: [
                   Row(
                     children: [
-                      Icon(Icons.sports_cricket, size: 14.sp, color: Color(0xFF064132)),
+                      Icon(
+                        Icons.sports_cricket,
+                        size: 14.sp,
+                        color: ThemeHelper.of(context).isDark
+                            ? const Color(0xFF6EE7B7)
+                            : const Color(0xFF064132),
+                      ),
                       SizedBox(width: 6.w),
-                      Text('BATSMEN', style: TextStyle(color: Color(0xFF064132), fontSize: 11.sp, fontWeight: FontWeight.bold, letterSpacing: 1)),
+                      Text(
+                        'BATSMEN',
+                        style: TextStyle(
+                          color: ThemeHelper.of(context).isDark
+                              ? const Color(0xFF6EE7B7)
+                              : const Color(0xFF064132),
+                          fontSize: 11.sp,
+                          fontWeight: FontWeight.bold,
+                          letterSpacing: 1,
+                        ),
+                      ),
                     ],
                   ),
                   SizedBox(height: 12.h),
                   _buildBatsmanRowCricbuzz(striker, isStriker: true, onTap: () => _showBatterSelector(context, match, battingScore, 'striker')),
                   Padding(
                     padding: EdgeInsets.symmetric(vertical: 8.h),
-                    child: Divider(height: 1.h, color: Color(0xFFF5F5F5)),
+                    child: Divider(height: 1.h, color: ThemeHelper.of(context).dividerColor),
                   ),
                   _buildBatsmanRowCricbuzz(nonStriker, isStriker: false, onTap: () => _showBatterSelector(context, match, battingScore, 'non-striker')),
                 ],
@@ -1831,9 +1847,25 @@ class _MatchScoringTabState extends State<MatchScoringTab> {
                 children: [
                   Row(
                     children: [
-                      Icon(Icons.sports_baseball, size: 14.sp, color: Color(0xFF064132)),
+                      Icon(
+                        Icons.sports_baseball,
+                        size: 14.sp,
+                        color: ThemeHelper.of(context).isDark
+                            ? const Color(0xFF6EE7B7)
+                            : const Color(0xFF064132),
+                      ),
                       SizedBox(width: 6.w),
-                      Text('BOWLER', style: TextStyle(color: Color(0xFF064132), fontSize: 11.sp, fontWeight: FontWeight.bold, letterSpacing: 1)),
+                      Text(
+                        'BOWLER',
+                        style: TextStyle(
+                          color: ThemeHelper.of(context).isDark
+                              ? const Color(0xFF6EE7B7)
+                              : const Color(0xFF064132),
+                          fontSize: 11.sp,
+                          fontWeight: FontWeight.bold,
+                          letterSpacing: 1,
+                        ),
+                      ),
                     ],
                   ),
                   SizedBox(height: 12.h),

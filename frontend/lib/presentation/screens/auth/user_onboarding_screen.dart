@@ -1,4 +1,4 @@
-﻿import 'package:flutter/material.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:provider/provider.dart';
 import '../../../core/theme/app_theme.dart';
@@ -119,7 +119,7 @@ class _UserOnboardingScreenState extends State<UserOnboardingScreen> {
                       width: 100.w,
                       height: 100.h,
                       decoration: BoxDecoration(
-                        color: Colors.grey[200],
+                        color: ThemeHelper.of(context).containerColor,
                         shape: BoxShape.circle,
                         border: Border.all(
                           color: AppTheme.primaryOrange,
@@ -129,7 +129,7 @@ class _UserOnboardingScreenState extends State<UserOnboardingScreen> {
                       child: Icon(
                         Icons.person,
                         size: 60.sp,
-                        color: Colors.grey[400],
+                        color: ThemeHelper.of(context).textSecondary,
                       ),
                     ),
                     Positioned(

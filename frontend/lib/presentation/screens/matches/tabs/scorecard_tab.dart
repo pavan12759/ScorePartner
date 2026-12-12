@@ -1325,17 +1325,21 @@ class _ScorecardTabState extends State<ScorecardTab> with SingleTickerProviderSt
   }
   
   Widget _buildBatterHeader() {
+    final th = ThemeHelper.of(context);
+    final headerBg = th.isDark ? th.containerColor : const Color(0xFFF3F5FC);
+    final headerBorder = th.isDark ? th.dividerColor : const Color(0xFFD6DBE9);
+    final headerText = th.isDark ? th.textPrimary : const Color(0xFF1A3365);
     return Container(
       padding: EdgeInsets.symmetric(horizontal: 12.w, vertical: 12.h),
       decoration: BoxDecoration(
-        color: const Color(0xFFF3F5FC),
-        border: Border(bottom: BorderSide(color: const Color(0xFFD6DBE9))),
+        color: headerBg,
+        border: Border(bottom: BorderSide(color: headerBorder)),
       ),
       child: Row(
         children: [
           Expanded(
             flex: 7,
-            child: Text('BATTER', style: TextStyle(fontSize: 11.sp, fontWeight: FontWeight.w900, color: const Color(0xFF1A3365), letterSpacing: 1)),
+            child: Text('BATTER', style: TextStyle(fontSize: 11.sp, fontWeight: FontWeight.w900, color: headerText, letterSpacing: 1)),
           ),
           _buildStatHeader('R', flex: 1),
           _buildStatHeader('B', flex: 1),
@@ -1348,17 +1352,21 @@ class _ScorecardTabState extends State<ScorecardTab> with SingleTickerProviderSt
   }
 
   Widget _buildBowlerHeader() {
+    final th = ThemeHelper.of(context);
+    final headerBg = th.isDark ? th.containerColor : const Color(0xFFF3F5FC);
+    final headerBorder = th.isDark ? th.dividerColor : const Color(0xFFD6DBE9);
+    final headerText = th.isDark ? th.textPrimary : const Color(0xFF1A3365);
     return Container(
       padding: EdgeInsets.symmetric(horizontal: 12.w, vertical: 12.h),
       decoration: BoxDecoration(
-        color: const Color(0xFFF3F5FC),
-        border: Border(bottom: BorderSide(color: const Color(0xFFD6DBE9))),
+        color: headerBg,
+        border: Border(bottom: BorderSide(color: headerBorder)),
       ),
       child: Row(
         children: [
           Expanded(
             flex: 5,
-            child: Text('BOWLER', style: TextStyle(fontSize: 11.sp, fontWeight: FontWeight.w900, color: const Color(0xFF1A3365), letterSpacing: 1)),
+            child: Text('BOWLER', style: TextStyle(fontSize: 11.sp, fontWeight: FontWeight.w900, color: headerText, letterSpacing: 1)),
           ),
           _buildStatHeader('O', flex: 1),
           _buildStatHeader('M', flex: 1),
@@ -1371,12 +1379,17 @@ class _ScorecardTabState extends State<ScorecardTab> with SingleTickerProviderSt
   }
 
   Widget _buildStatHeader(String label, {int flex = 1}) {
+    final th = ThemeHelper.of(context);
     return Expanded(
       flex: flex,
       child: Text(
         label,
         textAlign: TextAlign.right,
-        style: TextStyle(fontSize: 11.sp, fontWeight: FontWeight.w800, color: const Color(0xFF1A3365)),
+        style: TextStyle(
+          fontSize: 11.sp,
+          fontWeight: FontWeight.w800,
+          color: th.isDark ? th.textSecondary : const Color(0xFF1A3365),
+        ),
       ),
     );
   }

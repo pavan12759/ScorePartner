@@ -418,14 +418,23 @@ class _HomeScreenState extends State<HomeScreen> {
                 ),
 
                 // Theme
-                _buildDrawerItem(
-                  context,
-                  icon: Icons.palette_outlined,
-                  title: 'Theme',
-                  subtitle: 'Light mode',
-                  onTap: () {
-                    Navigator.pop(context);
-                    _showThemeSheet(context);
+                Consumer<ThemeProvider>(
+                  builder: (context, themeProvider, _) {
+                    final themeLabel = switch (themeProvider.themeMode) {
+                      ThemeMode.dark => 'Dark mode',
+                      ThemeMode.system => 'System default',
+                      ThemeMode.light => 'Light mode',
+                    };
+                    return _buildDrawerItem(
+                      context,
+                      icon: Icons.palette_outlined,
+                      title: 'Theme',
+                      subtitle: themeLabel,
+                      onTap: () {
+                        Navigator.pop(context);
+                        _showThemeSheet(context);
+                      },
+                    );
                   },
                 ),
 
