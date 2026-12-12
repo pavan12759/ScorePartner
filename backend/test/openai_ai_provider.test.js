@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { OpenAIService } = require('../services/ai/openaiService');
-const { getGeminiService } = require('../services/ai/geminiService');
+const { getGeminiService, GeminiAIService } = require('../services/ai/geminiService');
 const { routeRequest } = require('../services/ai/aiRouter');
 const { checkUsageLimit } = require('../services/ai/usageLimit');
 
@@ -202,6 +202,46 @@ test('aiRouter falls back to Gemini when OpenAI fails upstream', async () => {
   } finally {
     gemini.chat = originalGeminiChat;
     global.fetch = originalFetch;
+    process.env = originalEnv;
+  }
+});
+
+test('GeminiAIService falls back to gemini-3.5-flash-lite when configured model hits 429', async () => {
+  const originalEnv = { ...process.env };
+  const calledModels = [];
+
+  try {
+    process.env.GEMINI_API_KEY = 'test-gemini-key';
+    process.env.GEMINI_MODEL = 'gemini-3.6-flash';
+    process.env.AI_FREE_DAILY_LIMIT = '50';
+
+    const gemini = new GeminiAIService();
+    gemini.client = {
+      models: {
+        async generateContent({ model }) {
+          calledModels.push(model);
+          if (model === 'gemini-3.6-flash') {
+            const err = new Error('429 RESOURCE_EXHAUSTED quota exceeded');
+            err.status = 429;
+            throw err;
+          }
+          return {
+            candidates: [{ content: { parts: [{ text: 'Answered by lite fallback.' }] } }],
+          };
+        },
+      },
+    };
+
+    const res = await gemini.chat(
+      [{ role: 'user', content: 'Explain NRR briefly' }],
+      [],
+      'System',
+      'test_gemini_model_fallback'
+    );
+    assert.equal(res.text, 'Answered by lite fallback.');
+    assert.equal(res._model, 'gemini-3.5-flash-lite');
+    assert.deepEqual(calledModels, ['gemini-3.6-flash', 'gemini-3.5-flash-lite']);
+  } finally {
     process.env = originalEnv;
   }
 });

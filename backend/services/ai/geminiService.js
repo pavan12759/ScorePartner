@@ -10,6 +10,20 @@ const { checkUsageLimit } = require('./usageLimit');
 // ==================== Gemini AI Service ====================
 
 const GEMINI_PLACEHOLDERS = new Set(['', 'your_gemini_api_key', 'your_gemini_api_key_here']);
+const GEMINI_FALLBACK_MODELS = ['gemini-3.5-flash-lite', 'gemini-3.8-flash'];
+
+function getModelCandidates(preferredModel, defaultModel) {
+  const first = (preferredModel || process.env.GEMINI_MODEL || defaultModel || 'gemini-3.5-flash-lite').trim();
+  return [...new Set([first, ...GEMINI_FALLBACK_MODELS])];
+}
+
+function isRetryableModelError(error) {
+  const msg = String(error?.message || '');
+  const status = error?.status || error?.code;
+  return status === 429 || status === 404 ||
+    msg.includes('429') || msg.includes('RESOURCE_EXHAUSTED') ||
+    msg.includes('quota') || msg.includes('404') || msg.includes('not found');
+}
 
 class GeminiAIService {
   constructor() {
@@ -26,6 +40,22 @@ class GeminiAIService {
   get hasApiKey() {
     const key = (process.env.GEMINI_API_KEY || this.apiKey || '').trim();
     return !GEMINI_PLACEHOLDERS.has(key);
+  }
+
+  async _generateWithFallback(contents, config, preferredModel = null) {
+    const candidates = getModelCandidates(preferredModel, this.model);
+    let lastError = null;
+    for (const model of candidates) {
+      try {
+        const response = await this.client.models.generateContent({ model, contents, config });
+        return { response, model };
+      } catch (err) {
+        lastError = err;
+        if (!isRetryableModelError(err)) throw err;
+        console.warn(`⚠️ [GEMINI SERVICE] Model ${model} failed (${err.message?.slice(0, 120)}); trying next fallback model`);
+      }
+    }
+    throw lastError;
   }
 
   async chat(messages, tools, systemPrompt, userId = null) {
@@ -64,15 +94,10 @@ class GeminiAIService {
         config.tools = [{ functionDeclarations }];
       }
 
-      const model = process.env.GEMINI_MODEL || this.model;
-      const response = await this.client.models.generateContent({
-        model,
-        contents,
-        config,
-      });
+      const { response, model } = await this._generateWithFallback(contents, config);
 
       // Log success
-      console.log(`[GEMINI SERVICE] User: ${userId || 'anon'}, Request: COMPLEX_AI, Time: ${Date.now() - startTime}ms, Status: SUCCESS`);
+      console.log(`[GEMINI SERVICE] User: ${userId || 'anon'}, Model: ${model}, Request: COMPLEX_AI, Time: ${Date.now() - startTime}ms, Status: SUCCESS`);
 
       // Check for function calls
       const candidate = response.candidates?.[0];
@@ -93,8 +118,8 @@ class GeminiAIService {
         }
       }
 
-      // Return raw parts so they can be replayed in continuation (preserves thought_signature)
-      return { text, toolCalls, _rawModelParts: parts };
+      // Return raw parts and chosen model so continuation preserves thought_signature on the same model
+      return { text, toolCalls, _rawModelParts: parts, _model: model };
     } catch (error) {
       console.error(`[GEMINI SERVICE] User: ${userId || 'anon'}, Request: COMPLEX_AI, Time: ${Date.now() - startTime}ms, Status: FAILED`);
       console.error('❌ Gemini AI error:', error.message);
@@ -106,7 +131,7 @@ class GeminiAIService {
    * Continue a conversation after tool results are provided.
    * Uses the raw model parts from the original response to preserve thought_signature.
    */
-  async continueWithToolResults(messages, tools, systemPrompt, toolCallResults, rawModelParts, userId = null) {
+  async continueWithToolResults(messages, tools, systemPrompt, toolCallResults, rawModelParts, userId = null, preferredModel = null) {
     const key = (process.env.GEMINI_API_KEY || '').trim();
     if (GEMINI_PLACEHOLDERS.has(key)) {
       throw new Error('AI service not configured');
@@ -157,14 +182,9 @@ class GeminiAIService {
         config.tools = [{ functionDeclarations }];
       }
 
-      const model = process.env.GEMINI_MODEL || this.model;
-      const response = await this.client.models.generateContent({
-        model,
-        contents,
-        config,
-      });
+      const { response, model } = await this._generateWithFallback(contents, config, preferredModel);
 
-      console.log(`[GEMINI SERVICE] User: ${userId || 'anon'}, Request: COMPLEX_AI (Continue), Time: ${Date.now() - startTime}ms, Status: SUCCESS`);
+      console.log(`[GEMINI SERVICE] User: ${userId || 'anon'}, Model: ${model}, Request: COMPLEX_AI (Continue), Time: ${Date.now() - startTime}ms, Status: SUCCESS`);
 
       const candidate = response.candidates?.[0];
       const parts = candidate?.content?.parts || [];
@@ -182,7 +202,7 @@ class GeminiAIService {
       }
 
       // Return raw parts for potential further continuations
-      return { text, toolCalls: newToolCalls, _rawModelParts: parts };
+      return { text, toolCalls: newToolCalls, _rawModelParts: parts, _model: model };
     } catch (error) {
       console.error(`[GEMINI SERVICE] User: ${userId || 'anon'}, Request: COMPLEX_AI (Continue), Time: ${Date.now() - startTime}ms, Status: FAILED`);
       console.error('❌ Gemini continuation error:', error.message);

@@ -66,8 +66,9 @@ async function runComplexAIWithProvider(provider, service, messages, userId) {
     }
 
     const rawModelParts = result._rawModelParts;
+    const preferredModel = result._model || null;
     result = await service.continueWithToolResults(
-      messages, toolDefinitions, SYSTEM_PROMPT, toolResults, rawModelParts, userId
+      messages, toolDefinitions, SYSTEM_PROMPT, toolResults, rawModelParts, userId, preferredModel
     );
   }
 
