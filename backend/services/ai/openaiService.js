@@ -1,22 +1,19 @@
 /**
- * Kimi (Moonshot AI) Service — OpenAI-compatible chat & tool-calling wrapper.
- * Preserves assistant reasoning_content across tool-call turns as required by Kimi K3 models.
+ * OpenAI Service — Chat Completions & function-calling wrapper using native fetch.
  */
 
 const { checkUsageLimit } = require('./usageLimit');
 
-const DEFAULT_BASE_URL = 'https://api.moonshot.ai/v1';
-const DEFAULT_MODEL = 'kimi-k3';
-const DEFAULT_REASONING_EFFORT = 'low';
-const PLACEHOLDER_KEYS = new Set(['', 'your_kimi_api_key', 'your_kimi_api_key_here']);
+const DEFAULT_BASE_URL = 'https://api.openai.com/v1';
+const DEFAULT_MODEL = 'gpt-4o-mini';
+const PLACEHOLDER_KEYS = new Set(['', 'your_openai_api_key', 'your_openai_api_key_here']);
 
 function getConfig() {
-  const apiKey = (process.env.KIMI_API_KEY || '').trim();
-  const baseUrl = (process.env.KIMI_BASE_URL || DEFAULT_BASE_URL).trim().replace(/\/+$/, '');
-  const model = (process.env.KIMI_MODEL || DEFAULT_MODEL).trim();
-  const reasoningEffort = (process.env.KIMI_REASONING_EFFORT || DEFAULT_REASONING_EFFORT).trim();
-  const timeoutMs = parseInt(process.env.KIMI_TIMEOUT_MS, 10) || 24000;
-  return { apiKey, baseUrl, model, reasoningEffort, timeoutMs };
+  const apiKey = (process.env.OPENAI_API_KEY || '').trim();
+  const baseUrl = (process.env.OPENAI_BASE_URL || DEFAULT_BASE_URL).trim().replace(/\/+$/, '');
+  const model = (process.env.OPENAI_MODEL || DEFAULT_MODEL).trim();
+  const timeoutMs = parseInt(process.env.OPENAI_TIMEOUT_MS, 10) || 24000;
+  return { apiKey, baseUrl, model, timeoutMs };
 }
 
 function buildOpenAIMessages(messages, systemPrompt) {
@@ -69,14 +66,10 @@ function parseAssistantMessage(assistantMessage) {
     };
   });
 
-  // Preserve reasoning_content and tool_calls verbatim for subsequent tool-result turns
   const preservedMessage = {
     role: 'assistant',
     content: assistantMessage?.content ?? null,
   };
-  if (assistantMessage?.reasoning_content !== undefined) {
-    preservedMessage.reasoning_content = assistantMessage.reasoning_content;
-  }
   if (rawToolCalls.length > 0) {
     preservedMessage.tool_calls = rawToolCalls;
   }
@@ -84,21 +77,17 @@ function parseAssistantMessage(assistantMessage) {
   return { text, toolCalls, preservedMessage };
 }
 
-class KimiAIService {
+class OpenAIService {
   get hasApiKey() {
     const { apiKey } = getConfig();
     return Boolean(apiKey && !PLACEHOLDER_KEYS.has(apiKey));
   }
 
-  async _sendRequest(conversationMessages, tools, { apiKey, baseUrl, model, reasoningEffort, timeoutMs }) {
+  async _sendRequest(conversationMessages, tools, { apiKey, baseUrl, model, timeoutMs }) {
     const payload = {
       model,
       messages: conversationMessages,
     };
-
-    if (reasoningEffort) {
-      payload.reasoning_effort = reasoningEffort;
-    }
 
     const openAITools = buildOpenAITools(tools);
     if (openAITools.length > 0) {
@@ -118,12 +107,12 @@ class KimiAIService {
     const data = await response.json().catch(() => ({}));
     if (!response.ok) {
       const apiMsg = data?.error?.message || response.statusText || `HTTP ${response.status}`;
-      throw new Error(`Kimi API error (${response.status}): ${apiMsg}`);
+      throw new Error(`OpenAI API error (${response.status}): ${apiMsg}`);
     }
 
     const assistantMessage = data.choices?.[0]?.message;
     if (!assistantMessage) {
-      throw new Error('Kimi API returned no assistant choice');
+      throw new Error('OpenAI API returned no assistant choice');
     }
 
     return parseAssistantMessage(assistantMessage);
@@ -132,7 +121,7 @@ class KimiAIService {
   async chat(messages, tools, systemPrompt, userId = null) {
     const config = getConfig();
     if (!config.apiKey || PLACEHOLDER_KEYS.has(config.apiKey)) {
-      throw new Error('AI service not configured. Set KIMI_API_KEY in .env');
+      throw new Error('AI service not configured. Set OPENAI_API_KEY in .env');
     }
 
     checkUsageLimit(userId);
@@ -144,15 +133,15 @@ class KimiAIService {
         conversationMessages, tools, config
       );
 
-      console.log(`[KIMI SERVICE] User: ${userId || 'anon'}, Model: ${config.model}, Time: ${Date.now() - startTime}ms, Status: SUCCESS`);
+      console.log(`[OPENAI SERVICE] User: ${userId || 'anon'}, Model: ${config.model}, Time: ${Date.now() - startTime}ms, Status: SUCCESS`);
       return {
         text,
         toolCalls,
         _rawModelParts: [...conversationMessages, preservedMessage],
       };
     } catch (error) {
-      console.error(`[KIMI SERVICE] User: ${userId || 'anon'}, Model: ${config.model}, Time: ${Date.now() - startTime}ms, Status: FAILED`);
-      console.error('❌ Kimi AI error:', error.message);
+      console.error(`[OPENAI SERVICE] User: ${userId || 'anon'}, Model: ${config.model}, Time: ${Date.now() - startTime}ms, Status: FAILED`);
+      console.error('❌ OpenAI error:', error.message);
       throw new Error('AI service temporarily unavailable');
     }
   }
@@ -160,7 +149,7 @@ class KimiAIService {
   async continueWithToolResults(messages, tools, systemPrompt, toolCallResults, rawModelParts, userId = null) {
     const config = getConfig();
     if (!config.apiKey || PLACEHOLDER_KEYS.has(config.apiKey)) {
-      throw new Error('AI service not configured. Set KIMI_API_KEY in .env');
+      throw new Error('AI service not configured. Set OPENAI_API_KEY in .env');
     }
 
     const startTime = Date.now();
@@ -185,29 +174,29 @@ class KimiAIService {
         conversationMessages, tools, config
       );
 
-      console.log(`[KIMI SERVICE] User: ${userId || 'anon'}, Model: ${config.model} (Continue), Time: ${Date.now() - startTime}ms, Status: SUCCESS`);
+      console.log(`[OPENAI SERVICE] User: ${userId || 'anon'}, Model: ${config.model} (Continue), Time: ${Date.now() - startTime}ms, Status: SUCCESS`);
       return {
         text,
         toolCalls,
         _rawModelParts: [...conversationMessages, preservedMessage],
       };
     } catch (error) {
-      console.error(`[KIMI SERVICE] User: ${userId || 'anon'}, Model: ${config.model} (Continue), Time: ${Date.now() - startTime}ms, Status: FAILED`);
-      console.error('❌ Kimi continuation error:', error.message);
+      console.error(`[OPENAI SERVICE] User: ${userId || 'anon'}, Model: ${config.model} (Continue), Time: ${Date.now() - startTime}ms, Status: FAILED`);
+      console.error('❌ OpenAI continuation error:', error.message);
       throw new Error('AI service temporarily unavailable');
     }
   }
 }
 
 let _instance = null;
-function getKimiService() {
+function getOpenAIService() {
   try {
     require('dotenv').config();
   } catch (_) {}
   if (!_instance) {
-    _instance = new KimiAIService();
+    _instance = new OpenAIService();
   }
   return _instance;
 }
 
-module.exports = { KimiAIService, getKimiService };
+module.exports = { OpenAIService, getOpenAIService };

@@ -9,16 +9,16 @@ const { getNews } = require('./newsService');
 const { buildResponse, buildErrorResponse } = require('./responseBuilder');
 const { executeTool, toolDefinitions } = require('./aiTools');
 const { getGeminiService } = require('./geminiService');
-const { getKimiService } = require('./kimiService');
+const { getOpenAIService } = require('./openaiService');
 
 function getProviderCandidates() {
   const preferred = (process.env.AI_PROVIDER || 'gemini').toLowerCase().trim();
-  const primaryName = (preferred === 'kimi' || preferred === 'moonshot') ? 'kimi' : 'gemini';
-  const secondaryName = primaryName === 'kimi' ? 'gemini' : 'kimi';
+  const primaryName = preferred === 'openai' ? 'openai' : 'gemini';
+  const secondaryName = primaryName === 'openai' ? 'gemini' : 'openai';
 
   const makeEntry = (name) => ({
     provider: name,
-    service: name === 'kimi' ? getKimiService() : getGeminiService(),
+    service: name === 'openai' ? getOpenAIService() : getGeminiService(),
   });
 
   const primary = makeEntry(primaryName);
