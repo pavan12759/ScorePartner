@@ -68,7 +68,7 @@ router.post('/chat', auth, aiChatLimiter, async (req, res) => {
 router.get('/news', optionalAuth, aiNewsLimiter, async (req, res) => {
   try {
     const query = req.query.q || 'cricket';
-    const limit = Math.min(parseInt(req.query.limit) || 5, 10);
+    const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 5, 1), 20);
 
     const articles = await getNews(query, limit);
 

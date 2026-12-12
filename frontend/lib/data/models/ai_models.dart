@@ -228,26 +228,44 @@ class NewsArticle {
   final String title;
   final String summary;
   final String source;
+  final String url;
   final String publishedAt; // ISO 8601 date string
   final String? imageUrl;
+  final String? content;
+  final String? author;
 
   NewsArticle({
     required this.id,
     required this.title,
     required this.summary,
     required this.source,
+    this.url = '',
     required this.publishedAt,
     this.imageUrl,
+    this.content,
+    this.author,
   });
 
+  bool get isUnavailablePlaceholder =>
+      url.isEmpty &&
+      source == 'ScorePartner' &&
+      (title == 'Cricket News Unavailable' ||
+          title == 'Unable to fetch cricket news');
+
   factory NewsArticle.fromJson(Map<String, dynamic> json) {
+    final url = (json['url'] as String? ?? '').trim();
     return NewsArticle(
-      id: json['id'] ?? const Uuid().v4().toString(),
+      id: (json['id'] as String?)?.isNotEmpty == true
+          ? json['id'] as String
+          : (url.isNotEmpty ? url : const Uuid().v4().toString()),
       title: json['title'] ?? '',
       summary: json['summary'] ?? '',
       source: json['source'] ?? 'Unknown',
+      url: url,
       publishedAt: json['publishedAt'] ?? '',
       imageUrl: json['imageUrl'] as String?,
+      content: json['content'] as String?,
+      author: json['author'] as String?,
     );
   }
 
@@ -256,7 +274,10 @@ class NewsArticle {
     'title': title,
     'summary': summary,
     'source': source,
+    'url': url,
     'publishedAt': publishedAt,
     'imageUrl': imageUrl,
+    'content': content,
+    'author': author,
   };
 }

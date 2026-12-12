@@ -190,7 +190,11 @@ class ScorePartnerAIService {
   }
 
   /// Fetch current cricket news via backend
-  Future<List<NewsArticle>> getCricketNews({String? query, int limit = 5}) async {
+  Future<List<NewsArticle>> getCricketNews({
+    String? query,
+    int limit = 5,
+    bool throwOnError = false,
+  }) async {
     final token = await _getAuthToken();
     final headers = <String, String>{
       'Content-Type': 'application/json',
@@ -200,7 +204,9 @@ class ScorePartnerAIService {
     }
 
     final queryParams = <String, String>{};
-    if (query != null) queryParams['q'] = query;
+    if (query != null && query.trim().isNotEmpty) {
+      queryParams['q'] = query.trim();
+    }
     queryParams['limit'] = limit.toString();
 
     try {
@@ -213,16 +219,28 @@ class ScorePartnerAIService {
 
         if (response.statusCode == 200) {
           final data = jsonDecode(response.body) as Map<String, dynamic>;
-          final articles = (data['articles'] as List<dynamic>?)
+          final parsed = (data['articles'] as List<dynamic>?)
                   ?.map(
                       (a) => NewsArticle.fromJson(a as Map<String, dynamic>))
                   .toList() ??
               [];
-          return articles;
+          final valid =
+              parsed.where((a) => !a.isUnavailablePlaceholder).toList();
+          if (valid.isEmpty && parsed.isNotEmpty) {
+            final msg = parsed.first.summary.isNotEmpty
+                ? parsed.first.summary
+                : parsed.first.title;
+            throw AIServiceException(msg);
+          }
+          return valid;
         }
         throw Exception('HTTP ${response.statusCode}');
       }, label: 'News');
-    } catch (_) {
+    } catch (e) {
+      if (throwOnError) {
+        if (e is AIServiceException) rethrow;
+        throw AIServiceException(e.toString());
+      }
       return [];
     }
   }

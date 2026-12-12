@@ -104,4 +104,72 @@ void main() {
       expect(recovered.first.title, 'Prod headline');
     }, () => client);
   });
+
+  test('getCricketNews parses full fields and rejects unavailable placeholder when throwOnError is true', () async {
+    final client = MockClient((request) async {
+      if (request.url.host == 'localhost' && request.url.path.endsWith('/health')) {
+        return http.Response(jsonEncode({'status': 'ok'}), 200);
+      }
+      if (request.url.toString().contains('/ai/news') &&
+          request.url.queryParameters['q'] == 'unavailable') {
+        return http.Response(
+          jsonEncode({
+            'articles': [
+              {
+                'title': 'Cricket News Unavailable',
+                'summary': 'News API is not configured.',
+                'source': 'ScorePartner',
+                'url': '',
+                'publishedAt': '2026-12-12T00:00:00Z',
+                'imageUrl': null,
+              }
+            ],
+          }),
+          200,
+        );
+      }
+      if (request.url.toString().contains('/ai/news')) {
+        return http.Response(
+          jsonEncode({
+            'articles': [
+              {
+                'title': 'World Test Championship Final Preview',
+                'summary': 'Top two sides prepare at Lords.',
+                'content': 'Extended preview details here.',
+                'author': 'Cricket Correspondent',
+                'source': 'ESPNcricinfo',
+                'url': 'https://example.com/wtc-final',
+                'publishedAt': '2026-12-12T04:00:00Z',
+                'imageUrl': 'https://example.com/wtc.jpg',
+              }
+            ],
+          }),
+          200,
+        );
+      }
+      return http.Response(jsonEncode({'error': 'Unexpected'}), 404);
+    });
+
+    await http.runWithClient(() async {
+      final articles = await ScorePartnerAIService.instance.getCricketNews(
+        query: 'cricket',
+        limit: 1,
+        throwOnError: true,
+      );
+      expect(articles.length, 1);
+      expect(articles.first.url, 'https://example.com/wtc-final');
+      expect(articles.first.content, 'Extended preview details here.');
+      expect(articles.first.author, 'Cricket Correspondent');
+      expect(articles.first.imageUrl, 'https://example.com/wtc.jpg');
+
+      await expectLater(
+        () => ScorePartnerAIService.instance.getCricketNews(
+          query: 'unavailable',
+          limit: 1,
+          throwOnError: true,
+        ),
+        throwsA(isA<AIServiceException>()),
+      );
+    }, () => client);
+  });
 }

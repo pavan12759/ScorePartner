@@ -225,3 +225,71 @@ test('GeminiAIService falls back to gemini-3.5-flash-lite when configured model 
     process.env = originalEnv;
   }
 });
+
+test('newsService filters [Removed] entries, cleans content, and falls back to cricket RSS on NewsAPI error', async () => {
+  const { getNews } = require('../services/ai/newsService');
+  const originalKey = process.env.NEWS_API_KEY;
+  process.env.NEWS_API_KEY = 'test-news-key';
+
+  try {
+    const cleanArticles = await getNews('cricket', 2, {
+      httpGetJson: async () => ({
+        status: 'ok',
+        articles: [
+          {
+            title: '[Removed]',
+            description: '[Removed]',
+            url: 'https://removed.com',
+          },
+          {
+            title: 'Australia clinches thriller in Adelaide',
+            description: 'Fast bowlers set up victory on day five.',
+            content: 'Australia bowled out visitors in final session. [+1234 chars]',
+            author: 'Cricket Desk',
+            source: { name: 'ABC Sport' },
+            url: 'https://example.com/aus-win',
+            publishedAt: '2026-12-12T05:00:00Z',
+            urlToImage: 'https://example.com/aus.jpg',
+          },
+        ],
+      }),
+    });
+
+    assert.equal(cleanArticles.length, 1);
+    assert.equal(cleanArticles[0].title, 'Australia clinches thriller in Adelaide');
+    assert.equal(cleanArticles[0].content, 'Australia bowled out visitors in final session.');
+    assert.equal(cleanArticles[0].author, 'Cricket Desk');
+    assert.equal(cleanArticles[0].imageUrl, 'https://example.com/aus.jpg');
+
+    const rssArticles = await getNews('cricket', 2, {
+      httpGetJson: async () => ({ status: 'error', code: 'rateLimited', message: 'Too many requests' }),
+      httpGetText: async (url) => {
+        if (url.includes('espncricinfo')) {
+          return `
+            <rss><channel>
+              <item>
+                <title><![CDATA[England name Test squad for winter tour]]></title>
+                <description><![CDATA[Selectors recall pace attack for overseas series.]]></description>
+                <link>https://www.espncricinfo.com/story/england-squad</link>
+                <pubDate>Sat, 12 Dec 2026 06:00:00 GMT</pubDate>
+                <media:thumbnail url="https://img1.hscicdn.com/image/eng.jpg" />
+              </item>
+            </channel></rss>
+          `;
+        }
+        return '<rss><channel></channel></rss>';
+      },
+    });
+
+    assert.equal(rssArticles.length, 1);
+    assert.equal(rssArticles[0].title, 'England name Test squad for winter tour');
+    assert.equal(rssArticles[0].source, 'ESPNcricinfo');
+    assert.equal(rssArticles[0].imageUrl, 'https://img1.hscicdn.com/image/eng.jpg');
+  } finally {
+    if (originalKey === undefined) {
+      delete process.env.NEWS_API_KEY;
+    } else {
+      process.env.NEWS_API_KEY = originalKey;
+    }
+  }
+});

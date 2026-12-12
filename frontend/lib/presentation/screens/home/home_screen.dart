@@ -19,10 +19,16 @@ import '../../widgets/state/scorepartner_skeleton.dart';
 import '../../widgets/state/scorepartner_empty_state.dart';
 import '../../widgets/state/scorepartner_error_state.dart';
 import '../ai/ai_chat_screen.dart';
+import 'news_detail_screen.dart';
 import '../../../core/utils/app_responsive.dart';
+import '../../../data/models/ai_models.dart';
+import '../../../data/services/ai_service.dart';
 
 class HomeScreen extends StatefulWidget {
-  const HomeScreen({super.key});
+  final Future<List<NewsArticle>> Function({String? query, int limit})?
+      newsFetcher;
+
+  const HomeScreen({super.key, this.newsFetcher});
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
@@ -325,35 +331,7 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
   
               // ScorePartner News Section
-              _buildSectionHeader(context, 'ScorePartner News', showViewAll: false),
-              _buildNewsCard(
-                context,
-                title: "India vs Australia: Day 2 Highlights",
-                description: "Kohli scores brilliant century as India takes lead",
-                time: "2 hours ago",
-                imageIcon: Icons.sports_cricket,
-              ),
-              _buildNewsCard(
-                context,
-                title: "IPL 2026 Auction Date Announced",
-                description: "Mega auction to be held in December with new rules",
-                time: "5 hours ago",
-                imageIcon: Icons.event,
-              ),
-              _buildNewsCard(
-                context,
-                title: "Rohit Sharma Press Conference",
-                description: "Captain discusses team strategy for upcoming series",
-                time: "8 hours ago",
-                imageIcon: Icons.mic,
-              ),
-              _buildNewsCard(
-                context,
-                title: "Young Talent Spotlight: U19 World Cup",
-                description: "Rising stars to watch in the upcoming tournament",
-                time: "1 day ago",
-                imageIcon: Icons.star,
-              ),
+              ScorePartnerNewsSection(newsFetcher: widget.newsFetcher),
             ],
           ),
         ),
@@ -1027,64 +1005,6 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  static void _emptyTap() {}
-
-  Widget _buildNewsCard(BuildContext context, {required String title, required String description, required String time, required IconData imageIcon}) {
-    return Container(
-      margin: EdgeInsets.symmetric(horizontal: 20.w, vertical: 8.h),
-      child: Card(
-        elevation: 2,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16.r)),
-        child: InkWell(
-          onTap: () {},
-          borderRadius: BorderRadius.circular(16.r),
-          child: Padding(
-            padding: EdgeInsets.all(16.w),
-            child: Row(
-              children: [
-                Container(
-                  width: 70.w, height: 70.h,
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      colors: [AppTheme.primaryOrange.withOpacity(0.2), AppTheme.primaryOrange.withOpacity(0.05)],
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                    ),
-                    borderRadius: BorderRadius.circular(15.r),
-                  ),
-                  child: Icon(imageIcon, color: AppTheme.primaryOrange, size: 32.sp),
-                ),
-                SizedBox(width: 16.w),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(title, style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15.sp), maxLines: 2, overflow: TextOverflow.ellipsis),
-                      SizedBox(height: 6.h),
-                      Text(description, style: TextStyle(color: Theme.of(context).brightness == Brightness.dark ? Colors.white54 : Colors.black54, fontSize: 13.sp), maxLines: 1, overflow: TextOverflow.ellipsis),
-                      SizedBox(height: 8.h),
-                      Row(children: [
-                        Icon(Icons.access_time, size: 14.sp, color: AppTheme.primaryOrange),
-                        SizedBox(width: 4.w),
-                        Flexible(
-                          child: Text(
-                            time,
-                            style: TextStyle(color: AppTheme.primaryOrange, fontSize: 11.sp, fontWeight: FontWeight.bold),
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                      ]),
-                    ],
-                  ),
-                ),
-                Icon(Icons.chevron_right, color: Colors.grey),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
 
   Widget _buildAIEntryCard(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
@@ -1949,6 +1869,623 @@ class _MatchesNearYouSectionState extends State<_MatchesNearYouSection> {
           ],
         );
       },
+    );
+  }
+}
+
+class ScorePartnerNewsSection extends StatefulWidget {
+  final Future<List<NewsArticle>> Function({String? query, int limit})?
+      newsFetcher;
+
+  const ScorePartnerNewsSection({super.key, this.newsFetcher});
+
+  @override
+  State<ScorePartnerNewsSection> createState() =>
+      _ScorePartnerNewsSectionState();
+}
+
+class _ScorePartnerNewsSectionState extends State<ScorePartnerNewsSection> {
+  static const List<({String label, String query})> _topics = [
+    (label: 'All World', query: 'cricket'),
+    (label: 'ICC & Tours', query: 'ICC cricket'),
+    (label: 'IPL & T20', query: 'IPL T20 cricket'),
+    (label: 'Test & ODI', query: 'Test ODI cricket'),
+    (label: "Women's", query: 'women cricket'),
+  ];
+
+  int _selectedTopicIndex = 0;
+  int _requestSeq = 0;
+  bool _isLoading = true;
+  String? _error;
+  List<NewsArticle> _articles = const [];
+
+  @override
+  void initState() {
+    super.initState();
+    _loadNews();
+  }
+
+  Future<List<NewsArticle>> _defaultFetcher({String? query, int limit = 8}) {
+    return ScorePartnerAIService.instance.getCricketNews(
+      query: query,
+      limit: limit,
+      throwOnError: true,
+    );
+  }
+
+  Future<void> _loadNews() async {
+    final seq = ++_requestSeq;
+    final topic = _topics[_selectedTopicIndex];
+    setState(() {
+      _isLoading = true;
+      _error = null;
+    });
+
+    try {
+      final fetcher = widget.newsFetcher ?? _defaultFetcher;
+      final results = await fetcher(query: topic.query, limit: 8);
+      if (!mounted || seq != _requestSeq) return;
+      setState(() {
+        _articles = results;
+        _isLoading = false;
+      });
+    } catch (e) {
+      if (!mounted || seq != _requestSeq) return;
+      setState(() {
+        _error = e.toString();
+        _isLoading = false;
+      });
+    }
+  }
+
+  void _openArticle(NewsArticle article) {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => NewsDetailScreen(
+          article: article,
+          relatedArticles: _articles,
+          categoryLabel: _topics[_selectedTopicIndex].label,
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final th = ThemeHelper.of(context);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: EdgeInsets.fromLTRB(20.w, 24.h, 12.w, 8.h),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Wrap(
+                      spacing: 8.w,
+                      runSpacing: 4.h,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Text(
+                          'ScorePartner News',
+                          style: TextStyle(
+                            fontSize: 16.sp,
+                            fontWeight: FontWeight.bold,
+                            letterSpacing: 0.8,
+                            color: th.textPrimary,
+                          ),
+                        ),
+                        Container(
+                          padding: EdgeInsets.symmetric(
+                            horizontal: 7.w,
+                            vertical: 2.h,
+                          ),
+                          decoration: BoxDecoration(
+                            color: AppTheme.primaryOrange.withValues(alpha: 0.14),
+                            borderRadius: BorderRadius.circular(10.r),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.public_rounded,
+                                size: 11.sp,
+                                color: AppTheme.primaryOrange,
+                              ),
+                              SizedBox(width: 3.w),
+                              Text(
+                                'WORLD',
+                                style: TextStyle(
+                                  fontSize: 9.sp,
+                                  fontWeight: FontWeight.w800,
+                                  color: AppTheme.primaryOrange,
+                                  letterSpacing: 0.5,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                    SizedBox(height: 2.h),
+                    Text(
+                      'Latest cricket headlines from around the world',
+                      style: TextStyle(
+                        fontSize: 12.sp,
+                        color: th.textSecondary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              IconButton(
+                tooltip: 'Refresh cricket news',
+                onPressed: _isLoading ? null : _loadNews,
+                icon: _isLoading
+                    ? SizedBox(
+                        width: 18.w,
+                        height: 18.w,
+                        child: const CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: AppTheme.primaryOrange,
+                        ),
+                      )
+                    : const Icon(
+                        Icons.refresh_rounded,
+                        color: AppTheme.primaryOrange,
+                      ),
+              ),
+            ],
+          ),
+        ),
+
+        // World Cricket Filter Chips
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          padding: EdgeInsets.symmetric(horizontal: 20.w),
+          child: Row(
+            children: List.generate(_topics.length, (index) {
+              final selected = index == _selectedTopicIndex;
+              return Padding(
+                padding: EdgeInsets.only(
+                  right: index == _topics.length - 1 ? 0 : 8.w,
+                ),
+                child: ChoiceChip(
+                  label: Text(
+                    _topics[index].label,
+                    style: TextStyle(
+                      fontSize: 12.sp,
+                      fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                      color: selected ? Colors.white : th.textPrimary,
+                    ),
+                  ),
+                  selected: selected,
+                  showCheckmark: false,
+                  selectedColor: AppTheme.primaryOrange,
+                  backgroundColor: th.containerColor,
+                  side: BorderSide(
+                    color: selected ? AppTheme.primaryOrange : th.borderColor,
+                  ),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(20.r),
+                  ),
+                  onSelected: (_) {
+                    if (_selectedTopicIndex == index) return;
+                    setState(() => _selectedTopicIndex = index);
+                    _loadNews();
+                  },
+                ),
+              );
+            }),
+          ),
+        ),
+        SizedBox(height: 12.h),
+
+        if (_isLoading && _articles.isEmpty)
+          _buildNewsSkeleton(context)
+        else if (_error != null && _articles.isEmpty)
+          _buildNewsStatusCard(
+            context,
+            icon: Icons.cloud_off_rounded,
+            title: 'Could not load world cricket news',
+            message: ScorePartnerErrorState.sanitizeMessage(_error!),
+            actionLabel: 'Retry',
+          )
+        else if (_articles.isEmpty)
+          _buildNewsStatusCard(
+            context,
+            icon: Icons.newspaper_rounded,
+            title: 'No cricket news available',
+            message: 'Pull or tap refresh to check for the latest updates.',
+            actionLabel: 'Refresh',
+          )
+        else ...[
+          _buildFeaturedNewsCard(context, _articles.first),
+          ..._articles
+              .skip(1)
+              .map((article) => _buildCompactNewsCard(context, article)),
+        ],
+      ],
+    );
+  }
+
+  Widget _buildNewsSkeleton(BuildContext context) {
+    final th = ThemeHelper.of(context);
+    return Padding(
+      padding: EdgeInsets.symmetric(horizontal: 20.w),
+      child: Column(
+        children: [
+          Container(
+            padding: EdgeInsets.all(14.w),
+            decoration: BoxDecoration(
+              color: th.cardBg,
+              borderRadius: BorderRadius.circular(18.r),
+              border: Border.all(color: th.borderColor),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                ScorePartnerSkeleton(
+                  width: double.infinity,
+                  height: 150.h,
+                  borderRadius: 12.r,
+                ),
+                SizedBox(height: 12.h),
+                ScorePartnerSkeleton(
+                  width: 120.w,
+                  height: 12.h,
+                  borderRadius: 4.r,
+                ),
+                SizedBox(height: 8.h),
+                ScorePartnerSkeleton(
+                  width: double.infinity,
+                  height: 16.h,
+                  borderRadius: 4.r,
+                ),
+              ],
+            ),
+          ),
+          SizedBox(height: 10.h),
+          ScorePartnerSkeleton.listItem(),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildNewsStatusCard(
+    BuildContext context, {
+    required IconData icon,
+    required String title,
+    required String message,
+    required String actionLabel,
+  }) {
+    final th = ThemeHelper.of(context);
+    return Container(
+      width: double.infinity,
+      margin: EdgeInsets.symmetric(horizontal: 20.w, vertical: 4.h),
+      padding: EdgeInsets.all(20.w),
+      decoration: BoxDecoration(
+        color: th.cardBg,
+        borderRadius: BorderRadius.circular(16.r),
+        border: Border.all(color: th.borderColor),
+      ),
+      child: Column(
+        children: [
+          Icon(icon, color: AppTheme.primaryOrange, size: 36.sp),
+          SizedBox(height: 10.h),
+          Text(
+            title,
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: 15.sp,
+              fontWeight: FontWeight.bold,
+              color: th.textPrimary,
+            ),
+          ),
+          SizedBox(height: 6.h),
+          Text(
+            message,
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: 12.5.sp,
+              color: th.textSecondary,
+              height: 1.4,
+            ),
+          ),
+          SizedBox(height: 14.h),
+          ElevatedButton.icon(
+            onPressed: _loadNews,
+            icon: const Icon(Icons.refresh_rounded, size: 18, color: Colors.white),
+            label: Text(actionLabel, style: const TextStyle(color: Colors.white)),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppTheme.primaryOrange,
+              padding: EdgeInsets.symmetric(horizontal: 18.w, vertical: 10.h),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12.r),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildFeaturedNewsCard(BuildContext context, NewsArticle article) {
+    final th = ThemeHelper.of(context);
+    final timeAgo = formatNewsRelativeTime(article.publishedAt);
+
+    return Container(
+      margin: EdgeInsets.fromLTRB(20.w, 0, 20.w, 12.h),
+      decoration: BoxDecoration(
+        color: th.cardBg,
+        borderRadius: BorderRadius.circular(18.r),
+        border: Border.all(color: th.borderColor),
+        boxShadow: [
+          BoxShadow(
+            color: th.shadowColor,
+            blurRadius: 10,
+            offset: const Offset(0, 4),
+          ),
+        ],
+      ),
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: () => _openArticle(article),
+          borderRadius: BorderRadius.circular(18.r),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Stack(
+                children: [
+                  NewsArticleImage(
+                    imageUrl: article.imageUrl,
+                    width: double.infinity,
+                    height: 176.h,
+                    borderRadius: 17.r,
+                    iconSize: 42.sp,
+                    badgeLabel: article.source,
+                  ),
+                  Positioned(
+                    left: 12.w,
+                    top: 12.h,
+                    child: Container(
+                      padding: EdgeInsets.symmetric(
+                        horizontal: 10.w,
+                        vertical: 4.h,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Colors.black.withValues(alpha: 0.68),
+                        borderRadius: BorderRadius.circular(12.r),
+                      ),
+                      child: Text(
+                        article.source,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 11.sp,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              Padding(
+                padding: EdgeInsets.all(14.w),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      article.title,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 16.sp,
+                        fontWeight: FontWeight.bold,
+                        color: th.textPrimary,
+                        height: 1.3,
+                      ),
+                    ),
+                    if (article.summary.trim().isNotEmpty) ...[
+                      SizedBox(height: 6.h),
+                      Text(
+                        article.summary.trim(),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 13.sp,
+                          color: th.textSecondary,
+                          height: 1.4,
+                        ),
+                      ),
+                    ],
+                    SizedBox(height: 10.h),
+                    SizedBox(
+                      width: double.infinity,
+                      child: Wrap(
+                        spacing: 8.w,
+                        runSpacing: 6.h,
+                        alignment: WrapAlignment.spaceBetween,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.access_time_rounded,
+                                size: 14.sp,
+                                color: AppTheme.primaryOrange,
+                              ),
+                              SizedBox(width: 4.w),
+                              Flexible(
+                                child: Text(
+                                  timeAgo,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 11.5.sp,
+                                    fontWeight: FontWeight.w600,
+                                    color: AppTheme.primaryOrange,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                'Read story',
+                                style: TextStyle(
+                                  fontSize: 12.sp,
+                                  fontWeight: FontWeight.w600,
+                                  color: AppTheme.primaryOrange,
+                                ),
+                              ),
+                              SizedBox(width: 2.w),
+                              Icon(
+                                Icons.arrow_forward_rounded,
+                                size: 15.sp,
+                                color: AppTheme.primaryOrange,
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildCompactNewsCard(BuildContext context, NewsArticle article) {
+    final th = ThemeHelper.of(context);
+    final timeAgo = formatNewsRelativeTime(article.publishedAt);
+
+    return Container(
+      margin: EdgeInsets.symmetric(horizontal: 20.w, vertical: 6.h),
+      decoration: BoxDecoration(
+        color: th.cardBg,
+        borderRadius: BorderRadius.circular(16.r),
+        border: Border.all(color: th.borderColor),
+        boxShadow: [
+          BoxShadow(
+            color: th.shadowColor,
+            blurRadius: 8,
+            offset: const Offset(0, 2),
+          ),
+        ],
+      ),
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: () => _openArticle(article),
+          borderRadius: BorderRadius.circular(16.r),
+          child: Padding(
+            padding: EdgeInsets.all(12.w),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                NewsArticleImage(
+                  imageUrl: article.imageUrl,
+                  width: 84.w,
+                  height: 84.w,
+                  borderRadius: 12.r,
+                  iconSize: 28.sp,
+                ),
+                SizedBox(width: 12.w),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Wrap(
+                        spacing: 6.w,
+                        runSpacing: 4.h,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Container(
+                            padding: EdgeInsets.symmetric(
+                              horizontal: 7.w,
+                              vertical: 2.h,
+                            ),
+                            decoration: BoxDecoration(
+                              color: AppTheme.primaryOrange
+                                  .withValues(alpha: 0.12),
+                              borderRadius: BorderRadius.circular(6.r),
+                            ),
+                            child: Text(
+                              article.source,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 10.sp,
+                                fontWeight: FontWeight.w700,
+                                color: AppTheme.primaryOrange,
+                              ),
+                            ),
+                          ),
+                          Text(
+                            timeAgo,
+                            style: TextStyle(
+                              fontSize: 10.5.sp,
+                              color: th.textSecondary,
+                            ),
+                          ),
+                        ],
+                      ),
+                      SizedBox(height: 6.h),
+                      Text(
+                        article.title,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 14.sp,
+                          fontWeight: FontWeight.bold,
+                          color: th.textPrimary,
+                          height: 1.25,
+                        ),
+                      ),
+                      if (article.summary.trim().isNotEmpty) ...[
+                        SizedBox(height: 4.h),
+                        Text(
+                          article.summary.trim(),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 12.sp,
+                            color: th.textSecondary,
+                            height: 1.35,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+                SizedBox(width: 4.w),
+                Padding(
+                  padding: EdgeInsets.only(top: 28.h),
+                  child: Icon(
+                    Icons.chevron_right_rounded,
+                    color: th.textSecondary,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 }
