@@ -129,6 +129,25 @@ class AuthService {
 
   // ==================== PHONE AUTHENTICATION (MSG91 + FIREBASE FALLBACK) ====================
 
+  String _extractErrorMessage(Object error) {
+    if (error is ApiException) {
+      return error.message;
+    }
+    var message = error.toString().trim();
+    while (message.startsWith('ApiException: ') ||
+        message.startsWith('Exception: ')) {
+      if (message.startsWith('ApiException: ')) {
+        message = message.substring('ApiException: '.length).trim();
+      } else {
+        message = message.substring('Exception: '.length).trim();
+      }
+    }
+    if (RegExp(r'^Api(?=[A-Z])').hasMatch(message)) {
+      message = message.substring(3).trim();
+    }
+    return message.replaceFirst(RegExp(r'\s*\(status:\s*\d+\)$'), '').trim();
+  }
+
   /// Start phone number verification via backend MSG91, falling back to Firebase
   /// Phone Auth on mobile when the backend server is not running or unreachable.
   Future<void> signInWithPhone(String phoneNumber) async {
@@ -155,7 +174,7 @@ class AuthService {
           return;
         } catch (fbErr) {
           throw Exception(
-            'Server is not running/reachable, and Firebase OTP failed: ${fbErr.toString().replaceAll('Exception: ', '')}',
+            'Server is not running/reachable, and Firebase OTP failed: ${_extractErrorMessage(fbErr)}',
           );
         }
       }
@@ -163,7 +182,7 @@ class AuthService {
       throw Exception(e.message);
     } catch (e) {
       debugPrint('❌ Phone OTP send failed: $e');
-      throw Exception(e.toString().replaceAll('Exception: ', ''));
+      throw Exception(_extractErrorMessage(e));
     }
   }
 
@@ -228,9 +247,12 @@ class AuthService {
       });
 
       debugPrint('📨 MSG91 OTP resent successfully: ${response['message']}');
+    } on ApiException catch (e) {
+      debugPrint('❌ Phone OTP resend failed: $e');
+      throw Exception(e.message);
     } catch (e) {
       debugPrint('❌ Phone OTP resend failed: $e');
-      throw Exception(e.toString().replaceAll('Exception: ', ''));
+      throw Exception(_extractErrorMessage(e));
     }
   }
 
@@ -284,9 +306,12 @@ class AuthService {
       });
 
       return await _handleAuthSuccess(response);
+    } on ApiException catch (e) {
+      debugPrint('❌ Failed to verify OTP: $e');
+      throw Exception(e.message);
     } catch (e) {
       debugPrint('❌ Failed to verify OTP: $e');
-      throw Exception(e.toString().replaceAll('Exception: ', ''));
+      throw Exception(_extractErrorMessage(e));
     }
   }
 

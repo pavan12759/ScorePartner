@@ -184,10 +184,29 @@ class _PremiumOtpInputState extends State<PremiumOtpInput>
   }
 
   String _cleanErrorText(String raw) {
-    return raw
-        .replaceFirst('Exception: ', '')
-        .replaceFirst('ApiException: ', '')
-        .trim();
+    var cleaned = raw.trim();
+    while (cleaned.startsWith('ApiException: ') ||
+        cleaned.startsWith('Exception: ')) {
+      if (cleaned.startsWith('ApiException: ')) {
+        cleaned = cleaned.substring('ApiException: '.length).trim();
+      } else {
+        cleaned = cleaned.substring('Exception: '.length).trim();
+      }
+    }
+    if (RegExp(r'^Api(?=[A-Z])').hasMatch(cleaned)) {
+      cleaned = cleaned.substring(3).trim();
+    }
+    cleaned =
+        cleaned.replaceFirst(RegExp(r'\s*\(status:\s*\d+\)$'), '').trim();
+
+    final lower = cleaned.toLowerCase();
+    if ((lower.contains('invalid') && lower.contains('otp')) ||
+        lower.contains('wrong otp') ||
+        lower.contains('incorrect otp') ||
+        lower.contains('otp mismatch')) {
+      return 'Invalid OTP';
+    }
+    return cleaned.isEmpty ? 'Invalid OTP' : cleaned;
   }
 
   Widget _buildDigitTile(int index) {
@@ -211,7 +230,7 @@ class _PremiumOtpInputState extends State<PremiumOtpInput>
     final rawError = widget.errorMessage;
     final displayError = rawError != null && rawError.trim().isNotEmpty
         ? _cleanErrorText(rawError)
-        : 'Wrong OTP. Double-check the 6 digits.';
+        : 'Invalid OTP';
 
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -280,58 +299,9 @@ class _PremiumOtpInputState extends State<PremiumOtpInput>
         // ── Distinct Wrong-OTP State Banner + Quick Clear ──
         if (widget.hasError && !widget.isVerifying && !widget.isSuccess) ...[
           SizedBox(height: 16.h),
-          Container(
-            width: double.infinity,
-            padding: EdgeInsets.symmetric(horizontal: 12.w, vertical: 10.h),
-            decoration: BoxDecoration(
-              color: _errorColor.withValues(alpha: th.isDark ? 0.16 : 0.08),
-              borderRadius: BorderRadius.circular(14.r),
-              border: Border.all(color: _errorColor.withValues(alpha: 0.35)),
-            ),
-            child: Row(
-              children: [
-                Container(
-                  width: 40.w,
-                  height: 40.w,
-                  alignment: Alignment.center,
-                  decoration: const BoxDecoration(
-                    color: _errorColor,
-                    shape: BoxShape.circle,
-                  ),
-                  child: CricketWicketsDownIcon(size: 28.w),
-                ),
-                SizedBox(width: 10.w),
-                Expanded(
-                  child: Text(
-                    displayError,
-                    style: TextStyle(
-                      color: th.isDark ? const Color(0xFFFF8A9D) : const Color(0xFFC81E3D),
-                      fontSize: 12.5.sp,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ),
-                SizedBox(width: 8.w),
-                GestureDetector(
-                  onTap: _clearAllDigits,
-                  child: Container(
-                    padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 5.h),
-                    decoration: BoxDecoration(
-                      color: _errorColor,
-                      borderRadius: BorderRadius.circular(100.r),
-                    ),
-                    child: Text(
-                      'Clear',
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontSize: 11.5.sp,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ),
+          AuthErrorBanner(
+            message: displayError,
+            onClear: _clearAllDigits,
           ),
         ],
 
@@ -382,50 +352,7 @@ class _PremiumOtpInputState extends State<PremiumOtpInput>
     );
     return ScaleTransition(
       scale: popScale,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            width: 72.w,
-            height: 72.w,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              gradient: const LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: [_successColor, Color(0xFF00B86B)],
-              ),
-              boxShadow: [
-                BoxShadow(
-                  color: _successColor.withValues(alpha: 0.42),
-                  blurRadius: 22,
-                  spreadRadius: 3,
-                ),
-              ],
-            ),
-            child: CricketBatBallIcon(size: 48.w),
-          ),
-          SizedBox(height: 12.h),
-          Container(
-            padding: EdgeInsets.symmetric(horizontal: 14.w, vertical: 6.h),
-            decoration: BoxDecoration(
-              color: _successColor.withValues(alpha: th.isDark ? 0.2 : 0.12),
-              borderRadius: BorderRadius.circular(100.r),
-              border: Border.all(color: _successColor.withValues(alpha: 0.45)),
-            ),
-            child: Text(
-              'OTP VERIFIED ✓',
-              style: TextStyle(
-                color: th.isDark ? const Color(0xFF6EFFB8) : const Color(0xFF008F52),
-                fontSize: 12.sp,
-                fontWeight: FontWeight.w900,
-                letterSpacing: 1.0,
-              ),
-            ),
-          ),
-        ],
-      ),
+      child: const AuthVerifiedBadge(label: 'OTP VERIFIED ✓'),
     );
   }
 }

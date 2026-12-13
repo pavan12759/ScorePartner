@@ -1,9 +1,11 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:provider/provider.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../providers/auth_provider.dart';
+import '../../widgets/auth/otp_cricket_icons.dart';
 import '../main/main_navigation.dart';
 import 'user_onboarding_screen.dart';
 
@@ -24,6 +26,10 @@ class _EmailAuthScreenState extends State<EmailAuthScreen>
   bool _isLogin = true;
   bool _obscurePassword = true;
   bool _obscureConfirmPassword = true;
+  bool _isSuccess = false;
+  bool _hasError = false;
+  String? _localError;
+  String _successBadgeLabel = 'SIGNED IN ✓';
 
   // ── Animation controllers ──
   late final AnimationController _staggerController;
@@ -32,6 +38,10 @@ class _EmailAuthScreenState extends State<EmailAuthScreen>
   late final AnimationController _shimmerController;
   late final AnimationController _bgOrbController;
   late final AnimationController _ringController;
+  late final AnimationController _shakeController;
+  late final Animation<double> _shakeAnimation;
+  late final AnimationController _morphController;
+  late final Animation<double> _morphAnimation;
 
   // Staggered entrance animations
   late final List<Animation<double>> _fadeAnimations;
@@ -134,6 +144,30 @@ class _EmailAuthScreenState extends State<EmailAuthScreen>
       curve: Curves.linear,
     ));
 
+    _shakeController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 420),
+    );
+
+    _shakeAnimation = TweenSequence<double>([
+      TweenSequenceItem(tween: Tween(begin: 0, end: 11), weight: 1),
+      TweenSequenceItem(tween: Tween(begin: 11, end: -11), weight: 1),
+      TweenSequenceItem(tween: Tween(begin: -11, end: 9), weight: 1),
+      TweenSequenceItem(tween: Tween(begin: 9, end: -9), weight: 1),
+      TweenSequenceItem(tween: Tween(begin: -9, end: 4), weight: 1),
+      TweenSequenceItem(tween: Tween(begin: 4, end: 0), weight: 1),
+    ]).animate(CurvedAnimation(parent: _shakeController, curve: Curves.easeOut));
+
+    _morphController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 900),
+    );
+
+    _morphAnimation = CurvedAnimation(
+      parent: _morphController,
+      curve: Curves.easeInOutCubic,
+    );
+
     _staggerController.forward();
   }
 
@@ -148,6 +182,8 @@ class _EmailAuthScreenState extends State<EmailAuthScreen>
     _shimmerController.dispose();
     _bgOrbController.dispose();
     _ringController.dispose();
+    _shakeController.dispose();
+    _morphController.dispose();
     super.dispose();
   }
 
@@ -161,33 +197,91 @@ class _EmailAuthScreenState extends State<EmailAuthScreen>
     );
   }
 
+  void _triggerErrorState(String rawMessage) {
+    final clean = rawMessage
+        .replaceFirst(RegExp(r'^(ApiException|Exception):\s*'), '')
+        .replaceFirst(RegExp(r'\s*\(status:\s*\d+\)$'), '')
+        .trim();
+    HapticFeedback.heavyImpact();
+    setState(() {
+      _isSuccess = false;
+      _hasError = true;
+      _localError = clean.isEmpty
+          ? 'Invalid email or password. Please try again.'
+          : clean;
+    });
+    _shakeController.forward(from: 0.0);
+  }
+
+  void _clearFeedbackError(AuthProvider authProvider) {
+    if (_hasError || _localError != null || authProvider.errorMessage != null) {
+      setState(() {
+        _hasError = false;
+        _localError = null;
+      });
+      authProvider.clearError();
+    }
+  }
+
+  void _clearCredentialsOnError(AuthProvider authProvider) {
+    _passwordController.clear();
+    _confirmPasswordController.clear();
+    _clearFeedbackError(authProvider);
+  }
+
+  void _navigateAfterAuth(AuthProvider authProvider) {
+    if (authProvider.isFirstTimeUser) {
+      Navigator.of(context).pushAndRemoveUntil(
+        MaterialPageRoute(builder: (context) => const UserOnboardingScreen()),
+        (route) => false,
+      );
+    } else {
+      Navigator.of(context).pushAndRemoveUntil(
+        MaterialPageRoute(builder: (context) => const MainNavigation()),
+        (route) => false,
+      );
+    }
+  }
+
+  Future<void> _celebrateAndNavigate(
+    AuthProvider authProvider, {
+    required String badgeLabel,
+  }) async {
+    HapticFeedback.mediumImpact();
+    setState(() {
+      _isSuccess = true;
+      _hasError = false;
+      _localError = null;
+      _successBadgeLabel = badgeLabel;
+    });
+    _morphController.forward(from: 0.0);
+
+    await Future.delayed(const Duration(milliseconds: 1150));
+    if (!mounted) return;
+    _navigateAfterAuth(authProvider);
+  }
+
   void _handleEmailAuth() async {
     final email = _emailController.text.trim();
     final password = _passwordController.text.trim();
+    final authProvider = Provider.of<AuthProvider>(context, listen: false);
 
     if (email.isEmpty || !email.contains('@')) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Please enter a valid email address')),
-      );
+      _triggerErrorState('Please enter a valid email address');
       return;
     }
 
     if (password.length < 6) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-            content: Text('Password must be at least 6 characters')),
-      );
+      _triggerErrorState('Password must be at least 6 characters');
       return;
     }
 
     if (!_isLogin && password != _confirmPasswordController.text.trim()) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Passwords do not match')),
-      );
+      _triggerErrorState('Passwords do not match');
       return;
     }
 
-    final authProvider = Provider.of<AuthProvider>(context, listen: false);
+    _clearFeedbackError(authProvider);
 
     try {
       await authProvider.signInWithEmailPassword(email, password,
@@ -196,30 +290,25 @@ class _EmailAuthScreenState extends State<EmailAuthScreen>
       if (!mounted) return;
 
       if (authProvider.isAuthenticated) {
-        if (authProvider.isFirstTimeUser) {
-          Navigator.of(context).pushAndRemoveUntil(
-            MaterialPageRoute(
-                builder: (context) => const UserOnboardingScreen()),
-            (route) => false,
-          );
-        } else {
-          Navigator.of(context).pushAndRemoveUntil(
-            MaterialPageRoute(
-                builder: (context) => const MainNavigation()),
-            (route) => false,
-          );
-        }
+        await _celebrateAndNavigate(
+          authProvider,
+          badgeLabel: _isLogin ? 'SIGNED IN ✓' : 'ACCOUNT READY ✓',
+        );
+      } else {
+        _triggerErrorState(
+          authProvider.errorMessage ??
+              'Invalid email or password. Please try again.',
+        );
       }
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Error: ${e.toString()}')),
-      );
+      _triggerErrorState(e.toString());
     }
   }
 
   void _signInWithGoogle() async {
     final authProvider = Provider.of<AuthProvider>(context, listen: false);
+    _clearFeedbackError(authProvider);
 
     try {
       await authProvider.signInWithGoogle();
@@ -227,25 +316,16 @@ class _EmailAuthScreenState extends State<EmailAuthScreen>
       if (!mounted) return;
 
       if (authProvider.isAuthenticated) {
-        if (authProvider.isFirstTimeUser) {
-          Navigator.of(context).pushAndRemoveUntil(
-            MaterialPageRoute(
-                builder: (context) => const UserOnboardingScreen()),
-            (route) => false,
-          );
-        } else {
-          Navigator.of(context).pushAndRemoveUntil(
-            MaterialPageRoute(
-                builder: (context) => const MainNavigation()),
-            (route) => false,
-          );
-        }
+        await _celebrateAndNavigate(
+          authProvider,
+          badgeLabel: 'VERIFIED ⚡',
+        );
+      } else if (authProvider.errorMessage != null) {
+        _triggerErrorState(authProvider.errorMessage!);
       }
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Google Sign-In failed: ${e.toString()}')),
-      );
+      _triggerErrorState('Google Sign-In failed: $e');
     }
   }
 
@@ -253,9 +333,53 @@ class _EmailAuthScreenState extends State<EmailAuthScreen>
   Widget build(BuildContext context) {
     final authProvider = Provider.of<AuthProvider>(context);
     final isLoading = authProvider.isLoading;
-    final errorMessage = authProvider.errorMessage;
+    final rawError = _localError ?? authProvider.errorMessage;
+    final bool effectiveError = _hasError || (rawError != null && !_isSuccess);
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final screenSize = MediaQuery.of(context).size;
+
+    final Color activeAccent = _isSuccess
+        ? AuthVerifiedBadge.successColor
+        : (effectiveError ? AuthErrorBanner.errorColor : AppTheme.primaryOrange);
+
+    final Widget heroCenterGraphic = _isSuccess
+        ? CricketBatBallIcon(
+            key: const ValueKey<String>('email_hero_bat_ball'),
+            size: 54.w,
+          )
+        : (effectiveError
+            ? CricketWicketsDownIcon(
+                key: const ValueKey<String>('email_hero_wickets_down'),
+                size: 54.w,
+              )
+            : Icon(
+                Icons.email_rounded,
+                key: const ValueKey<String>('email_hero_idle'),
+                size: 40.sp,
+                color: activeAccent,
+              ));
+
+    final String heroBadgeText = _isSuccess
+        ? 'VERIFIED ⚡'
+        : (effectiveError
+            ? 'WICKETS DOWN'
+            : (isLoading
+                ? 'CHECKING...'
+                : (_isLogin ? 'EMAIL LOGIN' : 'JOIN THE PITCH')));
+
+    final String heroTitle = _isSuccess
+        ? 'Locked in!'
+        : (effectiveError
+            ? 'Not quite right'
+            : (_isLogin ? 'Welcome Back!' : 'Create Account'));
+
+    final String heroSubtitle = _isSuccess
+        ? 'Verified — taking you straight to the pitch'
+        : (effectiveError
+            ? 'Clean bowled — check your email or password'
+            : (_isLogin
+                ? 'Sign in to continue'
+                : 'Sign up to get started'));
 
     return Scaffold(
       body: Stack(
@@ -289,7 +413,7 @@ class _EmailAuthScreenState extends State<EmailAuthScreen>
                 size: screenSize,
                 painter: _FloatingOrbsPainter(
                   animationValue: _bgOrbAnimation.value,
-                  primaryColor: AppTheme.primaryOrange,
+                  primaryColor: activeAccent,
                   isDark: isDark,
                 ),
               );
@@ -415,16 +539,18 @@ class _EmailAuthScreenState extends State<EmailAuthScreen>
                                   alignment: Alignment.center,
                                   children: [
                                     // Outer glow
-                                    Container(
+                                    AnimatedContainer(
+                                      duration:
+                                          const Duration(milliseconds: 300),
                                       width: 120.w,
                                       height: 120.w,
                                       decoration: BoxDecoration(
                                         shape: BoxShape.circle,
                                         boxShadow: [
                                           BoxShadow(
-                                            color: AppTheme.primaryOrange
-                                                .withOpacity(0.25),
-                                            blurRadius: 40,
+                                            color: activeAccent
+                                                .withValues(alpha: 0.28),
+                                            blurRadius: 42,
                                             spreadRadius: 8,
                                           ),
                                         ],
@@ -442,39 +568,68 @@ class _EmailAuthScreenState extends State<EmailAuthScreen>
                                       child: CustomPaint(
                                         size: Size(110.w, 110.w),
                                         painter: _DashedCirclePainter(
-                                          color: AppTheme.primaryOrange
-                                              .withOpacity(0.3),
+                                          color: activeAccent
+                                              .withValues(alpha: 0.36),
                                           strokeWidth: 2,
                                           dashCount: 20,
                                         ),
                                       ),
                                     ),
                                     // Inner gradient circle
-                                    Container(
+                                    AnimatedContainer(
+                                      duration:
+                                          const Duration(milliseconds: 300),
                                       width: 88.w,
                                       height: 88.w,
+                                      alignment: Alignment.center,
                                       decoration: BoxDecoration(
                                         shape: BoxShape.circle,
-                                        gradient: LinearGradient(
-                                          begin: Alignment.topLeft,
-                                          end: Alignment.bottomRight,
-                                          colors: [
-                                            AppTheme.primaryOrange
-                                                .withOpacity(0.18),
-                                            AppTheme.primaryOrange
-                                                .withOpacity(0.06),
-                                          ],
-                                        ),
+                                        gradient: (_isSuccess || effectiveError)
+                                            ? LinearGradient(
+                                                begin: Alignment.topLeft,
+                                                end: Alignment.bottomRight,
+                                                colors: _isSuccess
+                                                    ? const [
+                                                        Color(0xFF00D67D),
+                                                        Color(0xFF00AD63),
+                                                      ]
+                                                    : const [
+                                                        Color(0xFFFF3B5C),
+                                                        Color(0xFFD61F42),
+                                                      ],
+                                              )
+                                            : LinearGradient(
+                                                begin: Alignment.topLeft,
+                                                end: Alignment.bottomRight,
+                                                colors: [
+                                                  activeAccent
+                                                      .withValues(alpha: 0.22),
+                                                  activeAccent
+                                                      .withValues(alpha: 0.08),
+                                                ],
+                                              ),
                                         border: Border.all(
-                                          color: AppTheme.primaryOrange
-                                              .withOpacity(0.15),
+                                          color: (_isSuccess || effectiveError)
+                                              ? Colors.white
+                                                  .withValues(alpha: 0.35)
+                                              : activeAccent
+                                                  .withValues(alpha: 0.28),
                                           width: 1.5,
                                         ),
                                       ),
-                                      child: Icon(
-                                        Icons.email_rounded,
-                                        size: 40.sp,
-                                        color: AppTheme.primaryOrange,
+                                      child: AnimatedSwitcher(
+                                        duration:
+                                            const Duration(milliseconds: 350),
+                                        transitionBuilder: (child, animation) {
+                                          return ScaleTransition(
+                                            scale: animation,
+                                            child: FadeTransition(
+                                              opacity: animation,
+                                              child: child,
+                                            ),
+                                          );
+                                        },
+                                        child: heroCenterGraphic,
                                       ),
                                     ),
                                     // Small orbiting dot
@@ -489,18 +644,18 @@ class _EmailAuthScreenState extends State<EmailAuthScreen>
                                             math.cos(angle) * radius,
                                             math.sin(angle) * radius,
                                           ),
-                                          child: Container(
+                                          child: AnimatedContainer(
+                                            duration: const Duration(
+                                                milliseconds: 250),
                                             width: 8.w,
                                             height: 8.w,
                                             decoration: BoxDecoration(
                                               shape: BoxShape.circle,
-                                              color:
-                                                  AppTheme.primaryOrange,
+                                              color: activeAccent,
                                               boxShadow: [
                                                 BoxShadow(
-                                                  color: AppTheme
-                                                      .primaryOrange
-                                                      .withOpacity(0.6),
+                                                  color: activeAccent
+                                                      .withValues(alpha: 0.65),
                                                   blurRadius: 8,
                                                   spreadRadius: 2,
                                                 ),
@@ -519,76 +674,104 @@ class _EmailAuthScreenState extends State<EmailAuthScreen>
 
                         SizedBox(height: 28.h),
 
-                        // ── 1. Title ──
+                        // ── 1. Gen-Z status tag + Title ──
                         _animatedItem(
                           1,
-                          AnimatedSwitcher(
-                            duration: const Duration(milliseconds: 500),
-                            transitionBuilder: (child, animation) {
-                              return FadeTransition(
-                                opacity: animation,
-                                child: SlideTransition(
-                                  position: Tween<Offset>(
-                                    begin: const Offset(0.08, 0),
-                                    end: Offset.zero,
-                                  ).animate(CurvedAnimation(
-                                    parent: animation,
-                                    curve: Curves.easeOutBack,
-                                  )),
-                                  child: child,
+                          Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              AnimatedContainer(
+                                duration: const Duration(milliseconds: 250),
+                                padding: EdgeInsets.symmetric(
+                                    horizontal: 10.w, vertical: 4.h),
+                                decoration: BoxDecoration(
+                                  color: activeAccent.withValues(
+                                      alpha: isDark ? 0.18 : 0.12),
+                                  borderRadius: BorderRadius.circular(100.r),
+                                  border: Border.all(
+                                    color: activeAccent.withValues(alpha: 0.35),
+                                  ),
                                 ),
-                              );
-                            },
-                            child: Text(
-                              _isLogin
-                                  ? 'Welcome Back!'
-                                  : 'Create Account',
-                              key: ValueKey<bool>(_isLogin),
-                              style: TextStyle(
-                                fontSize: 30.sp,
-                                fontWeight: FontWeight.w800,
-                                letterSpacing: -0.5,
-                                color: isDark
-                                    ? Colors.white
-                                    : const Color(0xFF1A1A2E),
+                                child: Text(
+                                  heroBadgeText,
+                                  style: TextStyle(
+                                    fontSize: 10.5.sp,
+                                    fontWeight: FontWeight.w900,
+                                    letterSpacing: 1.0,
+                                    color: activeAccent,
+                                  ),
+                                ),
                               ),
-                            ),
+                              SizedBox(height: 10.h),
+                              AnimatedSwitcher(
+                                duration: const Duration(milliseconds: 400),
+                                transitionBuilder: (child, animation) {
+                                  return FadeTransition(
+                                    opacity: animation,
+                                    child: SlideTransition(
+                                      position: Tween<Offset>(
+                                        begin: const Offset(0.06, 0),
+                                        end: Offset.zero,
+                                      ).animate(CurvedAnimation(
+                                        parent: animation,
+                                        curve: Curves.easeOutCubic,
+                                      )),
+                                      child: child,
+                                    ),
+                                  );
+                                },
+                                child: Text(
+                                  heroTitle,
+                                  key: ValueKey<String>(heroTitle),
+                                  style: TextStyle(
+                                    fontSize: 30.sp,
+                                    fontWeight: FontWeight.w900,
+                                    letterSpacing: -0.6,
+                                    color: _isSuccess
+                                        ? AuthVerifiedBadge.successColor
+                                        : (effectiveError
+                                            ? AuthErrorBanner.errorColor
+                                            : (isDark
+                                                ? Colors.white
+                                                : const Color(0xFF1A1A2E))),
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
                         ),
 
-                        SizedBox(height: 6.h),
+                        SizedBox(height: 8.h),
 
                         // ── 2. Subtitle with accent bar ──
                         _animatedItem(
                           2,
                           Row(
                             children: [
-                              Container(
+                              AnimatedContainer(
+                                duration: const Duration(milliseconds: 250),
                                 width: 4.w,
                                 height: 20.h,
                                 decoration: BoxDecoration(
-                                  color: AppTheme.primaryOrange,
-                                  borderRadius:
-                                      BorderRadius.circular(2.r),
+                                  color: activeAccent,
+                                  borderRadius: BorderRadius.circular(2.r),
                                 ),
                               ),
                               SizedBox(width: 10.w),
-                              AnimatedSwitcher(
-                                duration:
-                                    const Duration(milliseconds: 400),
-                                child: Text(
-                                  _isLogin
-                                      ? 'Sign in to continue'
-                                      : 'Sign up to get started',
-                                  key: ValueKey<String>(_isLogin
-                                      ? 'login_sub'
-                                      : 'signup_sub'),
-                                  style: TextStyle(
-                                    fontSize: 15.sp,
-                                    color: isDark
-                                        ? Colors.grey[400]
-                                        : Colors.grey[600],
-                                    letterSpacing: 0.2,
+                              Expanded(
+                                child: AnimatedSwitcher(
+                                  duration: const Duration(milliseconds: 350),
+                                  child: Text(
+                                    heroSubtitle,
+                                    key: ValueKey<String>(heroSubtitle),
+                                    style: TextStyle(
+                                      fontSize: 15.sp,
+                                      color: isDark
+                                          ? Colors.grey[300]
+                                          : Colors.grey[700],
+                                      fontWeight: FontWeight.w500,
+                                      letterSpacing: 0.1,
+                                    ),
                                   ),
                                 ),
                               ),
@@ -598,197 +781,189 @@ class _EmailAuthScreenState extends State<EmailAuthScreen>
 
                         SizedBox(height: 32.h),
 
-                        // ── Glassmorphism card for form ──
+                        // ── Glassmorphism card for form (with shake & morph) ──
                         _animatedItem(
                           3,
-                          Container(
-                            padding: EdgeInsets.all(20.w),
-                            decoration: BoxDecoration(
-                              borderRadius: BorderRadius.circular(20.r),
-                              color: (isDark
-                                      ? Colors.white
-                                      : Colors.white)
-                                  .withOpacity(isDark ? 0.08 : 0.7),
-                              border: Border.all(
-                                color: (isDark
-                                        ? Colors.white
-                                        : AppTheme.primaryOrange)
-                                    .withOpacity(0.12),
-                                width: 1,
-                              ),
-                              boxShadow: [
-                                BoxShadow(
-                                  color: AppTheme.primaryOrange
-                                      .withOpacity(isDark ? 0.05 : 0.08),
-                                  blurRadius: 30,
-                                  offset: const Offset(0, 10),
+                          AnimatedBuilder(
+                            animation: _shakeAnimation,
+                            builder: (context, child) {
+                              return Transform.translate(
+                                offset: Offset(_shakeAnimation.value, 0),
+                                child: child,
+                              );
+                            },
+                            child: AnimatedContainer(
+                              duration: const Duration(milliseconds: 260),
+                              curve: Curves.easeOutCubic,
+                              padding: EdgeInsets.all(20.w),
+                              decoration: BoxDecoration(
+                                borderRadius: BorderRadius.circular(24.r),
+                                color: isDark
+                                    ? const Color(0xFF141A2E)
+                                        .withValues(alpha: 0.78)
+                                    : Colors.white.withValues(alpha: 0.82),
+                                border: Border.all(
+                                  color: (_isSuccess || effectiveError)
+                                      ? activeAccent.withValues(alpha: 0.55)
+                                      : (isDark
+                                          ? Colors.white.withValues(alpha: 0.12)
+                                          : AppTheme.primaryOrange
+                                              .withValues(alpha: 0.16)),
+                                  width:
+                                      (_isSuccess || effectiveError) ? 1.8 : 1,
                                 ),
-                                if (!isDark)
+                                boxShadow: [
                                   BoxShadow(
-                                    color: Colors.black.withOpacity(0.04),
-                                    blurRadius: 20,
-                                    offset: const Offset(0, 4),
+                                    color: activeAccent.withValues(
+                                        alpha: (_isSuccess || effectiveError)
+                                            ? 0.20
+                                            : (isDark ? 0.06 : 0.10)),
+                                    blurRadius:
+                                        (_isSuccess || effectiveError) ? 32 : 26,
+                                    offset: const Offset(0, 10),
                                   ),
-                              ],
-                            ),
-                            child: Column(
-                              children: [
-                                // Email field
-                                _buildTextField(
-                                  controller: _emailController,
-                                  hint: 'Enter your email',
-                                  prefixIcon: Icons.email_outlined,
-                                  keyboardType:
-                                      TextInputType.emailAddress,
-                                  isDark: isDark,
-                                ),
-                                SizedBox(height: 16.h),
+                                ],
+                              ),
+                              child: AnimatedBuilder(
+                                animation: _morphAnimation,
+                                builder: (context, _) {
+                                  final progress = _morphAnimation.value;
+                                  final fadeOut = ((progress - 0.15) / 0.35)
+                                      .clamp(0.0, 1.0);
 
-                                // Password field
-                                _buildTextField(
-                                  controller: _passwordController,
-                                  hint: 'Enter password',
-                                  prefixIcon: Icons.lock_outline,
-                                  obscure: _obscurePassword,
-                                  isDark: isDark,
-                                  suffixIcon: IconButton(
-                                    icon: Icon(
-                                        _obscurePassword
-                                            ? Icons.visibility_off_rounded
-                                            : Icons.visibility_rounded,
-                                        color: Colors.grey[500],
-                                        size: 20.sp),
-                                    onPressed: () => setState(() =>
-                                        _obscurePassword =
-                                            !_obscurePassword),
-                                  ),
-                                ),
+                                  if (_isSuccess && progress >= 0.50) {
+                                    final popScale = CurvedAnimation(
+                                      parent: _morphController,
+                                      curve: const Interval(
+                                        0.48,
+                                        1.0,
+                                        curve: Curves.easeOutBack,
+                                      ),
+                                    );
+                                    return Padding(
+                                      padding:
+                                          EdgeInsets.symmetric(vertical: 18.h),
+                                      child: Center(
+                                        child: ScaleTransition(
+                                          scale: popScale,
+                                          child: AuthVerifiedBadge(
+                                            label: _successBadgeLabel,
+                                          ),
+                                        ),
+                                      ),
+                                    );
+                                  }
 
-                                // Confirm Password
-                                AnimatedSize(
-                                  duration:
-                                      const Duration(milliseconds: 400),
-                                  curve: Curves.easeInOutCubic,
-                                  child: !_isLogin
-                                      ? Padding(
-                                          padding: EdgeInsets.only(
-                                              top: 16.h),
-                                          child: AnimatedOpacity(
-                                            opacity:
-                                                _isLogin ? 0.0 : 1.0,
-                                            duration: const Duration(
-                                                milliseconds: 350),
-                                            child: _buildTextField(
-                                              controller:
-                                                  _confirmPasswordController,
-                                              hint: 'Confirm password',
-                                              prefixIcon:
-                                                  Icons.lock_outline,
-                                              obscure:
-                                                  _obscureConfirmPassword,
-                                              isDark: isDark,
-                                              suffixIcon: IconButton(
-                                                icon: Icon(
-                                                    _obscureConfirmPassword
-                                                        ? Icons
-                                                            .visibility_off_rounded
-                                                        : Icons
-                                                            .visibility_rounded,
-                                                    color:
-                                                        Colors.grey[500],
-                                                    size: 20.sp),
-                                                onPressed: () =>
-                                                    setState(() =>
-                                                        _obscureConfirmPassword =
-                                                            !_obscureConfirmPassword),
-                                              ),
+                                  return Opacity(
+                                    opacity: 1.0 - fadeOut,
+                                    child: Transform.scale(
+                                      scale: 1.0 - (0.06 * fadeOut),
+                                      child: Column(
+                                        children: [
+                                          // Email field
+                                          _buildTextField(
+                                            controller: _emailController,
+                                            hint: 'Enter your email',
+                                            prefixIcon: Icons.email_outlined,
+                                            keyboardType:
+                                                TextInputType.emailAddress,
+                                            isDark: isDark,
+                                            onChanged: (_) =>
+                                                _clearFeedbackError(
+                                                    authProvider),
+                                          ),
+                                          SizedBox(height: 16.h),
+
+                                          // Password field
+                                          _buildTextField(
+                                            controller: _passwordController,
+                                            hint: 'Enter password',
+                                            prefixIcon: Icons.lock_outline,
+                                            obscure: _obscurePassword,
+                                            isDark: isDark,
+                                            onChanged: (_) =>
+                                                _clearFeedbackError(
+                                                    authProvider),
+                                            suffixIcon: IconButton(
+                                              icon: Icon(
+                                                  _obscurePassword
+                                                      ? Icons
+                                                          .visibility_off_rounded
+                                                      : Icons
+                                                          .visibility_rounded,
+                                                  color: Colors.grey[500],
+                                                  size: 20.sp),
+                                              onPressed: () => setState(() =>
+                                                  _obscurePassword =
+                                                      !_obscurePassword),
                                             ),
                                           ),
-                                        )
-                                      : const SizedBox.shrink(),
-                                ),
 
-                                // Error message
-                                AnimatedSize(
-                                  duration:
-                                      const Duration(milliseconds: 300),
-                                  curve: Curves.easeInOut,
-                                  child: errorMessage != null
-                                      ? Padding(
-                                          padding: EdgeInsets.only(
-                                              top: 16.h),
-                                          child:
-                                              TweenAnimationBuilder<double>(
-                                            tween: Tween(
-                                                begin: 0.0, end: 1.0),
+                                          // Confirm Password
+                                          AnimatedSize(
                                             duration: const Duration(
-                                                milliseconds: 500),
-                                            curve: Curves.elasticOut,
-                                            builder:
-                                                (context, value, child) {
-                                              return Transform.scale(
-                                                scale: value,
-                                                child: Opacity(
-                                                    opacity: value.clamp(
-                                                        0.0, 1.0),
-                                                    child: child),
-                                              );
-                                            },
-                                            child: Container(
-                                              padding:
-                                                  EdgeInsets.all(12.w),
-                                              decoration: BoxDecoration(
-                                                color: Colors.red
-                                                    .withOpacity(0.08),
-                                                borderRadius:
-                                                    BorderRadius.circular(
-                                                        12.r),
-                                                border: Border.all(
-                                                    color: Colors.red
-                                                        .withOpacity(
-                                                            0.2)),
-                                              ),
-                                              child: Row(
-                                                children: [
-                                                  Container(
-                                                    padding:
-                                                        EdgeInsets.all(
-                                                            4.w),
-                                                    decoration:
-                                                        BoxDecoration(
-                                                      color: Colors.red
-                                                          .withOpacity(
-                                                              0.15),
-                                                      shape:
-                                                          BoxShape.circle,
+                                                milliseconds: 400),
+                                            curve: Curves.easeInOutCubic,
+                                            child: !_isLogin
+                                                ? Padding(
+                                                    padding: EdgeInsets.only(
+                                                        top: 16.h),
+                                                    child: AnimatedOpacity(
+                                                      opacity:
+                                                          _isLogin ? 0.0 : 1.0,
+                                                      duration: const Duration(
+                                                          milliseconds: 350),
+                                                      child: _buildTextField(
+                                                        controller:
+                                                            _confirmPasswordController,
+                                                        hint:
+                                                            'Confirm password',
+                                                        prefixIcon:
+                                                            Icons.lock_outline,
+                                                        obscure:
+                                                            _obscureConfirmPassword,
+                                                        isDark: isDark,
+                                                        onChanged: (_) =>
+                                                            _clearFeedbackError(
+                                                                authProvider),
+                                                        suffixIcon: IconButton(
+                                                          icon: Icon(
+                                                              _obscureConfirmPassword
+                                                                  ? Icons
+                                                                      .visibility_off_rounded
+                                                                  : Icons
+                                                                      .visibility_rounded,
+                                                              color: Colors
+                                                                  .grey[500],
+                                                              size: 20.sp),
+                                                          onPressed: () => setState(
+                                                              () => _obscureConfirmPassword =
+                                                                  !_obscureConfirmPassword),
+                                                        ),
+                                                      ),
                                                     ),
-                                                    child: Icon(
-                                                        Icons
-                                                            .error_outline,
-                                                        color: Colors.red,
-                                                        size: 16.sp),
-                                                  ),
-                                                  SizedBox(width: 10.w),
-                                                  Expanded(
-                                                    child: Text(
-                                                        errorMessage,
-                                                        style: TextStyle(
-                                                          color:
-                                                              Colors.red,
-                                                          fontSize: 13.sp,
-                                                          fontWeight:
-                                                              FontWeight
-                                                                  .w500,
-                                                        )),
-                                                  ),
-                                                ],
-                                              ),
-                                            ),
+                                                  )
+                                                : const SizedBox.shrink(),
                                           ),
-                                        )
-                                      : const SizedBox.shrink(),
-                                ),
-                              ],
+
+                                          // Error message banner with three wickets down
+                                          if (effectiveError &&
+                                              rawError != null &&
+                                              !isLoading) ...[
+                                            SizedBox(height: 16.h),
+                                            AuthErrorBanner(
+                                              message: rawError,
+                                              onClear: () =>
+                                                  _clearCredentialsOnError(
+                                                      authProvider),
+                                            ),
+                                          ],
+                                        ],
+                                      ),
+                                    ),
+                                  );
+                                },
+                              ),
                             ),
                           ),
                         ),
@@ -798,7 +973,12 @@ class _EmailAuthScreenState extends State<EmailAuthScreen>
                         // ── 5. Sign-In button ──
                         _animatedItem(
                           5,
-                          ScaleTransition(
+                          AnimatedOpacity(
+                            opacity: _isSuccess ? 0.0 : 1.0,
+                            duration: const Duration(milliseconds: 220),
+                            child: IgnorePointer(
+                              ignoring: _isSuccess,
+                              child: ScaleTransition(
                             scale: _buttonScale,
                             child: AnimatedBuilder(
                               animation: _shimmerAnimation,
@@ -852,7 +1032,7 @@ class _EmailAuthScreenState extends State<EmailAuthScreen>
                                 );
                               },
                               child: ElevatedButton(
-                                onPressed: isLoading
+                                onPressed: (isLoading || _isSuccess)
                                     ? null
                                     : _handleEmailAuth,
                                 style: ElevatedButton.styleFrom(
@@ -907,6 +1087,8 @@ class _EmailAuthScreenState extends State<EmailAuthScreen>
                             ),
                           ),
                         ),
+                      ),
+                    ),
 
                         SizedBox(height: 20.h),
 
@@ -915,13 +1097,17 @@ class _EmailAuthScreenState extends State<EmailAuthScreen>
                           6,
                           Center(
                             child: TextButton(
-                              onPressed: () {
-                                setState(() {
-                                  _isLogin = !_isLogin;
-                                  _confirmPasswordController.clear();
-                                  authProvider.clearError();
-                                });
-                              },
+                              onPressed: (_isSuccess || isLoading)
+                                  ? null
+                                  : () {
+                                      setState(() {
+                                        _isLogin = !_isLogin;
+                                        _hasError = false;
+                                        _localError = null;
+                                        _confirmPasswordController.clear();
+                                        authProvider.clearError();
+                                      });
+                                    },
                               child: AnimatedSwitcher(
                                 duration:
                                     const Duration(milliseconds: 400),
@@ -1049,7 +1235,7 @@ class _EmailAuthScreenState extends State<EmailAuthScreen>
                               SizedBox(
                                 width: double.infinity,
                                 child: OutlinedButton(
-                                  onPressed: isLoading
+                                  onPressed: (isLoading || _isSuccess)
                                       ? null
                                       : _signInWithGoogle,
                                   style: OutlinedButton.styleFrom(
@@ -1133,6 +1319,7 @@ class _EmailAuthScreenState extends State<EmailAuthScreen>
     TextInputType? keyboardType,
     bool obscure = false,
     Widget? suffixIcon,
+    ValueChanged<String>? onChanged,
   }) {
     return TweenAnimationBuilder<double>(
       tween: Tween(begin: 0.95, end: 1.0),
@@ -1145,6 +1332,7 @@ class _EmailAuthScreenState extends State<EmailAuthScreen>
         controller: controller,
         keyboardType: keyboardType,
         obscureText: obscure,
+        onChanged: onChanged,
         style: TextStyle(
           fontSize: 15.sp,
           fontWeight: FontWeight.w500,
@@ -1253,7 +1441,9 @@ class _FloatingOrbsPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _FloatingOrbsPainter oldDelegate) =>
-      oldDelegate.animationValue != animationValue;
+      oldDelegate.animationValue != animationValue ||
+      oldDelegate.primaryColor != primaryColor ||
+      oldDelegate.isDark != isDark;
 }
 
 // ── Dashed Circle Painter ──

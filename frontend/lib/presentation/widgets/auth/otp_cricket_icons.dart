@@ -1,5 +1,146 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import 'package:flutter_screenutil/flutter_screenutil.dart';
+
+/// Shared crimson error banner featuring the knocked-down wickets icon.
+class AuthErrorBanner extends StatelessWidget {
+  final String message;
+  final VoidCallback? onClear;
+  final String clearLabel;
+
+  const AuthErrorBanner({
+    super.key,
+    required this.message,
+    this.onClear,
+    this.clearLabel = 'Clear',
+  });
+
+  static const Color errorColor = Color(0xFFFF3B5C);
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return Container(
+      width: double.infinity,
+      padding: EdgeInsets.symmetric(horizontal: 12.w, vertical: 10.h),
+      decoration: BoxDecoration(
+        color: errorColor.withValues(alpha: isDark ? 0.16 : 0.08),
+        borderRadius: BorderRadius.circular(14.r),
+        border: Border.all(color: errorColor.withValues(alpha: 0.35)),
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 40.w,
+            height: 40.w,
+            alignment: Alignment.center,
+            decoration: const BoxDecoration(
+              color: errorColor,
+              shape: BoxShape.circle,
+            ),
+            child: CricketWicketsDownIcon(size: 28.w),
+          ),
+          SizedBox(width: 10.w),
+          Expanded(
+            child: Text(
+              message,
+              style: TextStyle(
+                color: isDark
+                    ? const Color(0xFFFF8A9D)
+                    : const Color(0xFFC81E3D),
+                fontSize: 12.5.sp,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+          if (onClear != null) ...[
+            SizedBox(width: 8.w),
+            GestureDetector(
+              onTap: onClear,
+              child: Container(
+                padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 5.h),
+                decoration: BoxDecoration(
+                  color: errorColor,
+                  borderRadius: BorderRadius.circular(100.r),
+                ),
+                child: Text(
+                  clearLabel,
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 11.5.sp,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// Shared emerald celebration badge featuring the bat & ball emblem.
+class AuthVerifiedBadge extends StatelessWidget {
+  final String label;
+
+  const AuthVerifiedBadge({
+    super.key,
+    this.label = 'OTP VERIFIED ✓',
+  });
+
+  static const Color successColor = Color(0xFF00D67D);
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          width: 72.w,
+          height: 72.w,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            gradient: const LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [successColor, Color(0xFF00B86B)],
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: successColor.withValues(alpha: 0.42),
+                blurRadius: 22,
+                spreadRadius: 3,
+              ),
+            ],
+          ),
+          child: CricketBatBallIcon(size: 48.w),
+        ),
+        SizedBox(height: 12.h),
+        Container(
+          padding: EdgeInsets.symmetric(horizontal: 14.w, vertical: 6.h),
+          decoration: BoxDecoration(
+            color: successColor.withValues(alpha: isDark ? 0.2 : 0.12),
+            borderRadius: BorderRadius.circular(100.r),
+            border: Border.all(color: successColor.withValues(alpha: 0.45)),
+          ),
+          child: Text(
+            label,
+            style: TextStyle(
+              color:
+                  isDark ? const Color(0xFF6EFFB8) : const Color(0xFF008F52),
+              fontSize: 12.sp,
+              fontWeight: FontWeight.w900,
+              letterSpacing: 1.0,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
 
 /// Custom Gen-Z cricket bat & ball emblem shown when an OTP is verified.
 class CricketBatBallIcon extends StatelessWidget {

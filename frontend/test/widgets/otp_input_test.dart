@@ -25,13 +25,13 @@ void main() {
         PremiumOtpInput(
           onCompleted: (_) {},
           hasError: true,
-          errorMessage: 'Exception: Invalid OTP code',
+          errorMessage: 'ApiException: Invalid OTP. (Dev mode: use 123456) (status: 400)',
         ),
       ),
     );
     await tester.pump();
 
-    expect(find.text('Invalid OTP code'), findsOneWidget);
+    expect(find.text('Invalid OTP'), findsOneWidget);
     expect(find.text('Clear'), findsOneWidget);
     expect(find.byType(CricketWicketsDownIcon), findsOneWidget);
 
