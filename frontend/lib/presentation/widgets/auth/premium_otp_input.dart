@@ -6,19 +6,21 @@ import 'animated_otp_digit.dart';
 
 class PremiumOtpInput extends StatefulWidget {
   final ValueChanged<String> onCompleted;
+  final VoidCallback? onEdited;
   final bool hasError;
   final bool isSuccess;
   final bool isVerifying;
   final String? errorMessage;
 
   const PremiumOtpInput({
-    Key? key,
+    super.key,
     required this.onCompleted,
+    this.onEdited,
     this.hasError = false,
     this.isSuccess = false,
     this.isVerifying = false,
     this.errorMessage,
-  }) : super(key: key);
+  });
 
   @override
   State<PremiumOtpInput> createState() => _PremiumOtpInputState();
@@ -26,24 +28,27 @@ class PremiumOtpInput extends StatefulWidget {
 
 class _PremiumOtpInputState extends State<PremiumOtpInput>
     with TickerProviderStateMixin {
-  late List<FocusNode> _focusNodes;
-  late List<TextEditingController> _controllers;
-  late AnimationController _shakeController;
-  late Animation<double> _shakeAnimation;
-  late AnimationController _morphController;
-  late Animation<double> _morphAnimation;
+  static const Color _errorColor = Color(0xFFFF3B5C);
+  static const Color _successColor = Color(0xFF00D67D);
+
+  late final List<FocusNode> _focusNodes;
+  late final List<TextEditingController> _controllers;
+  late final AnimationController _shakeController;
+  late final Animation<double> _shakeAnimation;
+  late final AnimationController _morphController;
+  late final Animation<double> _morphAnimation;
 
   int _focusedIndex = 0;
 
   @override
   void initState() {
     super.initState();
-    _focusNodes = List.generate(6, (index) => FocusNode());
-    _controllers = List.generate(6, (index) => TextEditingController());
+    _focusNodes = List.generate(6, (_) => FocusNode());
+    _controllers = List.generate(6, (_) => TextEditingController());
 
     for (int i = 0; i < 6; i++) {
       _focusNodes[i].addListener(() {
-        if (_focusNodes[i].hasFocus) {
+        if (_focusNodes[i].hasFocus && mounted) {
           setState(() {
             _focusedIndex = i;
           });
@@ -53,28 +58,28 @@ class _PremiumOtpInputState extends State<PremiumOtpInput>
 
     _shakeController = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 400),
+      duration: const Duration(milliseconds: 420),
     );
 
     _shakeAnimation = TweenSequence<double>([
-      TweenSequenceItem(tween: Tween(begin: 0, end: 10), weight: 1),
-      TweenSequenceItem(tween: Tween(begin: 10, end: -10), weight: 1),
-      TweenSequenceItem(tween: Tween(begin: -10, end: 10), weight: 1),
-      TweenSequenceItem(tween: Tween(begin: 10, end: -10), weight: 1),
-      TweenSequenceItem(tween: Tween(begin: -10, end: 0), weight: 1),
-    ]).animate(_shakeController);
+      TweenSequenceItem(tween: Tween(begin: 0, end: 11), weight: 1),
+      TweenSequenceItem(tween: Tween(begin: 11, end: -11), weight: 1),
+      TweenSequenceItem(tween: Tween(begin: -11, end: 9), weight: 1),
+      TweenSequenceItem(tween: Tween(begin: 9, end: -9), weight: 1),
+      TweenSequenceItem(tween: Tween(begin: -9, end: 4), weight: 1),
+      TweenSequenceItem(tween: Tween(begin: 4, end: 0), weight: 1),
+    ]).animate(CurvedAnimation(parent: _shakeController, curve: Curves.easeOut));
 
     _morphController = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 800),
+      duration: const Duration(milliseconds: 900),
     );
 
     _morphAnimation = CurvedAnimation(
       parent: _morphController,
-      curve: Curves.easeInOutBack,
+      curve: Curves.easeInOutCubic,
     );
 
-    // Request focus on the first digit initially
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
         _focusNodes[0].requestFocus();
@@ -86,20 +91,24 @@ class _PremiumOtpInputState extends State<PremiumOtpInput>
   void didUpdateWidget(PremiumOtpInput oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.hasError && !oldWidget.hasError) {
+      HapticFeedback.heavyImpact();
       _shakeController.forward(from: 0.0);
     }
-    
+
     if (widget.isSuccess && !oldWidget.isSuccess) {
-      _morphController.forward();
+      HapticFeedback.mediumImpact();
+      _morphController.forward(from: 0.0);
+    } else if (!widget.isSuccess && oldWidget.isSuccess) {
+      _morphController.reset();
     }
   }
 
   @override
   void dispose() {
-    for (var node in _focusNodes) {
+    for (final node in _focusNodes) {
       node.dispose();
     }
-    for (var controller in _controllers) {
+    for (final controller in _controllers) {
       controller.dispose();
     }
     _shakeController.dispose();
@@ -107,15 +116,25 @@ class _PremiumOtpInputState extends State<PremiumOtpInput>
     super.dispose();
   }
 
+  void _clearAllDigits() {
+    for (final controller in _controllers) {
+      controller.clear();
+    }
+    widget.onEdited?.call();
+    _focusNodes[0].requestFocus();
+    setState(() {
+      _focusedIndex = 0;
+    });
+  }
+
   void _onDigitChanged(int index, String value) {
+    widget.onEdited?.call();
     if (value.isNotEmpty) {
-      // Check for paste (more than 1 character)
       if (value.length > 1) {
         _handlePaste(value);
         return;
       }
-      
-      // Regular input
+
       _controllers[index].text = value;
       if (index < 5) {
         _focusNodes[index + 1].requestFocus();
@@ -124,13 +143,12 @@ class _PremiumOtpInputState extends State<PremiumOtpInput>
         _checkCompletion();
       }
     } else {
-      // Deletion is handled by RawKeyboardListener backspace in AnimatedOtpDigit
-      // but we still want to trigger UI update
       setState(() {});
     }
   }
 
   void _handleBackspace(int index) {
+    widget.onEdited?.call();
     if (index > 0) {
       _controllers[index - 1].text = '';
       _focusNodes[index - 1].requestFocus();
@@ -145,7 +163,7 @@ class _PremiumOtpInputState extends State<PremiumOtpInput>
       _controllers[i].text = digits[i];
       i++;
     }
-    
+
     if (i > 0) {
       if (i < 6) {
         _focusNodes[i].requestFocus();
@@ -164,8 +182,36 @@ class _PremiumOtpInputState extends State<PremiumOtpInput>
     }
   }
 
+  String _cleanErrorText(String raw) {
+    return raw
+        .replaceFirst('Exception: ', '')
+        .replaceFirst('ApiException: ', '')
+        .trim();
+  }
+
+  Widget _buildDigitTile(int index) {
+    return Expanded(
+      child: AnimatedOtpDigit(
+        focusNode: _focusNodes[index],
+        controller: _controllers[index],
+        hasError: widget.hasError,
+        isSuccess: widget.isSuccess,
+        isVerifying: widget.isVerifying,
+        isFocused: !widget.isSuccess && _focusedIndex == index,
+        onChanged: (value) => _onDigitChanged(index, value),
+        onBackspace: () => _handleBackspace(index),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    final th = ThemeHelper.of(context);
+    final rawError = widget.errorMessage;
+    final displayError = rawError != null && rawError.trim().isNotEmpty
+        ? _cleanErrorText(rawError)
+        : 'Wrong OTP. Double-check the 6 digits.';
+
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -180,108 +226,205 @@ class _PremiumOtpInputState extends State<PremiumOtpInput>
           child: AnimatedBuilder(
             animation: _morphAnimation,
             builder: (context, child) {
-              // Morph logic: move them to center and fade out, show checkmark
+              // Keep all 6 digits glowing emerald for the first half of the animation,
+              // then morph into the verified Gen-Z Emerald emblem.
               final progress = _morphAnimation.value;
-              final opacity = 1.0 - progress.clamp(0.0, 1.0);
-              
-              if (progress > 0.8) {
-                // Success State Fully morphed
-                return _buildSuccessCheckmark();
+              final fadeOutProgress = ((progress - 0.45) / 0.35).clamp(0.0, 1.0);
+
+              if (widget.isSuccess && progress >= 0.80) {
+                return _buildSuccessState(th);
               }
-              
+
               return Opacity(
-                opacity: opacity,
-                child: AutofillGroup(
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: List.generate(6, (index) {
-                      // Calculate dynamic offset to pull boxes to center
-                      final centerOffset = (2.5 - index) * 30.0 * progress;
-                      
-                      return Transform.translate(
-                        offset: Offset(centerOffset, 0),
-                        child: AnimatedOtpDigit(
-                          focusNode: _focusNodes[index],
-                          controller: _controllers[index],
-                          hasError: widget.hasError,
-                          isFocused: _focusedIndex == index,
-                          onChanged: (value) => _onDigitChanged(index, value),
-                          onBackspace: () => _handleBackspace(index),
+                opacity: 1.0 - fadeOutProgress,
+                child: Transform.scale(
+                  scale: 1.0 - (0.08 * fadeOutProgress),
+                  child: AutofillGroup(
+                    child: Row(
+                      children: [
+                        _buildDigitTile(0),
+                        SizedBox(width: 6.w),
+                        _buildDigitTile(1),
+                        SizedBox(width: 6.w),
+                        _buildDigitTile(2),
+                        Padding(
+                          padding: EdgeInsets.symmetric(horizontal: 6.w),
+                          child: Container(
+                            width: 7.w,
+                            height: 3.h,
+                            decoration: BoxDecoration(
+                              color: widget.isSuccess
+                                  ? _successColor
+                                  : (widget.hasError
+                                      ? _errorColor
+                                      : th.textSecondary.withValues(alpha: 0.4)),
+                              borderRadius: BorderRadius.circular(100.r),
+                            ),
+                          ),
                         ),
-                      );
-                    }),
+                        _buildDigitTile(3),
+                        SizedBox(width: 6.w),
+                        _buildDigitTile(4),
+                        SizedBox(width: 6.w),
+                        _buildDigitTile(5),
+                      ],
+                    ),
                   ),
                 ),
               );
             },
           ),
         ),
-        
-        // Error Message
-        if (widget.hasError && widget.errorMessage != null) ...[
+
+        // ── Distinct Wrong-OTP State Banner + Quick Clear ──
+        if (widget.hasError && !widget.isVerifying && !widget.isSuccess) ...[
           SizedBox(height: 16.h),
-          FadeTransition(
-            opacity: _shakeController,
-            child: Text(
-              widget.errorMessage!,
-              style: TextStyle(
-                color: Colors.red,
-                fontSize: 14.sp,
-                fontWeight: FontWeight.w500,
-              ),
-              textAlign: TextAlign.center,
+          Container(
+            width: double.infinity,
+            padding: EdgeInsets.symmetric(horizontal: 12.w, vertical: 10.h),
+            decoration: BoxDecoration(
+              color: _errorColor.withValues(alpha: th.isDark ? 0.16 : 0.08),
+              borderRadius: BorderRadius.circular(14.r),
+              border: Border.all(color: _errorColor.withValues(alpha: 0.35)),
+            ),
+            child: Row(
+              children: [
+                Container(
+                  padding: EdgeInsets.all(6.w),
+                  decoration: BoxDecoration(
+                    color: _errorColor.withValues(alpha: 0.18),
+                    shape: BoxShape.circle,
+                  ),
+                  child: Icon(Icons.close_rounded, color: _errorColor, size: 15.sp),
+                ),
+                SizedBox(width: 10.w),
+                Expanded(
+                  child: Text(
+                    displayError,
+                    style: TextStyle(
+                      color: th.isDark ? const Color(0xFFFF8A9D) : const Color(0xFFC81E3D),
+                      fontSize: 12.5.sp,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+                SizedBox(width: 8.w),
+                GestureDetector(
+                  onTap: _clearAllDigits,
+                  child: Container(
+                    padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 5.h),
+                    decoration: BoxDecoration(
+                      color: _errorColor,
+                      borderRadius: BorderRadius.circular(100.r),
+                    ),
+                    child: Text(
+                      'Clear',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: 11.5.sp,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
             ),
           ),
         ],
-        
-        // Verifying Loading State
+
+        // ── Distinct Verifying Pill ──
         if (widget.isVerifying) ...[
-          SizedBox(height: 24.h),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              SizedBox(
-                height: 16.h,
-                width: 16.h,
-                child: CircularProgressIndicator(
-                  strokeWidth: 2,
-                  color: AppTheme.primaryOrange,
-                ),
+          SizedBox(height: 18.h),
+          Container(
+            padding: EdgeInsets.symmetric(horizontal: 14.w, vertical: 8.h),
+            decoration: BoxDecoration(
+              color: AppTheme.primaryOrange.withValues(alpha: th.isDark ? 0.16 : 0.10),
+              borderRadius: BorderRadius.circular(100.r),
+              border: Border.all(
+                color: AppTheme.primaryOrange.withValues(alpha: 0.30),
               ),
-              SizedBox(width: 12.w),
-              Text(
-                'Verifying...',
-                style: TextStyle(
-                  color: AppTheme.darkGrey,
-                  fontSize: 16.sp,
-                  fontWeight: FontWeight.w500,
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                SizedBox(
+                  height: 14.w,
+                  width: 14.w,
+                  child: const CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: AppTheme.primaryOrange,
+                  ),
                 ),
-              ),
-            ],
+                SizedBox(width: 8.w),
+                Text(
+                  'Checking code...',
+                  style: TextStyle(
+                    color: th.textPrimary,
+                    fontSize: 13.sp,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ],
+            ),
           ),
         ],
       ],
     );
   }
 
-  Widget _buildSuccessCheckmark() {
+  Widget _buildSuccessState(ThemeHelper th) {
+    final popScale = CurvedAnimation(
+      parent: _morphController,
+      curve: const Interval(0.75, 1.0, curve: Curves.easeOutBack),
+    );
     return ScaleTransition(
-      scale: CurvedAnimation(
-        parent: _morphController,
-        curve: const Interval(0.8, 1.0, curve: Curves.easeOutBack),
-      ),
-      child: Container(
-        width: 60.w,
-        height: 60.w,
-        decoration: const BoxDecoration(
-          color: AppTheme.primaryOrange,
-          shape: BoxShape.circle,
-        ),
-        child: const Icon(
-          Icons.check_rounded,
-          color: Colors.white,
-          size: 40,
-        ),
+      scale: popScale,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: 64.w,
+            height: 64.w,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              gradient: const LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [_successColor, Color(0xFF00B86B)],
+              ),
+              boxShadow: [
+                BoxShadow(
+                  color: _successColor.withValues(alpha: 0.42),
+                  blurRadius: 22,
+                  spreadRadius: 3,
+                ),
+              ],
+            ),
+            child: Icon(
+              Icons.check_rounded,
+              color: Colors.white,
+              size: 36.sp,
+            ),
+          ),
+          SizedBox(height: 12.h),
+          Container(
+            padding: EdgeInsets.symmetric(horizontal: 14.w, vertical: 6.h),
+            decoration: BoxDecoration(
+              color: _successColor.withValues(alpha: th.isDark ? 0.2 : 0.12),
+              borderRadius: BorderRadius.circular(100.r),
+              border: Border.all(color: _successColor.withValues(alpha: 0.45)),
+            ),
+            child: Text(
+              'OTP VERIFIED ✓',
+              style: TextStyle(
+                color: th.isDark ? const Color(0xFF6EFFB8) : const Color(0xFF008F52),
+                fontSize: 12.sp,
+                fontWeight: FontWeight.w900,
+                letterSpacing: 1.0,
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }

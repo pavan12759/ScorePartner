@@ -248,7 +248,7 @@ class _PhoneAuthScreenState extends State<PhoneAuthScreen>
     }
   }
 
-  void _verifyOtp(String otp) async {
+  Future<void> _verifyOtp(String otp) async {
     if (otp.length != 6) return;
 
     setState(() {
@@ -267,20 +267,19 @@ class _PhoneAuthScreenState extends State<PhoneAuthScreen>
         setState(() {
           _isVerifying = false;
           _isSuccess = true;
+          _hasError = false;
         });
 
-        // Wait for the success morph animation to play
-        await Future.delayed(const Duration(milliseconds: 1200));
+        // Wait for the Gen-Z verified morph animation to play cleanly
+        await Future.delayed(const Duration(milliseconds: 1150));
         _navigateAfterAuth(authProvider);
       }
     } catch (e) {
       if (!mounted) return;
       setState(() {
         _isVerifying = false;
+        _isSuccess = false;
         _hasError = true;
-      });
-      Future.delayed(const Duration(milliseconds: 500), () {
-        if (mounted) setState(() => _hasError = false);
       });
     }
   }
@@ -292,6 +291,44 @@ class _PhoneAuthScreenState extends State<PhoneAuthScreen>
     final errorMessage = authProvider.errorMessage;
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final screenSize = MediaQuery.of(context).size;
+
+    final Color activeAccent = _isOtpSent
+        ? (_isSuccess
+            ? const Color(0xFF00D67D)
+            : (_hasError ? const Color(0xFFFF3B5C) : AppTheme.primaryOrange))
+        : AppTheme.primaryOrange;
+
+    final IconData heroIcon = !_isOtpSent
+        ? Icons.phone_android_rounded
+        : (_isSuccess
+            ? Icons.verified_rounded
+            : (_hasError ? Icons.gpp_bad_rounded : Icons.bolt_rounded));
+
+    final String heroBadgeText = !_isOtpSent
+        ? 'FAST LOGIN'
+        : (_isSuccess
+            ? 'VERIFIED ⚡'
+            : (_hasError
+                ? 'WRONG CODE'
+                : (_isVerifying ? 'CHECKING...' : '6-DIGIT CHECK')));
+
+    final String heroTitle = !_isOtpSent
+        ? 'Enter Phone Number'
+        : (_isSuccess
+            ? 'Locked in!'
+            : (_hasError
+                ? 'Not quite that code'
+                : (_isVerifying ? 'Checking your code...' : 'Drop the 6 digits')));
+
+    final String heroSubtitle = !_isOtpSent
+        ? 'We will send you a 6-digit verification code'
+        : (_isSuccess
+            ? 'OTP matched — taking you straight to the pitch'
+            : (_hasError
+                ? 'Check those 6 digits or resend a fresh code'
+                : (_isVerifying
+                    ? 'Hold up a sec while we verify your code'
+                    : 'Sent via SMS to')));
 
     return Scaffold(
       body: Stack(
@@ -325,7 +362,7 @@ class _PhoneAuthScreenState extends State<PhoneAuthScreen>
                 size: screenSize,
                 painter: _FloatingOrbsPainter(
                   animationValue: _orbAnimation.value,
-                  primaryColor: AppTheme.primaryOrange,
+                  primaryColor: activeAccent,
                   isDark: isDark,
                 ),
               );
@@ -449,16 +486,16 @@ class _PhoneAuthScreenState extends State<PhoneAuthScreen>
                                   alignment: Alignment.center,
                                   children: [
                                     // Outer glow
-                                    Container(
+                                    AnimatedContainer(
+                                      duration: const Duration(milliseconds: 300),
                                       width: 120.w,
                                       height: 120.w,
                                       decoration: BoxDecoration(
                                         shape: BoxShape.circle,
                                         boxShadow: [
                                           BoxShadow(
-                                            color: AppTheme.primaryOrange
-                                                .withOpacity(0.25),
-                                            blurRadius: 40,
+                                            color: activeAccent.withValues(alpha: 0.28),
+                                            blurRadius: 42,
                                             spreadRadius: 8,
                                           ),
                                         ],
@@ -476,15 +513,15 @@ class _PhoneAuthScreenState extends State<PhoneAuthScreen>
                                       child: CustomPaint(
                                         size: Size(110.w, 110.w),
                                         painter: _DashedCirclePainter(
-                                          color: AppTheme.primaryOrange
-                                              .withOpacity(0.3),
+                                          color: activeAccent.withValues(alpha: 0.38),
                                           strokeWidth: 2,
                                           dashCount: 20,
                                         ),
                                       ),
                                     ),
                                     // Inner circle
-                                    Container(
+                                    AnimatedContainer(
+                                      duration: const Duration(milliseconds: 300),
                                       width: 88.w,
                                       height: 88.w,
                                       decoration: BoxDecoration(
@@ -493,23 +530,18 @@ class _PhoneAuthScreenState extends State<PhoneAuthScreen>
                                           begin: Alignment.topLeft,
                                           end: Alignment.bottomRight,
                                           colors: [
-                                            AppTheme.primaryOrange
-                                                .withOpacity(0.18),
-                                            AppTheme.primaryOrange
-                                                .withOpacity(0.06),
+                                            activeAccent.withValues(alpha: 0.22),
+                                            activeAccent.withValues(alpha: 0.08),
                                           ],
                                         ),
                                         border: Border.all(
-                                          color: AppTheme.primaryOrange
-                                              .withOpacity(0.15),
+                                          color: activeAccent.withValues(alpha: 0.28),
                                           width: 1.5,
                                         ),
                                       ),
                                       child: AnimatedSwitcher(
-                                        duration: const Duration(
-                                            milliseconds: 500),
-                                        transitionBuilder:
-                                            (child, animation) {
+                                        duration: const Duration(milliseconds: 350),
+                                        transitionBuilder: (child, animation) {
                                           return ScaleTransition(
                                             scale: animation,
                                             child: FadeTransition(
@@ -519,13 +551,12 @@ class _PhoneAuthScreenState extends State<PhoneAuthScreen>
                                           );
                                         },
                                         child: Icon(
-                                          _isOtpSent
-                                              ? Icons.sms_rounded
-                                              : Icons
-                                                  .phone_android_rounded,
-                                          key: ValueKey<bool>(_isOtpSent),
+                                          heroIcon,
+                                          key: ValueKey<String>(
+                                            '${_isOtpSent}_${_isSuccess}_$_hasError',
+                                          ),
                                           size: 40.sp,
-                                          color: AppTheme.primaryOrange,
+                                          color: activeAccent,
                                         ),
                                       ),
                                     ),
@@ -533,26 +564,23 @@ class _PhoneAuthScreenState extends State<PhoneAuthScreen>
                                     AnimatedBuilder(
                                       animation: _ringRotation,
                                       builder: (context, _) {
-                                        final angle =
-                                            _ringRotation.value;
+                                        final angle = _ringRotation.value;
                                         final radius = 50.w;
                                         return Transform.translate(
                                           offset: Offset(
                                             math.cos(angle) * radius,
                                             math.sin(angle) * radius,
                                           ),
-                                          child: Container(
+                                          child: AnimatedContainer(
+                                            duration: const Duration(milliseconds: 250),
                                             width: 8.w,
                                             height: 8.w,
                                             decoration: BoxDecoration(
                                               shape: BoxShape.circle,
-                                              color:
-                                                  AppTheme.primaryOrange,
+                                              color: activeAccent,
                                               boxShadow: [
                                                 BoxShadow(
-                                                  color: AppTheme
-                                                      .primaryOrange
-                                                      .withOpacity(0.6),
+                                                  color: activeAccent.withValues(alpha: 0.65),
                                                   blurRadius: 8,
                                                   spreadRadius: 2,
                                                 ),
@@ -571,80 +599,99 @@ class _PhoneAuthScreenState extends State<PhoneAuthScreen>
 
                         SizedBox(height: 28.h),
 
-                        // ── 1. Title ──
+                        // ── 1. Gen-Z Status Tag + Dynamic Title ──
                         _animatedItem(
                           1,
-                          AnimatedSwitcher(
-                            duration: const Duration(milliseconds: 500),
-                            transitionBuilder: (child, animation) {
-                              return FadeTransition(
-                                opacity: animation,
-                                child: SlideTransition(
-                                  position: Tween<Offset>(
-                                    begin: const Offset(0.08, 0),
-                                    end: Offset.zero,
-                                  ).animate(CurvedAnimation(
-                                    parent: animation,
-                                    curve: Curves.easeOutBack,
-                                  )),
-                                  child: child,
+                          Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              AnimatedContainer(
+                                duration: const Duration(milliseconds: 250),
+                                padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 4.h),
+                                decoration: BoxDecoration(
+                                  color: activeAccent.withValues(alpha: isDark ? 0.18 : 0.12),
+                                  borderRadius: BorderRadius.circular(100.r),
+                                  border: Border.all(
+                                    color: activeAccent.withValues(alpha: 0.35),
+                                  ),
                                 ),
-                              );
-                            },
-                            child: Text(
-                              _isOtpSent
-                                  ? 'Verify your number'
-                                  : 'Enter Phone Number',
-                              key: ValueKey<String>(
-                                  _isOtpSent ? 'verify' : 'enter'),
-                              style: TextStyle(
-                                fontSize: 28.sp,
-                                fontWeight: FontWeight.w800,
-                                letterSpacing: -0.5,
-                                color: isDark
-                                    ? Colors.white
-                                    : const Color(0xFF1A1A2E),
+                                child: Text(
+                                  heroBadgeText,
+                                  style: TextStyle(
+                                    fontSize: 10.5.sp,
+                                    fontWeight: FontWeight.w900,
+                                    letterSpacing: 1.0,
+                                    color: activeAccent,
+                                  ),
+                                ),
                               ),
-                            ),
+                              SizedBox(height: 10.h),
+                              AnimatedSwitcher(
+                                duration: const Duration(milliseconds: 350),
+                                transitionBuilder: (child, animation) {
+                                  return FadeTransition(
+                                    opacity: animation,
+                                    child: SlideTransition(
+                                      position: Tween<Offset>(
+                                        begin: const Offset(0.06, 0),
+                                        end: Offset.zero,
+                                      ).animate(CurvedAnimation(
+                                        parent: animation,
+                                        curve: Curves.easeOutCubic,
+                                      )),
+                                      child: child,
+                                    ),
+                                  );
+                                },
+                                child: Text(
+                                  heroTitle,
+                                  key: ValueKey<String>(heroTitle),
+                                  style: TextStyle(
+                                    fontSize: 28.sp,
+                                    fontWeight: FontWeight.w900,
+                                    letterSpacing: -0.6,
+                                    color: _isSuccess
+                                        ? const Color(0xFF00D67D)
+                                        : (_hasError
+                                            ? const Color(0xFFFF3B5C)
+                                            : (isDark ? Colors.white : const Color(0xFF1A1A2E))),
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
                         ),
 
                         SizedBox(height: 8.h),
 
-                        // ── 2. Subtitle with accent bar ──
+                        // ── 2. Subtitle with dynamic accent bar ──
                         _animatedItem(
                           2,
                           Row(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Container(
+                              AnimatedContainer(
+                                duration: const Duration(milliseconds: 250),
                                 width: 4.w,
                                 height: 20.h,
                                 margin: EdgeInsets.only(top: 2.h),
                                 decoration: BoxDecoration(
-                                  color: AppTheme.primaryOrange,
-                                  borderRadius:
-                                      BorderRadius.circular(2.r),
+                                  color: activeAccent,
+                                  borderRadius: BorderRadius.circular(2.r),
                                 ),
                               ),
                               SizedBox(width: 10.w),
                               Expanded(
                                 child: AnimatedSwitcher(
-                                  duration:
-                                      const Duration(milliseconds: 400),
+                                  duration: const Duration(milliseconds: 300),
                                   child: Text(
-                                    _isOtpSent
-                                        ? 'We\'ve sent a 6-digit code to'
-                                        : 'We will send you a 6-digit verification code',
-                                    key: ValueKey<String>(_isOtpSent
-                                        ? 'otp_sub'
-                                        : 'phone_sub'),
+                                    heroSubtitle,
+                                    key: ValueKey<String>(heroSubtitle),
                                     style: TextStyle(
                                       fontSize: 15.sp,
-                                      color: isDark
-                                          ? Colors.grey[400]
-                                          : Colors.grey[600],
-                                      letterSpacing: 0.2,
+                                      color: isDark ? Colors.grey[300] : Colors.grey[700],
+                                      fontWeight: FontWeight.w500,
+                                      letterSpacing: 0.1,
                                       height: 1.4,
                                     ),
                                   ),
@@ -690,6 +737,8 @@ class _PhoneAuthScreenState extends State<PhoneAuthScreen>
                                     onTap: () {
                                       setState(() {
                                         _isOtpSent = false;
+                                        _hasError = false;
+                                        _isSuccess = false;
                                         _resendTimer?.cancel();
                                       });
                                     },
@@ -877,30 +926,31 @@ class _PhoneAuthScreenState extends State<PhoneAuthScreen>
                           // ── OTP input ──
                           _animatedItem(
                             3,
-                            Container(
+                            AnimatedContainer(
+                              duration: const Duration(milliseconds: 260),
+                              curve: Curves.easeOutCubic,
                               padding: EdgeInsets.symmetric(
-                                  horizontal: 12.w, vertical: 20.h),
+                                  horizontal: 14.w, vertical: 20.h),
                               decoration: BoxDecoration(
-                                borderRadius:
-                                    BorderRadius.circular(20.r),
-                                color: (isDark
-                                        ? Colors.white
-                                        : Colors.white)
-                                    .withOpacity(
-                                        isDark ? 0.08 : 0.7),
+                                borderRadius: BorderRadius.circular(24.r),
+                                color: isDark
+                                    ? const Color(0xFF141A2E).withValues(alpha: 0.78)
+                                    : Colors.white.withValues(alpha: 0.85),
                                 border: Border.all(
-                                  color: (isDark
-                                          ? Colors.white
-                                          : AppTheme.primaryOrange)
-                                      .withOpacity(0.12),
-                                  width: 1,
+                                  color: (_isSuccess || _hasError)
+                                      ? activeAccent.withValues(alpha: 0.55)
+                                      : (isDark
+                                          ? Colors.white.withValues(alpha: 0.12)
+                                          : AppTheme.primaryOrange.withValues(alpha: 0.16)),
+                                  width: (_isSuccess || _hasError) ? 1.8 : 1.0,
                                 ),
                                 boxShadow: [
                                   BoxShadow(
-                                    color: AppTheme.primaryOrange
-                                        .withOpacity(
-                                            isDark ? 0.05 : 0.08),
-                                    blurRadius: 30,
+                                    color: activeAccent.withValues(
+                                        alpha: (_isSuccess || _hasError)
+                                            ? 0.20
+                                            : (isDark ? 0.06 : 0.10)),
+                                    blurRadius: (_isSuccess || _hasError) ? 32 : 26,
                                     offset: const Offset(0, 10),
                                   ),
                                 ],
@@ -908,6 +958,11 @@ class _PhoneAuthScreenState extends State<PhoneAuthScreen>
                               child: Center(
                                 child: PremiumOtpInput(
                                   onCompleted: _verifyOtp,
+                                  onEdited: () {
+                                    if (_hasError) {
+                                      setState(() => _hasError = false);
+                                    }
+                                  },
                                   hasError: _hasError,
                                   isSuccess: _isSuccess,
                                   isVerifying: _isVerifying,
@@ -1236,7 +1291,9 @@ class _FloatingOrbsPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _FloatingOrbsPainter old) =>
-      old.animationValue != animationValue;
+      old.animationValue != animationValue ||
+      old.primaryColor != primaryColor ||
+      old.isDark != isDark;
 }
 
 // ── Dashed Circle Painter ──
