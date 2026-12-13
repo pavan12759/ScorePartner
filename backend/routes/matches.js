@@ -3,6 +3,13 @@ const { db } = require('../config/firebase');
 const { auth, optionalAuth } = require('../middleware/auth');
 const { body, validationResult } = require('express-validator');
 
+const {
+    extractMatchPlayerStats,
+    applyMatchStats,
+    rollbackMatchStats,
+    recalculateStatsForUser,
+} = require('../services/match-stats-service');
+
 const router = express.Router();
 
 const validate = (req, res, next) => {
@@ -21,6 +28,7 @@ function canManageMatch(userId, matchData) {
 
 function canScoreMatch(userId, matchData) {
     return canManageMatch(userId, matchData) ||
+        matchData.scorerId === userId ||
         listIncludes(matchData.scorerIds, userId) ||
         listIncludes(matchData.scorers, userId);
 }
@@ -104,6 +112,19 @@ router.get('/user/:userId', async (req, res) => {
     } catch (error) {
         console.error('Get user matches error:', error);
         res.status(500).json({ error: 'Server error' });
+    }
+});
+
+// @route   POST /api/matches/recalculate-my-stats
+// @desc    Recalculate authenticated user's career stats from completed matches
+// @access  Private
+router.post('/recalculate-my-stats', auth, async (req, res) => {
+    try {
+        const processedMatches = await recalculateStatsForUser(req.user.uid);
+        res.json({ message: 'Stats recalculated successfully', processedMatches });
+    } catch (error) {
+        console.error('Recalculate stats error:', error);
+        res.status(500).json({ error: error.message || 'Server error' });
     }
 });
 
@@ -252,11 +273,19 @@ router.post('/:id/ball', auth, ballValidation, validate, async (req, res) => {
 });
 
 // @route   PUT /api/matches/:id/complete
-// @desc    Complete a match
+// @desc    Complete a match and update player career stats/badges/stars
 // @access  Private
 router.put('/:id/complete', auth, async (req, res) => {
     try {
-        const { winnerId, winnerName, resultText, manOfTheMatch } = req.body;
+        const {
+            winnerId,
+            winnerName,
+            margin,
+            resultText,
+            manOfMatch,
+            manOfTheMatch,
+            recalculate,
+        } = req.body;
 
         const matchRef = db.collection('matches').doc(req.params.id);
         const matchDoc = await matchRef.get();
@@ -270,168 +299,84 @@ router.put('/:id/complete', auth, async (req, res) => {
             return res.status(403).json({ error: 'Not authorized' });
         }
 
-        await matchRef.update({
-            status: 'completed',
-            result: { winnerId, winnerName, resultText, manOfTheMatch },
-            updatedAt: new Date()
-        });
+        const resolvedWinner = winnerName || matchData.result?.winner || matchData.winnerTeam || '';
+        const resolvedMargin = margin || resultText || matchData.result?.margin || matchData.winningMargin || '';
+        const resolvedMom = manOfMatch || manOfTheMatch || matchData.result?.manOfMatch || matchData.result?.manOfTheMatch || '';
+        const resolvedWinnerId = winnerId !== undefined ? winnerId : (matchData.winnerTeamId ?? null);
 
-        // Update player stats
+        // Preserve full scores/ballByBall already saved by client scoring when status is already completed.
+        if (matchData.status !== 'completed' || !matchData.result) {
+            await matchRef.update({
+                status: 'completed',
+                playState: 'completed',
+                result: {
+                    winner: resolvedWinner,
+                    margin: resolvedMargin,
+                    manOfMatch: resolvedMom,
+                },
+                winnerTeam: resolvedWinner,
+                winnerTeamId: resolvedWinnerId,
+                winningMargin: resolvedMargin,
+                winningMarginField: resolvedMargin,
+                updatedAt: new Date(),
+            });
+        }
+
+        const latestDoc = await matchRef.get();
+        const latestData = latestDoc.data();
+
+        // Update player stats atomically via Admin SDK (bypasses client Firestore lock on stats fields).
+        let updatedPlayerIds = [];
         try {
-            await updatePlayerStats({ ...matchData, id: req.params.id, result: { winnerId, winnerName, resultText, manOfTheMatch } });
+            updatedPlayerIds = await applyMatchStats(
+                { ...latestData, id: req.params.id },
+                { recalculate: Boolean(recalculate) }
+            );
         } catch (statsError) {
             console.error('Error updating player stats:', statsError);
-            // Continue even if stats update fails, as the match is already marked completed
         }
 
         const updatedDoc = await matchRef.get();
         const match = { id: updatedDoc.id, ...updatedDoc.data() };
 
-        // Emit real-time update
         const io = req.app.get('io');
-        io.to(`match-${req.params.id}`).emit('match-completed', match);
+        if (io) {
+            io.to(`match-${req.params.id}`).emit('match-completed', match);
+        }
 
-        console.log(`🏆 Match completed: ${winnerName} won!`);
+        console.log(`🏆 Match completed: ${resolvedWinner || req.params.id} (updated ${updatedPlayerIds.length} players)`);
 
-        res.json({ message: 'Match completed', match });
+        res.json({ message: 'Match completed', match, updatedPlayerIds });
     } catch (error) {
         console.error('Complete match error:', error);
         res.status(500).json({ error: 'Server error' });
     }
 });
 
-/**
- * Extract per-player stats from a match, aggregating across all innings for Test matches.
- */
-function extractMatchPlayerStats(match) {
-    const playersToUpdate = new Map();
-    const momName = match.result?.manOfTheMatch || match.result?.manOfMatch || '';
+// @route   POST /api/matches/:id/rollback-stats
+// @desc    Roll back processed player stats for a match (e.g. undo after completion)
+// @access  Private
+router.post('/:id/rollback-stats', auth, async (req, res) => {
+    try {
+        const matchRef = db.collection('matches').doc(req.params.id);
+        const matchDoc = await matchRef.get();
 
-    const ensurePlayer = (playerId, playerName) => {
-        if (!playersToUpdate.has(playerId)) {
-            playersToUpdate.set(playerId, {
-                batting: { runs: 0, balls: 0, bestInningsScore: 0 },
-                bowling: { wickets: 0, runs: 0, balls: 0, bestWickets: 0, bestRuns: 0 },
-                isMOM: Boolean(momName && momName === playerName)
-            });
+        if (!matchDoc.exists) {
+            return res.status(404).json({ error: 'Match not found' });
         }
-        return playersToUpdate.get(playerId);
-    };
 
-    const allBatters = [];
-    const allBowlers = [];
+        const matchData = matchDoc.data();
+        if (!canScoreMatch(req.user.uid, matchData)) {
+            return res.status(403).json({ error: 'Not authorized' });
+        }
 
-    if (match.matchFormat === 'Test' && Array.isArray(match.testInnings) && match.testInnings.length > 0) {
-        match.testInnings.forEach(inn => {
-            allBatters.push(...(inn?.score?.batters || []));
-            allBowlers.push(...(inn?.bowlers || []));
-        });
-    } else if (match.matchFormat === 'Test') {
-        allBatters.push(
-            ...(match.team1FirstInningsScore?.batters || []),
-            ...(match.team2FirstInningsScore?.batters || []),
-            ...(match.team1Score?.batters || []),
-            ...(match.team2Score?.batters || [])
-        );
-        allBowlers.push(
-            ...(match.team1FirstInningsScore?.bowlers || []),
-            ...(match.team2FirstInningsScore?.bowlers || []),
-            ...(match.team1Score?.bowlers || []),
-            ...(match.team2Score?.bowlers || [])
-        );
-    } else {
-        allBatters.push(
-            ...(match.team1Score?.batters || []),
-            ...(match.team2Score?.batters || [])
-        );
-        allBowlers.push(
-            ...(match.team1Score?.bowlers || []),
-            ...(match.team2Score?.bowlers || [])
-        );
+        await rollbackMatchStats(req.params.id, matchData);
+        res.json({ message: 'Match stats rolled back' });
+    } catch (error) {
+        console.error('Rollback stats error:', error);
+        res.status(500).json({ error: 'Server error' });
     }
-
-    allBatters.forEach(b => {
-        if (!b.playerId || !b.playerName || b.playerId.startsWith('p_')) return;
-        const stats = ensurePlayer(b.playerId, b.playerName);
-        const innRuns = b.runs || 0;
-        stats.batting.runs += innRuns;
-        stats.batting.balls += b.balls || 0;
-        stats.batting.bestInningsScore = Math.max(stats.batting.bestInningsScore, innRuns);
-    });
-
-    allBowlers.forEach(b => {
-        if (!b.playerId || !b.playerName || b.playerId.startsWith('p_')) return;
-        const stats = ensurePlayer(b.playerId, b.playerName);
-        const innWkts = b.wickets || 0;
-        const innRuns = b.runs || 0;
-        stats.bowling.wickets += innWkts;
-        stats.bowling.runs += innRuns;
-        stats.bowling.balls += ((Number(b.overs) || 0) * 6) + (Number(b.balls) || 0);
-        if (
-            innWkts > stats.bowling.bestWickets ||
-            (innWkts === stats.bowling.bestWickets && innRuns < stats.bowling.bestRuns && innWkts > 0)
-        ) {
-            stats.bowling.bestWickets = innWkts;
-            stats.bowling.bestRuns = innRuns;
-        }
-    });
-
-    return playersToUpdate;
-}
-
-/**
- * Helper to update player stats when match completes
- */
-async function updatePlayerStats(match) {
-    const ballType = match.matchType && match.matchType.toLowerCase().includes('tennis') ? 'tennis' : 'leather';
-    const playersToUpdate = extractMatchPlayerStats(match);
-
-    const updateField = ballType === 'tennis' ? 'tennisBallStats' : 'leatherBallStats';
-
-    for (const [playerId, matchStats] of playersToUpdate.entries()) {
-        try {
-            const userRef = db.collection('users').doc(playerId);
-            const userDoc = await userRef.get();
-            if (!userDoc.exists) continue;
-
-            const userData = userDoc.data();
-            const currentStats = userData[updateField] || {
-                matches: 0, runs: 0, wickets: 0, strikeRate: 0, economy: 0,
-                bestScore: 0, bestBowling: '0/0', manOfMatches: 0, tournamentWins: 0
-            };
-
-            const newStats = {
-                ...currentStats,
-                matches: (currentStats.matches || 0) + 1,
-                runs: (currentStats.runs || 0) + matchStats.batting.runs,
-                wickets: (currentStats.wickets || 0) + matchStats.bowling.wickets,
-                manOfMatches: (currentStats.manOfMatches || 0) + (matchStats.isMOM ? 1 : 0),
-                bestScore: Math.max(currentStats.bestScore || 0, matchStats.batting.bestInningsScore),
-            };
-
-            const [bestW, bestR] = (currentStats.bestBowling || '0/0').split('/').map(num => parseInt(num) || 0);
-            const matchBestW = matchStats.bowling.bestWickets;
-            const matchBestR = matchStats.bowling.bestRuns;
-            if (matchBestW > bestW || (matchBestW === bestW && matchBestR < bestR)) {
-                newStats.bestBowling = `${matchBestW}/${matchBestR}`;
-            }
-
-            const totalBallsBatted = (currentStats.totalBallsBatted || 0) + matchStats.batting.balls;
-            newStats.totalBallsBatted = totalBallsBatted;
-            newStats.strikeRate = totalBallsBatted > 0 ? (newStats.runs / totalBallsBatted) * 100 : 0;
-
-            const totalBallsBowled = (currentStats.totalBallsBowled || 0) + matchStats.bowling.balls;
-            newStats.totalBallsBowled = totalBallsBowled;
-            const totalOversBowled = totalBallsBowled / 6;
-            newStats.totalRunsConceded = (currentStats.totalRunsConceded || 0) + matchStats.bowling.runs;
-            newStats.economy = totalOversBowled > 0 ? newStats.totalRunsConceded / totalOversBowled : 0;
-
-            await userRef.update({ [updateField]: newStats });
-        } catch (err) {
-            console.error(`Error updating user ${playerId} stats:`, err);
-        }
-    }
-}
+});
 
 router.extractMatchPlayerStats = extractMatchPlayerStats;
 
@@ -446,8 +391,13 @@ router.delete('/:id', auth, async (req, res) => {
             return res.status(404).json({ error: 'Match not found' });
         }
 
-        if (!canManageMatch(req.user.uid, matchDoc.data())) {
+        const matchData = matchDoc.data();
+        if (!canManageMatch(req.user.uid, matchData)) {
             return res.status(403).json({ error: 'Not authorized' });
+        }
+
+        if (matchData.status === 'completed') {
+            await rollbackMatchStats(req.params.id, matchData);
         }
 
         await db.collection('matches').doc(req.params.id).delete();

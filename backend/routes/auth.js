@@ -91,8 +91,8 @@ const buildNewUserDocument = ({
         achievements: [],
         tournamentIds: [],
         stars: 0,
-        rankTitle: 'Bal Yoddha',
-        unlockedTitles: ['Bal Yoddha'],
+        rankTitle: 'Gully Player',
+        unlockedTitles: ['Gully Player'],
     };
     if (password !== undefined) {
         doc.password = password;

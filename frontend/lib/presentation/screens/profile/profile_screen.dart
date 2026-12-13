@@ -822,7 +822,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
   // Calculate player rating like FIFA (0-99 scale)
   int _calculatePlayerRating(UserModel user) {
-    final stats = user.tennisBallStats;
+    final stats = user.combinedStats;
     int rating = 50; // Base rating
     
     // Add points based on matches played
@@ -844,7 +844,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
   // Get form color based on recent performance
   Color _getFormColor(UserModel user) {
-    final stats = user.tennisBallStats;
+    final stats = user.combinedStats;
     if (stats.strikeRate > 120 || stats.manOfMatches > 2) {
       return const Color(0xFF2ECC71); // Hot form - Green
     } else if (stats.strikeRate > 80) {
@@ -856,7 +856,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
   // Get form icon
   IconData _getFormIcon(UserModel user) {
-    final stats = user.tennisBallStats;
+    final stats = user.combinedStats;
     if (stats.strikeRate > 120 || stats.manOfMatches > 2) {
       return Icons.local_fire_department;
     } else if (stats.strikeRate > 80) {
@@ -868,7 +868,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
   // Get form text
   String _getFormText(UserModel user) {
-    final stats = user.tennisBallStats;
+    final stats = user.combinedStats;
     if (stats.strikeRate > 120 || stats.manOfMatches > 2) {
       return 'HOT';
     } else if (stats.strikeRate > 80) {
@@ -1445,7 +1445,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
   }
 
   Widget _buildQuickStats(UserModel user) {
-    final stats = user.tennisBallStats;
+    final stats = user.combinedStats;
     return Container(
       margin: EdgeInsets.all(16.w),
       padding: EdgeInsets.all(20.w),
@@ -1721,9 +1721,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
           // Fielding Stats
           _buildStatsCategory('Fielding Stats', Icons.catching_pokemon, [
-            _buildStatRow('Catches', '${(stats.matches * 0.8).round()}'),
-            _buildStatRow('Stumpings', '${(stats.matches * 0.1).round()}'),
-            _buildStatRow('Run Outs', '${(stats.matches * 0.2).round()}'),
+            _buildStatRow('Catches', '${stats.catches}'),
+            _buildStatRow('Stumpings', '${stats.stumpings}'),
+            _buildStatRow('Run Outs', '${stats.runOuts}'),
           ]),
 
           SizedBox(height: 24.h),
@@ -1732,7 +1732,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
           _buildStatsCategory('Achievements', Icons.emoji_events, [
             _buildStatRow('Man of Match', '${stats.manOfMatches}', highlight: true),
             _buildStatRow('Tournament Wins', '${stats.tournamentWins}', highlight: true),
-            _buildStatRow('Best Performance', '${stats.bestScore} runs & ${stats.wickets > 0 ? '${(stats.wickets / stats.matches).toStringAsFixed(1)} wkt/match' : 'batting'}'),
+            _buildStatRow('Best Performance', '${stats.bestScore} runs & ${stats.matches > 0 && stats.wickets > 0 ? '${(stats.wickets / stats.matches).toStringAsFixed(1)} wkt/match' : 'batting'}'),
           ]),
         ],
       ),

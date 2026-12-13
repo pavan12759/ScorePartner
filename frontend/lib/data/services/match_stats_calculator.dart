@@ -64,12 +64,12 @@ class MatchStatsCalculator {
     if (match.matchFormat == 'Test') {
       for (final inn in TestMatchEngine.resolveInnings(match)) {
         for (final b in inn.score.batters) {
-          if (b.playerId.isEmpty || b.playerId.startsWith('p_')) continue;
+          if (b.playerId.isEmpty) continue;
           final p = getPerf(b.playerId, b.playerName);
           performances[b.playerId] = _updateWithBatting(p, b);
         }
         for (final bw in inn.bowlers) {
-          if (bw.playerId.isEmpty || bw.playerId.startsWith('p_')) continue;
+          if (bw.playerId.isEmpty) continue;
           final p = getPerf(bw.playerId, bw.playerName);
           performances[bw.playerId] = _updateWithBowling(p, bw);
         }
@@ -77,7 +77,7 @@ class MatchStatsCalculator {
     } else {
       // Process Team 1 Batters
       for (var b in match.team1Score.batters) {
-        if (b.playerId.isEmpty || b.playerId.startsWith('p_')) continue;
+        if (b.playerId.isEmpty) continue;
         final p = getPerf(b.playerId, b.playerName);
         performances[b.playerId] = _updateWithBatting(p, b);
       }

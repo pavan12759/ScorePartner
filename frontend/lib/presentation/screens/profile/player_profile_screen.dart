@@ -156,7 +156,7 @@ class _PlayerProfileScreenState extends State<PlayerProfileScreen> {
   }
 
   int _calculatePlayerRating(UserModel user) {
-    final stats = user.tennisBallStats;
+    final stats = user.combinedStats;
     int rating = 50;
     rating += (stats.matches * 2).clamp(0, 20);
     rating += (stats.runs ~/ 50).clamp(0, 15);
@@ -488,7 +488,7 @@ class _PlayerProfileScreenState extends State<PlayerProfileScreen> {
                   );
                 }),
                 Container(width: 1.w, height: 35.h, color: ThemeHelper.of(context).dividerColor!),
-                _buildFollowerItem('${player.tennisBallStats.matches}', 'MATCHES', onTap: null),
+                _buildFollowerItem('${player.combinedStats.matches}', 'MATCHES', onTap: null),
               ],
             ),
           ),
@@ -740,7 +740,7 @@ class _PlayerProfileScreenState extends State<PlayerProfileScreen> {
   }
 
   Widget _buildQuickStats(UserModel player) {
-    final stats = player.tennisBallStats;
+    final stats = player.combinedStats;
     return Container(
       margin: EdgeInsets.symmetric(horizontal: 16.w),
       padding: EdgeInsets.all(16.w),
@@ -845,9 +845,9 @@ class _PlayerProfileScreenState extends State<PlayerProfileScreen> {
 
           // Fielding Stats
           _buildStatsCategory('Fielding Stats', Icons.catching_pokemon, [
-            _buildStatRow('Catches', '${(stats.matches * 0.8).round()}'),
-            _buildStatRow('Stumpings', '${(stats.matches * 0.1).round()}'),
-            _buildStatRow('Run Outs', '${(stats.matches * 0.2).round()}'),
+            _buildStatRow('Catches', '${stats.catches}'),
+            _buildStatRow('Stumpings', '${stats.stumpings}'),
+            _buildStatRow('Run Outs', '${stats.runOuts}'),
           ]),
 
           SizedBox(height: 24.h),
@@ -856,7 +856,7 @@ class _PlayerProfileScreenState extends State<PlayerProfileScreen> {
           _buildStatsCategory('Achievements', Icons.emoji_events, [
             _buildStatRow('Man of Match', '${stats.manOfMatches}', highlight: true),
             _buildStatRow('Tournament Wins', '${stats.tournamentWins}', highlight: true),
-            _buildStatRow('Best Performance', '${stats.bestScore} runs & ${stats.wickets > 0 ? '${(stats.wickets / stats.matches).toStringAsFixed(1)} wkt/match' : 'batting'}'),
+            _buildStatRow('Best Performance', '${stats.bestScore} runs & ${stats.matches > 0 && stats.wickets > 0 ? '${(stats.wickets / stats.matches).toStringAsFixed(1)} wkt/match' : 'batting'}'),
           ]),
         ],
       ),

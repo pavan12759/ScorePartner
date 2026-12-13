@@ -1155,6 +1155,10 @@ class ScoringProvider extends ChangeNotifier {
 
       // Update Firebase with previous state
       await _dataService.updateMatch(match.id, updateData);
+
+      if (match.status == 'completed') {
+        await _statsService.rollbackMatchStats(match.id);
+      }
       
       _commentaryService.speakEvent('Ball undone', 0);
       
@@ -1209,9 +1213,9 @@ class ScoringProvider extends ChangeNotifier {
       // Push to Firebase
       await _dataService.updateMatch(match.id, updateData);
       
-      // Optionally notify stats service to re-process if match is completed
+      // Re-process stats on backend if match is already completed
       if (recalculatedMatch.status == 'completed') {
-        await _statsService.processMatchCompletion(recalculatedMatch);
+        await _statsService.processMatchCompletion(recalculatedMatch, recalculate: true);
       }
 
       _commentaryService.speakEvent('Ball history updated', 0);
@@ -1254,6 +1258,9 @@ class ScoringProvider extends ChangeNotifier {
       };
 
       await _dataService.updateMatch(match.id, updateData);
+      if (recalculatedMatch.status == 'completed') {
+        await _statsService.processMatchCompletion(recalculatedMatch, recalculate: true);
+      }
       _commentaryService.speakEvent('Scores synced with history', 0);
     } catch (e) {
       _errorMessage = e.toString();

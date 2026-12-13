@@ -45,6 +45,9 @@ class UserModel {
 
   String get id => uid;
 
+  /// Combined career stats across Tennis and Leather formats.
+  PlayerStats get combinedStats => tennisBallStats.combineWith(leatherBallStats);
+
   const UserModel({
     required this.uid,
     this.email = '',
@@ -71,8 +74,8 @@ class UserModel {
     this.achievements = const [],
     this.tournamentIds = const [],
     this.stars = 0,
-    this.rankTitle = 'Bal Yoddha',
-    this.unlockedTitles = const ['Bal Yoddha'],
+    this.rankTitle = 'Gully Player',
+    this.unlockedTitles = const ['Gully Player'],
   });
 
   factory UserModel.fromMap(Map<String, dynamic> data) {
@@ -104,8 +107,8 @@ class UserModel {
           .toList() ?? [],
       tournamentIds: List<String>.from(data['tournamentIds'] ?? []),
       stars: (data['stars'] as num?)?.toInt() ?? 0,
-      rankTitle: data['rankTitle'] ?? 'Bal Yoddha',
-      unlockedTitles: List<String>.from(data['unlockedTitles'] ?? ['Bal Yoddha']),
+      rankTitle: data['rankTitle'] ?? 'Gully Player',
+      unlockedTitles: List<String>.from(data['unlockedTitles'] ?? ['Gully Player']),
     );
   }
 
@@ -278,30 +281,112 @@ class PlayerStats {
     this.directHits = 0,
   });
 
+  static int _asInt(dynamic value) {
+    if (value is int) return value;
+    if (value is num) return value.toInt();
+    if (value is String) return int.tryParse(value) ?? 0;
+    return 0;
+  }
+
+  static int _pickCount(dynamic primary, dynamic legacy) {
+    final p = _asInt(primary);
+    if (p > 0) return p;
+    final l = _asInt(legacy);
+    return l > 0 ? l : p;
+  }
+
+  static double _asDouble(dynamic value) {
+    if (value is double) return value;
+    if (value is num) return value.toDouble();
+    if (value is String) return double.tryParse(value) ?? 0.0;
+    return 0.0;
+  }
+
+  static String _betterBowling(String a, String b) {
+    if (b.isEmpty || b == '0/0') return a.isEmpty ? '0/0' : a;
+    if (a.isEmpty || a == '0/0') return b;
+    final partsA = a.split('/');
+    final partsB = b.split('/');
+    final wA = partsA.isNotEmpty ? (int.tryParse(partsA[0]) ?? 0) : 0;
+    final rA = partsA.length > 1 ? (int.tryParse(partsA[1]) ?? 0) : 0;
+    final wB = partsB.isNotEmpty ? (int.tryParse(partsB[0]) ?? 0) : 0;
+    final rB = partsB.length > 1 ? (int.tryParse(partsB[1]) ?? 0) : 0;
+    if (wA != wB) return wA > wB ? a : b;
+    return rA <= rB ? a : b;
+  }
+
+  PlayerStats combineWith(PlayerStats other) {
+    final totalMatches = matches + other.matches;
+    final totalRuns = runs + other.runs;
+    final totalWickets = wickets + other.wickets;
+    final totalBalls = balls + other.balls;
+    final totalBallsBowled = ballsBowled + other.ballsBowled;
+    final totalRunsConceded = runsConceded + other.runsConceded;
+
+    final combinedStrikeRate = totalBalls > 0
+        ? (totalRuns * 100.0) / totalBalls
+        : (other.matches == 0
+            ? strikeRate
+            : (matches == 0
+                ? other.strikeRate
+                : (strikeRate + other.strikeRate) / 2.0));
+
+    final combinedEconomy = totalBallsBowled > 0
+        ? (totalRunsConceded * 6.0) / totalBallsBowled
+        : (other.matches == 0
+            ? economy
+            : (matches == 0 ? other.economy : (economy + other.economy) / 2.0));
+
+    return PlayerStats(
+      matches: totalMatches,
+      runs: totalRuns,
+      wickets: totalWickets,
+      strikeRate: combinedStrikeRate,
+      economy: combinedEconomy,
+      bestScore: bestScore >= other.bestScore ? bestScore : other.bestScore,
+      bestBowling: _betterBowling(bestBowling, other.bestBowling),
+      manOfMatches: manOfMatches + other.manOfMatches,
+      tournamentWins: tournamentWins + other.tournamentWins,
+      balls: totalBalls,
+      ballsBowled: totalBallsBowled,
+      runsConceded: totalRunsConceded,
+      fours: fours + other.fours,
+      sixes: sixes + other.sixes,
+      fifties: fifties + other.fifties,
+      hundreds: hundreds + other.hundreds,
+      ducks: ducks + other.ducks,
+      fiveWickets: fiveWickets + other.fiveWickets,
+      catches: catches + other.catches,
+      runOuts: runOuts + other.runOuts,
+      stumpings: stumpings + other.stumpings,
+      directHits: directHits + other.directHits,
+    );
+  }
+
   factory PlayerStats.fromMap(Map<String, dynamic> data) {
     return PlayerStats(
-      matches: data['matches'] ?? 0,
-      runs: data['runs'] ?? 0,
-      wickets: data['wickets'] ?? 0,
-      strikeRate: (data['strikeRate'] ?? 0.0).toDouble(),
-      economy: (data['economy'] ?? 0.0).toDouble(),
-      bestScore: data['bestScore'] ?? 0,
-      bestBowling: data['bestBowling'] ?? '0/0',
-      manOfMatches: data['manOfMatches'] ?? 0,
-      tournamentWins: data['tournamentWins'] ?? 0,
-      balls: data['balls'] ?? 0,
-      ballsBowled: data['ballsBowled'] ?? 0,
-      runsConceded: data['runsConceded'] ?? 0,
-      fours: data['fours'] ?? 0,
-      sixes: data['sixes'] ?? 0,
-      fifties: data['fifties'] ?? 0,
-      hundreds: data['hundreds'] ?? 0,
-      ducks: data['ducks'] ?? 0,
-      fiveWickets: data['fiveWickets'] ?? 0,
-      catches: data['catches'] ?? 0,
-      runOuts: data['runOuts'] ?? 0,
-      stumpings: data['stumpings'] ?? 0,
-      directHits: data['directHits'] ?? 0,
+      matches: _asInt(data['matches']),
+      runs: _asInt(data['runs']),
+      wickets: _asInt(data['wickets']),
+      strikeRate: _asDouble(data['strikeRate']),
+      economy: _asDouble(data['economy']),
+      bestScore: _asInt(data['bestScore']),
+      bestBowling: (data['bestBowling'] ?? '0/0').toString(),
+      manOfMatches: _asInt(data['manOfMatches']),
+      tournamentWins: _asInt(data['tournamentWins']),
+      balls: _pickCount(data['balls'], data['totalBallsBatted']),
+      ballsBowled: _pickCount(data['ballsBowled'], data['totalBallsBowled']),
+      runsConceded: _pickCount(data['runsConceded'], data['totalRunsConceded']),
+      fours: _asInt(data['fours']),
+      sixes: _asInt(data['sixes']),
+      fifties: _asInt(data['fifties']),
+      hundreds: _asInt(data['hundreds']),
+      ducks: _asInt(data['ducks']),
+      fiveWickets: _asInt(data['fiveWickets']),
+      catches: _asInt(data['catches']),
+      runOuts: _asInt(data['runOuts']),
+      stumpings: _asInt(data['stumpings']),
+      directHits: _asInt(data['directHits']),
     );
   }
 

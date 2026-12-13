@@ -15,6 +15,7 @@ import '../../core/theme/app_theme.dart';
 import '../../data/models/achievement_model.dart';
 import '../../data/models/match_model.dart';
 import '../../data/services/firebase_data_service.dart';
+import '../../data/services/api_service.dart';
 import '../../data/services/test_match_engine.dart';
 import 'mvp_calculator_widget.dart';
 import 'player_avatar_widget.dart';
@@ -1526,11 +1527,11 @@ class _KeyMomentPosterDialogState extends State<KeyMomentPosterDialog> {
         },
       );
 
-      final docRef = FirebaseFirestore.instance.collection('users').doc(targetUid);
-      await docRef.set({
-        'achievements': FieldValue.arrayUnion([ach.toMap()]),
-        'lastActiveAt': FieldValue.serverTimestamp(),
-      }, SetOptions(merge: true));
+      await ApiService.instance.addPlayerAchievements(
+        targetUid,
+        [ach.toMap()],
+        matchId: widget.poster.matchId,
+      );
 
       if (!silent && mounted) {
         ScaffoldMessenger.of(context).showSnackBar(

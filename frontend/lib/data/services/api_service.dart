@@ -74,26 +74,27 @@ class ApiService {
   /// Check if authenticated
   bool get isAuthenticated => _authToken != null;
 
-  /// Get headers for requests
-  Map<String, String> get _headers {
-    final headers = {
+  Future<Map<String, String>> _getHeadersAsync({bool forceRefresh = false}) async {
+    final headers = <String, String>{
       'Content-Type': 'application/json',
     };
+
+    final firebaseUser = FirebaseAuth.instance.currentUser;
+    if (firebaseUser != null) {
+      try {
+        final idToken = await firebaseUser.getIdToken(forceRefresh);
+        if (idToken != null && idToken.isNotEmpty) {
+          _authToken = idToken;
+          headers['Authorization'] = 'Bearer $idToken';
+          return headers;
+        }
+      } catch (e) {
+        debugPrint('⚠️ Failed to get Firebase ID token: $e');
+      }
+    }
+
     if (_authToken != null) {
       headers['Authorization'] = 'Bearer $_authToken';
-    }
-    return headers;
-  }
-
-  Future<Map<String, String>> get _headersAsync async {
-    final headers = Map<String, String>.from(_headers);
-    if (_authToken == null) {
-      try {
-        final idToken = await FirebaseAuth.instance.currentUser?.getIdToken();
-        if (idToken != null) {
-          headers['Authorization'] = 'Bearer $idToken';
-        }
-      } catch (_) {}
     }
     return headers;
   }
@@ -129,8 +130,10 @@ class ApiService {
     String endpoint,
     Future<http.Response> Function(Uri uri, Map<String, String> headers) call, {
     bool allowRediscover = true,
+    bool allowAuthRetry = true,
+    bool forceRefreshToken = false,
   }) async {
-    final headers = await _headersAsync;
+    final headers = await _getHeadersAsync(forceRefresh: forceRefreshToken);
     final hadCachedUrl = _workingBaseUrl != null;
     var candidates = _candidateBaseUrls;
 
@@ -159,7 +162,19 @@ class ApiService {
         ).timeout(const Duration(seconds: 45));
         _workingBaseUrl = baseUrl;
         return _handleResponse(response);
-      } on ApiException {
+      } on ApiException catch (e) {
+        if (e.statusCode == 401 &&
+            allowAuthRetry &&
+            FirebaseAuth.instance.currentUser != null) {
+          return _send(
+            method,
+            endpoint,
+            call,
+            allowRediscover: allowRediscover,
+            allowAuthRetry: false,
+            forceRefreshToken: true,
+          );
+        }
         rethrow;
       } catch (e) {
         if (_workingBaseUrl == baseUrl) {
@@ -172,7 +187,14 @@ class ApiService {
 
     // Retry once with fresh candidate discovery if a cached URL went stale (e.g. network switch).
     if (hadCachedUrl && allowRediscover) {
-      return _send(method, endpoint, call, allowRediscover: false);
+      return _send(
+        method,
+        endpoint,
+        call,
+        allowRediscover: false,
+        allowAuthRetry: allowAuthRetry,
+        forceRefreshToken: forceRefreshToken,
+      );
     }
 
     debugPrint('❌ $method $endpoint error: $lastError');
@@ -344,9 +366,32 @@ class ApiService {
     return post('/matches/$matchId/ball', ballEvent);
   }
 
-  /// Complete match
+  /// Complete match and update player stats via backend
   Future<Map<String, dynamic>> completeMatch(String matchId, Map<String, dynamic> result) async {
     return put('/matches/$matchId/complete', result);
+  }
+
+  /// Roll back processed player stats for a match (undo/delete)
+  Future<Map<String, dynamic>> rollbackMatchStats(String matchId) async {
+    return post('/matches/$matchId/rollback-stats', {});
+  }
+
+  /// Recalculate current authenticated user's career stats from completed matches
+  Future<Map<String, dynamic>> recalculateMyStats() async {
+    return post('/matches/recalculate-my-stats', {});
+  }
+
+  /// Append achievement badges via backend Admin SDK
+  Future<Map<String, dynamic>> addPlayerAchievements(
+    String targetUserId,
+    List<Map<String, dynamic>> achievements, {
+    String? matchId,
+  }) async {
+    return post('/users/achievements', {
+      'targetUserId': targetUserId,
+      'achievements': achievements,
+      if (matchId != null && matchId.isNotEmpty) 'matchId': matchId,
+    });
   }
 
   /// Delete match

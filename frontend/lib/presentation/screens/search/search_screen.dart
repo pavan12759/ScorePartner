@@ -507,7 +507,7 @@ class _SearchScreenState extends State<SearchScreen> with SingleTickerProviderSt
                 Column(
                   children: [
                     Text(
-                      '${player.tennisBallStats.matches}',
+                      '${player.combinedStats.matches}',
                       style: TextStyle(
                         color: AppTheme.primaryOrange,
                         fontWeight: FontWeight.bold,

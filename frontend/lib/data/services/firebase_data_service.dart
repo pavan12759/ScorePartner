@@ -935,25 +935,24 @@ class FirebaseDataService {
     }
   }
 
-  /// Add achievements to user profile
-  Future<void> addAchievements(String userId, List<PlayerAchievement> achievements) async {
+  /// Add achievements to user profile via backend Admin SDK
+  Future<void> addAchievements(
+    String userId,
+    List<PlayerAchievement> achievements, {
+    String? matchId,
+  }) async {
     if (userId.isEmpty || userId.startsWith('p_') || userId.startsWith('manual_')) {
-       debugPrint('ℹ️ Skipping achievements update for manual/unregistered player $userId');
-       return;
+      debugPrint('ℹ️ Skipping achievements update for manual/unregistered player $userId');
+      return;
     }
 
     try {
-      final docRef = _db.collection('users').doc(userId);
-      
-      // Convert achievements to map
       final achievementsList = achievements.map((a) => a.toMap()).toList();
-      
-      // Use arrayUnion to add to list
-      await docRef.update({
-        'achievements': FieldValue.arrayUnion(achievementsList),
-        'lastActiveAt': FieldValue.serverTimestamp(),
-      });
-      
+      await ApiService.instance.addPlayerAchievements(
+        userId,
+        achievementsList,
+        matchId: matchId,
+      );
       debugPrint('✅ Added ${achievements.length} achievements for user $userId');
     } catch (e) {
       debugPrint('❌ Error adding achievements: $e');
@@ -1902,42 +1901,11 @@ class FirebaseDataService {
 
       if (match.status == 'completed') {
         debugPrint('🔄 Rolling back stats for completed match: $matchId');
-        // 1. Rollback player performances
-        final performances = MatchStatsCalculator.calculateAllPerformances(match);
-        for (var perf in performances) {
-          String resolvedId = perf.playerId;
-          if (resolvedId.startsWith('SPP')) {
-            final userDoc = await getUserBySppId(resolvedId);
-            if (userDoc != null) {
-              resolvedId = userDoc.uid;
-            }
-          }
-          final finalPerf = MatchPerformance(
-            playerId: resolvedId,
-            playerName: perf.playerName,
-            matchId: perf.matchId,
-            ballType: perf.ballType,
-            runsScored: perf.runsScored,
-            ballsFaced: perf.ballsFaced,
-            fours: perf.fours,
-            sixes: perf.sixes,
-            isOut: perf.isOut,
-            isDuck: perf.isDuck,
-            isFifty: perf.isFifty,
-            isHundred: perf.isHundred,
-            wickets: perf.wickets,
-            runsConceded: perf.runsConceded,
-            ballsBowled: perf.ballsBowled,
-            isFiveWicketHaul: perf.isFiveWicketHaul,
-            catches: perf.catches,
-            runOuts: perf.runOuts,
-            stumpings: perf.stumpings,
-            isManOfMatch: perf.isManOfMatch,
-            isWinner: perf.isWinner,
-            playedAt: perf.playedAt,
-            directHits: perf.directHits,
-          );
-          await rollbackMatchPerformanceAtomic(finalPerf);
+        // 1. Rollback player performances via backend Admin SDK
+        try {
+          await ApiService.instance.rollbackMatchStats(matchId);
+        } catch (e) {
+          debugPrint('⚠️ Backend stats rollback failed for $matchId: $e');
         }
         
         // 2. Recalculate Team Stats
@@ -3669,10 +3637,12 @@ class FirebaseDataService {
             badgeIcon: _getEmojiForHighlightType(highlight.type),
           );
 
-          // Add to player achievements
-          await _db.collection(usersCollection).doc(actualPlayerId).update({
-            'achievements': FieldValue.arrayUnion([ach.toMap()]),
-          });
+          // Add to player achievements via backend Admin SDK
+          await ApiService.instance.addPlayerAchievements(
+            actualPlayerId,
+            [ach.toMap()],
+            matchId: matchId,
+          );
           debugPrint('✅ Added badge ${highlight.title} to player $actualPlayerId achievements');
 
           // Notify the player

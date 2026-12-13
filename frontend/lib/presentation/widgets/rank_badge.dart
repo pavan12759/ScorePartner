@@ -1,4 +1,4 @@
-﻿import 'package:flutter/material.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import '../../data/services/star_calculator.dart';
 
@@ -117,7 +117,9 @@ class _RankBadgeState extends State<RankBadge> with SingleTickerProviderStateMix
     final progress = StarCalculator.getRankProgress(widget.stars);
 
     // Find the latest epic title (not a rank title)
-    final epicTitles = widget.unlockedTitles.where((t) => 
+    final epicTitles = widget.unlockedTitles.where((t) =>
+      t.isNotEmpty &&
+      t != 'Bal Yoddha' &&
       !StarCalculator.ranks.any((r) => r['title'] == t)
     ).toList();
     final latestEpicTitle = epicTitles.isNotEmpty ? epicTitles.last : null;

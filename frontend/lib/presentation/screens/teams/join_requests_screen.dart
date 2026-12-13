@@ -308,7 +308,7 @@ class _JoinRequestsScreenState extends State<JoinRequestsScreen> {
                 }
 
                 final user = userSnap.data!;
-                final stats = user.tennisBallStats;
+                final stats = user.combinedStats;
 
                 return Container(
                   padding: EdgeInsets.all(10.w),

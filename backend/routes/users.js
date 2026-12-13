@@ -1,6 +1,7 @@
 const express = require('express');
 const rateLimit = require('express-rate-limit');
 const { db } = require('../config/firebase');
+const { FieldValue } = require('firebase-admin/firestore');
 const { auth } = require('../middleware/auth');
 
 const router = express.Router();
@@ -227,6 +228,70 @@ router.get('/search/:query', async (req, res) => {
         res.json({ users });
     } catch (error) {
         console.error('Search users error:', error);
+        res.status(500).json({ error: 'Server error' });
+    }
+});
+
+// @route   POST /api/users/achievements
+// @desc    Safely append achievements/highlights to a user profile via Admin SDK
+// @access  Private
+router.post('/achievements', auth, async (req, res) => {
+    try {
+        const targetUserId = req.body.targetUserId || req.user.uid;
+        const matchId = req.body.matchId || null;
+        const incoming = Array.isArray(req.body.achievements) ? req.body.achievements : [];
+
+        if (!targetUserId || incoming.length === 0) {
+            return res.status(400).json({ error: 'targetUserId and achievements are required' });
+        }
+
+        if (targetUserId !== req.user.uid) {
+            if (!matchId) {
+                return res.status(403).json({ error: 'Not authorized to update another user achievements' });
+            }
+            const matchDoc = await db.collection('matches').doc(matchId).get();
+            if (!matchDoc.exists) {
+                return res.status(404).json({ error: 'Match not found' });
+            }
+            const m = matchDoc.data() || {};
+            const uid = req.user.uid;
+            const allowed =
+                m.createdBy === uid ||
+                m.scorerId === uid ||
+                (Array.isArray(m.adminIds) && m.adminIds.includes(uid)) ||
+                (Array.isArray(m.scorerIds) && m.scorerIds.includes(uid)) ||
+                (Array.isArray(m.scorers) && m.scorers.includes(uid));
+            if (!allowed) {
+                return res.status(403).json({ error: 'Not authorized for this match' });
+            }
+        }
+
+        const userRef = db.collection('users').doc(targetUserId);
+        const userDoc = await userRef.get();
+        if (!userDoc.exists) {
+            return res.status(404).json({ error: 'User not found' });
+        }
+
+        const sanitized = incoming
+            .slice(0, 20)
+            .filter((a) => a && typeof a === 'object' && a.id && a.title)
+            .map((a) => ({
+                ...a,
+                earnedAt: a.earnedAt || new Date().toISOString(),
+            }));
+
+        if (sanitized.length === 0) {
+            return res.status(400).json({ error: 'No valid achievement objects provided' });
+        }
+
+        await userRef.update({
+            achievements: FieldValue.arrayUnion(...sanitized),
+            lastActiveAt: new Date(),
+        });
+
+        res.json({ message: 'Achievements updated', addedCount: sanitized.length });
+    } catch (error) {
+        console.error('Add achievements error:', error);
         res.status(500).json({ error: 'Server error' });
     }
 });

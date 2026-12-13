@@ -138,7 +138,7 @@ class ProfileScreen extends StatelessWidget {
             ),
             _buildAchievementRow(
               'Highest Score',
-              '${user.tennisBallStats.bestScore}',
+              '${user.combinedStats.bestScore}',
             ),
 
             SizedBox(height: 32.h),
