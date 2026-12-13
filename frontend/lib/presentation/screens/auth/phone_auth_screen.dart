@@ -7,6 +7,7 @@ import '../../../core/theme/app_theme.dart';
 import '../../providers/auth_provider.dart';
 import '../main/main_navigation.dart';
 import 'user_onboarding_screen.dart';
+import '../../widgets/auth/otp_cricket_icons.dart';
 import '../../widgets/auth/premium_otp_input.dart';
 
 /// Phone authentication screen with premium aesthetics & animations
@@ -298,18 +299,36 @@ class _PhoneAuthScreenState extends State<PhoneAuthScreen>
             : (_hasError ? const Color(0xFFFF3B5C) : AppTheme.primaryOrange))
         : AppTheme.primaryOrange;
 
-    final IconData heroIcon = !_isOtpSent
-        ? Icons.phone_android_rounded
+    final Widget heroCenterGraphic = !_isOtpSent
+        ? Icon(
+            Icons.phone_android_rounded,
+            key: const ValueKey<String>('hero_phone'),
+            size: 40.sp,
+            color: activeAccent,
+          )
         : (_isSuccess
-            ? Icons.verified_rounded
-            : (_hasError ? Icons.gpp_bad_rounded : Icons.bolt_rounded));
+            ? CricketBatBallIcon(
+                key: const ValueKey<String>('hero_bat_ball'),
+                size: 54.w,
+              )
+            : (_hasError
+                ? CricketWicketsDownIcon(
+                    key: const ValueKey<String>('hero_wickets_down'),
+                    size: 54.w,
+                  )
+                : Icon(
+                    Icons.bolt_rounded,
+                    key: const ValueKey<String>('hero_otp_idle'),
+                    size: 40.sp,
+                    color: activeAccent,
+                  )));
 
     final String heroBadgeText = !_isOtpSent
         ? 'FAST LOGIN'
         : (_isSuccess
             ? 'VERIFIED ⚡'
             : (_hasError
-                ? 'WRONG CODE'
+                ? 'WICKETS DOWN'
                 : (_isVerifying ? 'CHECKING...' : '6-DIGIT CHECK')));
 
     final String heroTitle = !_isOtpSent
@@ -325,7 +344,7 @@ class _PhoneAuthScreenState extends State<PhoneAuthScreen>
         : (_isSuccess
             ? 'OTP matched — taking you straight to the pitch'
             : (_hasError
-                ? 'Check those 6 digits or resend a fresh code'
+                ? 'Clean bowled — check those 6 digits or resend'
                 : (_isVerifying
                     ? 'Hold up a sec while we verify your code'
                     : 'Sent via SMS to')));
@@ -524,23 +543,47 @@ class _PhoneAuthScreenState extends State<PhoneAuthScreen>
                                       duration: const Duration(milliseconds: 300),
                                       width: 88.w,
                                       height: 88.w,
+                                      alignment: Alignment.center,
                                       decoration: BoxDecoration(
                                         shape: BoxShape.circle,
-                                        gradient: LinearGradient(
-                                          begin: Alignment.topLeft,
-                                          end: Alignment.bottomRight,
-                                          colors: [
-                                            activeAccent.withValues(alpha: 0.22),
-                                            activeAccent.withValues(alpha: 0.08),
-                                          ],
-                                        ),
+                                        gradient: (_isOtpSent &&
+                                                (_isSuccess || _hasError))
+                                            ? LinearGradient(
+                                                begin: Alignment.topLeft,
+                                                end: Alignment.bottomRight,
+                                                colors: _isSuccess
+                                                    ? const [
+                                                        Color(0xFF00D67D),
+                                                        Color(0xFF00AD63),
+                                                      ]
+                                                    : const [
+                                                        Color(0xFFFF3B5C),
+                                                        Color(0xFFD61F42),
+                                                      ],
+                                              )
+                                            : LinearGradient(
+                                                begin: Alignment.topLeft,
+                                                end: Alignment.bottomRight,
+                                                colors: [
+                                                  activeAccent.withValues(
+                                                      alpha: 0.22),
+                                                  activeAccent.withValues(
+                                                      alpha: 0.08),
+                                                ],
+                                              ),
                                         border: Border.all(
-                                          color: activeAccent.withValues(alpha: 0.28),
+                                          color: (_isOtpSent &&
+                                                  (_isSuccess || _hasError))
+                                              ? Colors.white.withValues(
+                                                  alpha: 0.35)
+                                              : activeAccent.withValues(
+                                                  alpha: 0.28),
                                           width: 1.5,
                                         ),
                                       ),
                                       child: AnimatedSwitcher(
-                                        duration: const Duration(milliseconds: 350),
+                                        duration:
+                                            const Duration(milliseconds: 350),
                                         transitionBuilder: (child, animation) {
                                           return ScaleTransition(
                                             scale: animation,
@@ -550,14 +593,7 @@ class _PhoneAuthScreenState extends State<PhoneAuthScreen>
                                             ),
                                           );
                                         },
-                                        child: Icon(
-                                          heroIcon,
-                                          key: ValueKey<String>(
-                                            '${_isOtpSent}_${_isSuccess}_$_hasError',
-                                          ),
-                                          size: 40.sp,
-                                          color: activeAccent,
-                                        ),
+                                        child: heroCenterGraphic,
                                       ),
                                     ),
                                     // Orbiting dot

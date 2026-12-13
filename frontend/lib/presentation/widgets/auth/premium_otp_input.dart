@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import '../../../core/theme/app_theme.dart';
 import 'animated_otp_digit.dart';
+import 'otp_cricket_icons.dart';
 
 class PremiumOtpInput extends StatefulWidget {
   final ValueChanged<String> onCompleted;
@@ -290,12 +291,14 @@ class _PremiumOtpInputState extends State<PremiumOtpInput>
             child: Row(
               children: [
                 Container(
-                  padding: EdgeInsets.all(6.w),
-                  decoration: BoxDecoration(
-                    color: _errorColor.withValues(alpha: 0.18),
+                  width: 40.w,
+                  height: 40.w,
+                  alignment: Alignment.center,
+                  decoration: const BoxDecoration(
+                    color: _errorColor,
                     shape: BoxShape.circle,
                   ),
-                  child: Icon(Icons.close_rounded, color: _errorColor, size: 15.sp),
+                  child: CricketWicketsDownIcon(size: 28.w),
                 ),
                 SizedBox(width: 10.w),
                 Expanded(
@@ -383,8 +386,9 @@ class _PremiumOtpInputState extends State<PremiumOtpInput>
         mainAxisSize: MainAxisSize.min,
         children: [
           Container(
-            width: 64.w,
-            height: 64.w,
+            width: 72.w,
+            height: 72.w,
+            alignment: Alignment.center,
             decoration: BoxDecoration(
               shape: BoxShape.circle,
               gradient: const LinearGradient(
@@ -400,11 +404,7 @@ class _PremiumOtpInputState extends State<PremiumOtpInput>
                 ),
               ],
             ),
-            child: Icon(
-              Icons.check_rounded,
-              color: Colors.white,
-              size: 36.sp,
-            ),
+            child: CricketBatBallIcon(size: 48.w),
           ),
           SizedBox(height: 12.h),
           Container(
