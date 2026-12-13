@@ -7,6 +7,7 @@ import '../../../core/theme/app_theme.dart';
 import '../../../data/models/user_model.dart';
 import '../../../data/models/match_model.dart';
 import '../../../core/utils/image_utils.dart';
+import '../../../core/utils/instagram_utils.dart';
 import 'dart:convert';
 import '../../../data/services/firebase_data_service.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -559,36 +560,45 @@ class _PlayerProfileScreenState extends State<PlayerProfileScreen> {
                   children: [
                     // Instagram section
                     Expanded(
-                      child: Column(
-                        children: [
-                          Icon(
-                            Icons.camera_alt,
-                            size: 20.sp,
-                            color: player.instagramUrl.isNotEmpty ? Colors.pink : Colors.grey,
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(8.r),
+                        onTap: () => openInstagramProfile(context, player.instagramUrl),
+                        child: Padding(
+                          padding: EdgeInsets.symmetric(vertical: 4.h, horizontal: 4.w),
+                          child: Column(
+                            children: [
+                              Icon(
+                                Icons.camera_alt,
+                                size: 20.sp,
+                                color: player.instagramUrl.isNotEmpty ? Colors.pink : Colors.grey,
+                              ),
+                              SizedBox(height: 4.h),
+                              Text(
+                                'INSTAGRAM',
+                                style: TextStyle(
+                                  fontSize: 10.sp,
+                                  fontWeight: FontWeight.w600,
+                                  color: ThemeHelper.of(context).textSecondary,
+                                  letterSpacing: 0.5,
+                                ),
+                              ),
+                              SizedBox(height: 2.h),
+                              Text(
+                                player.instagramUrl.isNotEmpty
+                                  ? player.instagramUrl
+                                  : 'Not set',
+                                style: TextStyle(
+                                  fontSize: 12.sp,
+                                  fontWeight: FontWeight.bold,
+                                  color: player.instagramUrl.isNotEmpty ? Colors.pink : ThemeHelper.of(context).textSecondary,
+                                ),
+                                textAlign: TextAlign.center,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ],
                           ),
-                          SizedBox(height: 4.h),
-                          Text(
-                            'INSTAGRAM',
-                            style: TextStyle(
-                              fontSize: 10.sp,
-                              fontWeight: FontWeight.w600,
-                              color: ThemeHelper.of(context).textSecondary,
-                              letterSpacing: 0.5,
-                            ),
-                          ),
-                          SizedBox(height: 2.h),
-                          Text(
-                            player.instagramUrl.isNotEmpty 
-                              ? (player.instagramUrl.startsWith('@') ? player.instagramUrl : player.instagramUrl)
-                              : 'Not set',
-                            style: TextStyle(
-                              fontSize: 12.sp,
-                              fontWeight: FontWeight.bold,
-                              color: player.instagramUrl.isNotEmpty ? Colors.pink : ThemeHelper.of(context).textSecondary,
-                            ),
-                            textAlign: TextAlign.center,
-                          ),
-                        ],
+                        ),
                       ),
                     ),
                     

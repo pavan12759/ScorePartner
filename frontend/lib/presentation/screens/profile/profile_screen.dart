@@ -2,7 +2,7 @@ import 'package:scorepatner/core/theme/app_theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:provider/provider.dart';
-import 'package:url_launcher/url_launcher.dart';
+import '../../../core/utils/instagram_utils.dart';
 import 'followers_list_screen.dart';
 import 'package:firebase_auth/firebase_auth.dart' show FirebaseAuth;
 import '../../../data/models/user_model.dart';
@@ -648,7 +648,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
                           color: Colors.pink,
                           label: 'INSTAGRAM',
                           value: (user.instagramUrl.isNotEmpty) ? user.instagramUrl : '@${user.name.isNotEmpty ? user.name.toLowerCase().replaceAll(' ', '_') : "player"}',
-                          onTap: () => _openInstagram(user.instagramUrl.isNotEmpty ? user.instagramUrl : user.name.toLowerCase().replaceAll(' ', '_')),
+                          onTap: () => openInstagramProfile(
+                            context,
+                            user.instagramUrl.trim().isNotEmpty
+                                ? user.instagramUrl
+                                : user.name.trim().toLowerCase().replaceAll(RegExp(r'\s+'), '_'),
+                          ),
                         ),
                       ),
                       Container(width: 1.w, height: 30.h, color: ThemeHelper.of(context).dividerColor!),
@@ -785,6 +790,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     VoidCallback? onTap,
   }) {
     return GestureDetector(
+      behavior: HitTestBehavior.opaque,
       onTap: onTap,
       child: Padding(
         padding: EdgeInsets.symmetric(horizontal: 8.w),
@@ -812,29 +818,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
         ),
       ),
     );
-  }
-
-  // Open Instagram profile
-  Future<void> _openInstagram(String username) async {
-    // Remove @ symbol if present
-    final cleanUsername = username.replaceAll('@', '');
-    
-    // Try to open Instagram app first, fallback to web
-    final Uri instagramAppUri = Uri.parse('instagram://user?username=$cleanUsername');
-    final Uri instagramWebUri = Uri.parse('https://www.instagram.com/$cleanUsername');
-    
-    try {
-      // Try Instagram app first
-      if (await canLaunchUrl(instagramAppUri)) {
-        await launchUrl(instagramAppUri, mode: LaunchMode.externalApplication);
-      } else {
-        // Fallback to web browser
-        await launchUrl(instagramWebUri, mode: LaunchMode.externalApplication);
-      }
-    } catch (e) {
-      // If all fails, open in browser
-      await launchUrl(instagramWebUri, mode: LaunchMode.externalApplication);
-    }
   }
 
   // Calculate player rating like FIFA (0-99 scale)
