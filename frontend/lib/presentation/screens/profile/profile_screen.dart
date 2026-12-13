@@ -1,7 +1,10 @@
+import 'dart:async' show unawaited;
 import 'package:scorepatner/core/theme/app_theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:provider/provider.dart';
+import '../../../data/services/api_service.dart';
+import '../../../data/services/stats_service.dart';
 import '../../../core/utils/instagram_utils.dart';
 import 'followers_list_screen.dart';
 import 'package:firebase_auth/firebase_auth.dart' show FirebaseAuth;
@@ -110,7 +113,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
   }
 
   Stream<UserModel?>? _userStream;
-  Future<List<MatchModel>>? _recentMatchesFuture;
+  Stream<List<MatchModel>>? _recentMatchesStream;
   Future<List<TournamentModel>>? _tournamentsFuture;
   String? _currentUserId;
 
@@ -171,7 +174,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
     if (uid != null && uid != _currentUserId) {
       _currentUserId = uid;
       _userStream = FirebaseDataService.instance.streamUser(uid);
-      _recentMatchesFuture = FirebaseDataService.instance.getUserPlayedMatches(uid);
+      _recentMatchesStream = FirebaseDataService.instance.streamUserPlayedMatches(uid);
+      unawaited(ApiService.instance.warmUp());
+      unawaited(StatsService.syncPendingCompletions());
       final initialUser = authProvider.user;
       if (initialUser != null) {
         _tournamentsFuture = _loadUserTournaments(uid, initialUser);
@@ -1980,10 +1985,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
             ],
           ),
           SizedBox(height: 12.h),
-          FutureBuilder<List<MatchModel>>(
-            future: _recentMatchesFuture,
+          StreamBuilder<List<MatchModel>>(
+            stream: _recentMatchesStream,
             builder: (context, snapshot) {
-              if (snapshot.connectionState == ConnectionState.waiting) {
+              if (snapshot.connectionState == ConnectionState.waiting && !snapshot.hasData) {
                 return Center(child: Padding(padding: EdgeInsets.all(16.w), child: CircularProgressIndicator()));
               }
               if (!snapshot.hasData || snapshot.data!.isEmpty) {
@@ -2530,10 +2535,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
       return const Center(child: Text('Please sign in to view matches'));
     }
 
-    return FutureBuilder<List<MatchModel>>(
-      future: _recentMatchesFuture,
+    return StreamBuilder<List<MatchModel>>(
+      stream: _recentMatchesStream,
       builder: (context, snapshot) {
-        if (snapshot.connectionState == ConnectionState.waiting) {
+        if (snapshot.connectionState == ConnectionState.waiting && !snapshot.hasData) {
           return Center(child: CircularProgressIndicator());
         }
         if (!snapshot.hasData || snapshot.data!.isEmpty) {

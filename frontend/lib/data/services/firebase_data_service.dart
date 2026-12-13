@@ -1570,24 +1570,38 @@ class FirebaseDataService {
   }
 
   /// Get live matches
-  Future<List<MatchModel>> getLiveMatches() async {
+  Future<List<MatchModel>> getLiveMatches({int limit = 20}) async {
     try {
       final snapshot = await _db
           .collection(matchesCollection)
           .where('status', isEqualTo: 'live')
-          .limit(20)
           .get();
 
       final matches = snapshot.docs
           .map((doc) => MatchModel.fromMap({...doc.data(), 'id': doc.id}))
           .toList();
-      
-      matches.sort((a, b) => b.createdAt.compareTo(a.createdAt));
-      return matches;
+
+      matches.sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+      return matches.take(limit).toList();
     } catch (e) {
       debugPrint('❌ Error getting live matches: $e');
       return [];
     }
+  }
+
+  /// Stream live matches in real-time, newest activity first
+  Stream<List<MatchModel>> streamLiveMatches({int limit = 20}) {
+    return _db
+        .collection(matchesCollection)
+        .where('status', isEqualTo: 'live')
+        .snapshots()
+        .map((snapshot) {
+      final matches = snapshot.docs
+          .map((doc) => MatchModel.fromMap({...doc.data(), 'id': doc.id}))
+          .toList();
+      matches.sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+      return matches.take(limit).toList();
+    });
   }
 
   /// Get matches near the given coordinates (within radiusKm)
@@ -1645,25 +1659,39 @@ class FirebaseDataService {
     }
   }
 
-  /// Get past/completed matches
+  /// Get past/completed matches (sorted by completion/update time desc before applying limit)
   Future<List<MatchModel>> getPastMatches({int limit = 20}) async {
     try {
       final snapshot = await _db
           .collection(matchesCollection)
           .where('status', isEqualTo: 'completed')
-          .limit(limit)
           .get();
 
       final matches = snapshot.docs
           .map((doc) => MatchModel.fromMap({...doc.data(), 'id': doc.id}))
           .toList();
 
-      matches.sort((a, b) => b.createdAt.compareTo(a.createdAt));
-      return matches;
+      matches.sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+      return matches.take(limit).toList();
     } catch (e) {
       debugPrint('❌ Error getting past matches: $e');
       return [];
     }
+  }
+
+  /// Stream past/completed matches in real-time so completed matches move immediately from Live to Past
+  Stream<List<MatchModel>> streamPastMatches({int limit = 20}) {
+    return _db
+        .collection(matchesCollection)
+        .where('status', isEqualTo: 'completed')
+        .snapshots()
+        .map((snapshot) {
+      final matches = snapshot.docs
+          .map((doc) => MatchModel.fromMap({...doc.data(), 'id': doc.id}))
+          .toList();
+      matches.sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+      return matches.take(limit).toList();
+    });
   }
 
   /// Get all matches at a specific ground/venue
@@ -1792,14 +1820,28 @@ class FirebaseDataService {
           .map((doc) => MatchModel.fromMap({...doc.data(), 'id': doc.id}))
           .toList();
 
-      // Sort locally by createdAt descending
-      matches.sort((a, b) => b.createdAt.compareTo(a.createdAt));
+      matches.sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
       
       return matches;
     } catch (e) {
       debugPrint('❌ Error getting user played matches: $e');
       return [];
     }
+  }
+
+  /// Stream matches where the user played in real-time
+  Stream<List<MatchModel>> streamUserPlayedMatches(String userId) {
+    return _db
+        .collection(matchesCollection)
+        .where('playerIds', arrayContains: userId)
+        .snapshots()
+        .map((snapshot) {
+      final matches = snapshot.docs
+          .map((doc) => MatchModel.fromMap({...doc.data(), 'id': doc.id}))
+          .toList();
+      matches.sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+      return matches;
+    });
   }
 
   /// Add a player to the match participants list
@@ -1899,13 +1941,15 @@ class FirebaseDataService {
       final matchData = matchDoc.data()!;
       final match = MatchModel.fromMap({...matchData, 'id': matchId});
 
-      if (match.status == 'completed') {
+      final statusLower = match.status.toLowerCase();
+      if (statusLower == 'completed' || statusLower == 'past' || statusLower == 'finished') {
         debugPrint('🔄 Rolling back stats for completed match: $matchId');
-        // 1. Rollback player performances via backend Admin SDK
+        // 1. Rollback player performances via backend Admin SDK BEFORE deleting match doc
         try {
           await ApiService.instance.rollbackMatchStats(matchId);
         } catch (e) {
-          debugPrint('⚠️ Backend stats rollback failed for $matchId: $e');
+          debugPrint('❌ Backend stats rollback failed for $matchId; aborting delete so stats are not orphaned: $e');
+          return false;
         }
         
         // 2. Recalculate Team Stats

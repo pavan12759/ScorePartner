@@ -200,7 +200,7 @@ void main() {
       String? capturedId;
       Map<String, dynamic>? capturedPayload;
       final service = StatsService();
-      await service.processMatchCompletion(
+      final ok = await service.processMatchCompletion(
         match,
         recalculate: true,
         completeMatchApi: (matchId, p) async {
@@ -211,14 +211,16 @@ void main() {
           };
         },
       );
+      expect(ok, isTrue);
       expect(capturedId, 'match-1');
       expect(capturedPayload?['recalculate'], isTrue);
 
-      // Should swallow API failures without throwing during scoring
-      await service.processMatchCompletion(
+      // Should return false cleanly without throwing during scoring
+      final failedOk = await service.processMatchCompletion(
         match,
         completeMatchApi: (_, _) async => throw Exception('offline'),
       );
+      expect(failedOk, isFalse);
     });
 
     test('MatchStatsCalculator includes Team 1 p_ players and aggregates fielding stats', () {

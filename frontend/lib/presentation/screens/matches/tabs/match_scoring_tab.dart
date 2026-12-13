@@ -433,6 +433,7 @@ class _MatchScoringTabState extends State<MatchScoringTab> {
   }
 
   void _showMatchEndDialog(BuildContext context, MatchModel match) {
+    final scoringProvider = context.read<ScoringProvider>();
     final winner = match.winnerTeam ?? 'Match Complete';
     final margin = match.winningMargin;
     final isTied = winner == 'Match Tied';
@@ -661,22 +662,49 @@ class _MatchScoringTabState extends State<MatchScoringTab> {
               SizedBox(height: 12.h),
               SizedBox(
                 width: double.infinity,
-                child: ElevatedButton(
-                  onPressed: () {
-                    Navigator.pop(context); // Close dialog
-                    Navigator.pop(context); // Exit Live Scoring screen
+                child: ListenableBuilder(
+                  listenable: scoringProvider,
+                  builder: (dialogCtx, _) {
+                    final updatingStats = scoringProvider.isLoading;
+                    return ElevatedButton(
+                      onPressed: updatingStats
+                          ? null
+                          : () {
+                              Navigator.pop(dialogCtx); // Close dialog
+                              Navigator.pop(context); // Exit Live Scoring screen
+                            },
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: AppTheme.primaryOrange,
+                        foregroundColor: Colors.white,
+                        padding: EdgeInsets.symmetric(vertical: 16.h),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12.r)),
+                        elevation: 0,
+                      ),
+                      child: updatingStats
+                          ? Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                SizedBox(
+                                  width: 16.w,
+                                  height: 16.w,
+                                  child: const CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: Colors.white,
+                                  ),
+                                ),
+                                SizedBox(width: 10.w),
+                                Text(
+                                  'Updating Player Stats...',
+                                  style: TextStyle(fontSize: 15.sp, fontWeight: FontWeight.bold),
+                                ),
+                              ],
+                            )
+                          : Text(
+                              'Back to Matches',
+                              style: TextStyle(fontSize: 16.sp, fontWeight: FontWeight.bold),
+                            ),
+                    );
                   },
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppTheme.primaryOrange,
-                    foregroundColor: Colors.white,
-                    padding: EdgeInsets.symmetric(vertical: 16.h),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12.r)),
-                    elevation: 0,
-                  ),
-                  child: Text(
-                    'Back to Matches',
-                    style: TextStyle(fontSize: 16.sp, fontWeight: FontWeight.bold),
-                  ),
                 ),
               ),
             ],

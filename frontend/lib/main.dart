@@ -13,6 +13,7 @@ import 'data/models/team_model.dart';
 import 'presentation/providers/auth_provider.dart';
 import 'presentation/screens/main/main_navigation.dart';
 import 'data/services/notification_service.dart';
+import 'data/services/api_service.dart';
 import 'data/services/firebase_data_service.dart';
 import 'presentation/screens/tournament/tournament_details_screen.dart';
 import 'presentation/screens/matches/match_detail_screen.dart';
@@ -64,6 +65,9 @@ class _ScorePartnerAppState extends State<ScorePartnerApp> {
   @override
   void initState() {
     super.initState();
+    ApiService.instance.initialize().then((_) {
+      unawaited(ApiService.instance.warmUp());
+    });
     _initNotifications();
     _initDeepLinks();
   }

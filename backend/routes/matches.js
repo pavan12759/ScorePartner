@@ -33,6 +33,20 @@ function canScoreMatch(userId, matchData) {
         listIncludes(matchData.scorers, userId);
 }
 
+async function canDeleteOrRollbackMatch(userId, matchData) {
+    if (canScoreMatch(userId, matchData)) return true;
+    if (matchData.tournamentId) {
+        const tDoc = await db.collection('tournaments').doc(matchData.tournamentId).get();
+        if (tDoc.exists) {
+            const t = tDoc.data() || {};
+            if (t.organizerId === userId || listIncludes(t.adminIds, userId)) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 // @route   GET /api/matches
 // @desc    Get all matches (with filters)
 // @access  Public
@@ -295,7 +309,7 @@ router.put('/:id/complete', auth, async (req, res) => {
         }
 
         const matchData = matchDoc.data();
-        if (!canScoreMatch(req.user.uid, matchData)) {
+        if (!(await canDeleteOrRollbackMatch(req.user.uid, matchData))) {
             return res.status(403).json({ error: 'Not authorized' });
         }
 
@@ -326,15 +340,10 @@ router.put('/:id/complete', auth, async (req, res) => {
         const latestData = latestDoc.data();
 
         // Update player stats atomically via Admin SDK (bypasses client Firestore lock on stats fields).
-        let updatedPlayerIds = [];
-        try {
-            updatedPlayerIds = await applyMatchStats(
-                { ...latestData, id: req.params.id },
-                { recalculate: Boolean(recalculate) }
-            );
-        } catch (statsError) {
-            console.error('Error updating player stats:', statsError);
-        }
+        const updatedPlayerIds = await applyMatchStats(
+            { ...latestData, id: req.params.id },
+            { recalculate: Boolean(recalculate) }
+        );
 
         const updatedDoc = await matchRef.get();
         const match = { id: updatedDoc.id, ...updatedDoc.data() };
@@ -366,12 +375,12 @@ router.post('/:id/rollback-stats', auth, async (req, res) => {
         }
 
         const matchData = matchDoc.data();
-        if (!canScoreMatch(req.user.uid, matchData)) {
+        if (!(await canDeleteOrRollbackMatch(req.user.uid, matchData))) {
             return res.status(403).json({ error: 'Not authorized' });
         }
 
-        await rollbackMatchStats(req.params.id, matchData);
-        res.json({ message: 'Match stats rolled back' });
+        const rolledBackPlayerIds = await rollbackMatchStats(req.params.id, matchData);
+        res.json({ message: 'Match stats rolled back', rolledBackPlayerIds });
     } catch (error) {
         console.error('Rollback stats error:', error);
         res.status(500).json({ error: 'Server error' });
@@ -392,11 +401,11 @@ router.delete('/:id', auth, async (req, res) => {
         }
 
         const matchData = matchDoc.data();
-        if (!canManageMatch(req.user.uid, matchData)) {
+        if (!(await canDeleteOrRollbackMatch(req.user.uid, matchData))) {
             return res.status(403).json({ error: 'Not authorized' });
         }
 
-        if (matchData.status === 'completed') {
+        if (['completed', 'past', 'finished'].includes(String(matchData.status || '').toLowerCase())) {
             await rollbackMatchStats(req.params.id, matchData);
         }
 

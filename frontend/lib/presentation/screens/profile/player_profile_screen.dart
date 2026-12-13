@@ -51,14 +51,14 @@ class _PlayerProfileScreenState extends State<PlayerProfileScreen> {
   int _followingCount = 0;
 
   Stream<UserModel?>? _playerStream;
-  Future<List<MatchModel>>? _recentMatchesFuture;
+  Stream<List<MatchModel>>? _recentMatchesStream;
   Future<List<TournamentModel>>? _tournamentsFuture;
 
   @override
   void initState() {
     super.initState();
     _playerStream = FirebaseDataService.instance.streamUser(widget.player.uid);
-    _recentMatchesFuture = FirebaseDataService.instance.getUserPlayedMatches(widget.player.uid);
+    _recentMatchesStream = FirebaseDataService.instance.streamUserPlayedMatches(widget.player.uid);
     _tournamentsFuture = _loadUserTournaments(widget.player.uid, widget.player);
     _loadFollowData();
   }
@@ -1528,10 +1528,10 @@ class _PlayerProfileScreenState extends State<PlayerProfileScreen> {
       return const Center(child: Text('No user ID available'));
     }
 
-    return FutureBuilder<List<MatchModel>>(
-      future: _recentMatchesFuture,
+    return StreamBuilder<List<MatchModel>>(
+      stream: _recentMatchesStream,
       builder: (context, snapshot) {
-        if (snapshot.connectionState == ConnectionState.waiting) {
+        if (snapshot.connectionState == ConnectionState.waiting && !snapshot.hasData) {
           return ListView.builder(
             shrinkWrap: true,
             physics: const NeverScrollableScrollPhysics(),

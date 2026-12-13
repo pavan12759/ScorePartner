@@ -132,6 +132,8 @@ class ApiService {
     bool allowRediscover = true,
     bool allowAuthRetry = true,
     bool forceRefreshToken = false,
+    Duration timeout = const Duration(seconds: 45),
+    int remainingRetries = 1,
   }) async {
     final headers = await _getHeadersAsync(forceRefresh: forceRefreshToken);
     final hadCachedUrl = _workingBaseUrl != null;
@@ -159,7 +161,7 @@ class ApiService {
         final response = await call(
           Uri.parse('$baseUrl$endpoint'),
           headers,
-        ).timeout(const Duration(seconds: 45));
+        ).timeout(timeout);
         _workingBaseUrl = baseUrl;
         return _handleResponse(response);
       } on ApiException catch (e) {
@@ -173,6 +175,23 @@ class ApiService {
             allowRediscover: allowRediscover,
             allowAuthRetry: false,
             forceRefreshToken: true,
+            timeout: timeout,
+            remainingRetries: remainingRetries,
+          );
+        }
+        final isTransientHttp =
+            e.statusCode == 502 || e.statusCode == 503 || e.statusCode == 504;
+        if (isTransientHttp && remainingRetries > 0) {
+          await Future<void>.delayed(const Duration(seconds: 2));
+          return _send(
+            method,
+            endpoint,
+            call,
+            allowRediscover: allowRediscover,
+            allowAuthRetry: allowAuthRetry,
+            forceRefreshToken: forceRefreshToken,
+            timeout: timeout,
+            remainingRetries: remainingRetries - 1,
           );
         }
         rethrow;
@@ -185,6 +204,20 @@ class ApiService {
       }
     }
 
+    if (remainingRetries > 0) {
+      await Future<void>.delayed(const Duration(seconds: 2));
+      return _send(
+        method,
+        endpoint,
+        call,
+        allowRediscover: false,
+        allowAuthRetry: allowAuthRetry,
+        forceRefreshToken: forceRefreshToken,
+        timeout: timeout,
+        remainingRetries: remainingRetries - 1,
+      );
+    }
+
     // Retry once with fresh candidate discovery if a cached URL went stale (e.g. network switch).
     if (hadCachedUrl && allowRediscover) {
       return _send(
@@ -194,6 +227,8 @@ class ApiService {
         allowRediscover: false,
         allowAuthRetry: allowAuthRetry,
         forceRefreshToken: forceRefreshToken,
+        timeout: timeout,
+        remainingRetries: 0,
       );
     }
 
@@ -201,34 +236,83 @@ class ApiService {
     throw ApiException('Network error: $lastError');
   }
 
+  static bool _warmUpInFlight = false;
+
+  /// Wake the backend (helpful for sleeping Render instances) in the background.
+  Future<void> warmUp() async {
+    if (_warmUpInFlight) return;
+    _warmUpInFlight = true;
+    try {
+      await _send(
+        'GET',
+        '/health',
+        (uri, headers) => http.get(uri, headers: headers),
+        timeout: const Duration(seconds: 65),
+        remainingRetries: 0,
+      );
+    } catch (_) {
+      // Best-effort wakeup only.
+    } finally {
+      _warmUpInFlight = false;
+    }
+  }
+
   /// GET request
-  Future<Map<String, dynamic>> get(String endpoint) => _send(
+  Future<Map<String, dynamic>> get(
+    String endpoint, {
+    Duration timeout = const Duration(seconds: 45),
+    int retries = 1,
+  }) =>
+      _send(
         'GET',
         endpoint,
         (uri, headers) => http.get(uri, headers: headers),
+        timeout: timeout,
+        remainingRetries: retries,
       );
 
   /// POST request
-  Future<Map<String, dynamic>> post(String endpoint, Map<String, dynamic> data) =>
+  Future<Map<String, dynamic>> post(
+    String endpoint,
+    Map<String, dynamic> data, {
+    Duration timeout = const Duration(seconds: 45),
+    int retries = 1,
+  }) =>
       _send(
         'POST',
         endpoint,
         (uri, headers) => http.post(uri, headers: headers, body: jsonEncode(data)),
+        timeout: timeout,
+        remainingRetries: retries,
       );
 
   /// PUT request
-  Future<Map<String, dynamic>> put(String endpoint, Map<String, dynamic> data) =>
+  Future<Map<String, dynamic>> put(
+    String endpoint,
+    Map<String, dynamic> data, {
+    Duration timeout = const Duration(seconds: 45),
+    int retries = 1,
+  }) =>
       _send(
         'PUT',
         endpoint,
         (uri, headers) => http.put(uri, headers: headers, body: jsonEncode(data)),
+        timeout: timeout,
+        remainingRetries: retries,
       );
 
   /// DELETE request
-  Future<Map<String, dynamic>> delete(String endpoint) => _send(
+  Future<Map<String, dynamic>> delete(
+    String endpoint, {
+    Duration timeout = const Duration(seconds: 45),
+    int retries = 1,
+  }) =>
+      _send(
         'DELETE',
         endpoint,
         (uri, headers) => http.delete(uri, headers: headers),
+        timeout: timeout,
+        remainingRetries: retries,
       );
 
   /// Handle HTTP response
@@ -368,17 +452,32 @@ class ApiService {
 
   /// Complete match and update player stats via backend
   Future<Map<String, dynamic>> completeMatch(String matchId, Map<String, dynamic> result) async {
-    return put('/matches/$matchId/complete', result);
+    return put(
+      '/matches/$matchId/complete',
+      result,
+      timeout: const Duration(seconds: 75),
+      retries: 1,
+    );
   }
 
   /// Roll back processed player stats for a match (undo/delete)
   Future<Map<String, dynamic>> rollbackMatchStats(String matchId) async {
-    return post('/matches/$matchId/rollback-stats', {});
+    return post(
+      '/matches/$matchId/rollback-stats',
+      {},
+      timeout: const Duration(seconds: 75),
+      retries: 1,
+    );
   }
 
   /// Recalculate current authenticated user's career stats from completed matches
   Future<Map<String, dynamic>> recalculateMyStats() async {
-    return post('/matches/recalculate-my-stats', {});
+    return post(
+      '/matches/recalculate-my-stats',
+      {},
+      timeout: const Duration(seconds: 75),
+      retries: 1,
+    );
   }
 
   /// Append achievement badges via backend Admin SDK
@@ -396,7 +495,11 @@ class ApiService {
 
   /// Delete match
   Future<Map<String, dynamic>> deleteMatch(String matchId) async {
-    return delete('/matches/$matchId');
+    return delete(
+      '/matches/$matchId',
+      timeout: const Duration(seconds: 75),
+      retries: 1,
+    );
   }
 
   // ==================== TEAM ENDPOINTS ====================

@@ -1,6 +1,8 @@
+import 'dart:async' show unawaited;
 import 'package:flutter/foundation.dart';
 import '../../data/models/match_model.dart';
 import '../../data/models/team_model.dart';
+import '../../data/services/api_service.dart';
 import '../../data/services/firebase_data_service.dart';
 import '../../data/services/commentary_service.dart';
 import '../../data/services/socket_service.dart';
@@ -44,6 +46,7 @@ class ScoringProvider extends ChangeNotifier {
   /// Join a match for real-time updates
   void joinMatch(String matchId) {
     _socketService.joinMatch(matchId);
+    unawaited(ApiService.instance.warmUp());
   }
 
   /// Leave a match
@@ -733,37 +736,18 @@ class ScoringProvider extends ChangeNotifier {
     
     try {
       if (!playSuperOver) {
-        // End as Tie
-        final matchResult = MatchResult(
-          winner: 'Match Tied',
-          margin: '0 runs',
-          manOfMatch: '',
+        // End as Tie through unified completion flow so player & team stats update
+        final isTeam1Batting = match.currentBattingTeam == 'team1';
+        await _completeMatch(
+          match,
+          'Match Tied',
+          '0 runs',
+          'tied',
+          isTeam1Batting,
+          isTeam1Batting ? match.team1Score : match.team2Score,
+          isTeam1Batting ? match.team2Score : match.team1Score,
+          match.ballByBall,
         );
-
-        await _dataService.updateMatch(match.id, {
-          'status': 'completed',
-          'result': matchResult.toMap(),
-          'winnerTeam': 'Match Tied',
-          'winnerTeamId': null,
-          'winningMargin': '0 runs',
-          'team1Score': match.team1Score.toMap(),
-          'team2Score': match.team2Score.toMap(),
-        });
-
-        // Update team stats for tie
-        if (match.team1Id.isNotEmpty) {
-          await _dataService.updateTeamMatchStats(
-            teamId: match.team1Id, isWinner: false, isTie: true,
-          );
-        }
-        if (match.team2Id.isNotEmpty) {
-          await _dataService.updateTeamMatchStats(
-            teamId: match.team2Id, isWinner: false, isTie: true,
-          );
-        }
-        
-        _commentaryService.speakEvent('Match over. It is a tie!', 0);
-
       } else {
         // START SUPER OVER
         // Save main match scores
@@ -942,7 +926,27 @@ class ScoringProvider extends ChangeNotifier {
         margin: margin,
         manOfMatch: mom,
       );
-      final finalBallByBall = List<BallEvent>.from(currentBallByBall);
+      final systemEvent = BallEvent(
+        ballNumber: 0,
+        overNumber: syncedMatch.currentOver,
+        battingTeam: 'SYSTEM',
+        bowlerId: '',
+        bowlerName: '',
+        batsmanId: '',
+        batsmanName: '',
+        runs: 0,
+        extraRuns: 0,
+        extraType: null,
+        wicket: null,
+        commentary: finalMessage,
+        timestamp: DateTime.now(),
+        isLegalBall: false,
+        inningsNumber: syncedMatch.currentInnings,
+        dayNumber: isTest ? syncedMatch.currentDay : null,
+        sessionNumber: isTest ? syncedMatch.currentSession : null,
+        eventType: 'system',
+      );
+      final finalBallByBall = [...currentBallByBall, systemEvent];
 
       final Map<String, dynamic> updateData = {
         'status': 'completed',
@@ -968,16 +972,6 @@ class ScoringProvider extends ChangeNotifier {
       };
 
       await _dataService.updateMatch(match.id, updateData);
-
-      // Insert Match End Event
-      await _addSystemEvent(
-        syncedMatch,
-        finalMessage,
-        isTeam1Batting ? newBattingTeamScore : newBowlingTeamScore,
-        isTeam1Batting ? newBowlingTeamScore : newBattingTeamScore,
-        isMatchEnd: true,
-        existingBallByBall: finalBallByBall,
-      );
 
       // Process stats
       final finalMatch = syncedMatch.copyWith(
@@ -1852,7 +1846,6 @@ class ScoringProvider extends ChangeNotifier {
     String message,
     TeamScore team1Score,
     TeamScore team2Score, {
-    bool isMatchEnd = false,
     List<BallEvent>? existingBallByBall,
   }) async {
      

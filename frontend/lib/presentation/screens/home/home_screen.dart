@@ -1,3 +1,4 @@
+import 'dart:async' show unawaited;
 import 'package:flutter/foundation.dart' show kIsWeb, visibleForTesting;
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
@@ -5,6 +6,7 @@ import 'package:provider/provider.dart';
 import 'package:scorepatner/core/theme/app_theme.dart';
 import 'package:scorepatner/data/models/match_model.dart';
 import 'package:scorepatner/data/services/firebase_data_service.dart';
+import 'package:scorepatner/data/services/stats_service.dart';
 import 'package:scorepatner/presentation/screens/matches/match_detail_screen.dart';
 import 'package:scorepatner/presentation/widgets/match/match_card.dart';
 import 'package:geolocator/geolocator.dart';
@@ -90,16 +92,17 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> {
   final FirebaseDataService _dataService = FirebaseDataService.instance;
-  late Future<List<MatchModel>> _liveMatchesFuture;
-  late Future<List<MatchModel>> _pastMatchesFuture;
+  late final Stream<List<MatchModel>> _liveMatchesStream;
+  late final Stream<List<MatchModel>> _pastMatchesStream;
   String? _unreadUid;
   Stream<int>? _unreadCountStream;
 
   @override
   void initState() {
     super.initState();
-    _liveMatchesFuture = _dataService.getLiveMatches();
-    _pastMatchesFuture = _dataService.getPastMatches();
+    _liveMatchesStream = _dataService.streamLiveMatches();
+    _pastMatchesStream = _dataService.streamPastMatches();
+    unawaited(StatsService.syncPendingCompletions());
   }
 
   Stream<int> _getUnreadCountStream(String uid) {
@@ -260,10 +263,10 @@ class _HomeScreenState extends State<HomeScreen> {
             _buildSectionHeader(context, 'Live Matches', showViewAll: false),
               SizedBox(
                 height: responsive.matchListHeight,
-                child: FutureBuilder<List<MatchModel>>(
-                  future: _liveMatchesFuture,
+                child: StreamBuilder<List<MatchModel>>(
+                  stream: _liveMatchesStream,
                   builder: (context, snapshot) {
-                    if (snapshot.connectionState == ConnectionState.waiting) {
+                    if (snapshot.connectionState == ConnectionState.waiting && !snapshot.hasData) {
                       return _buildLoadingList(context);
                     }
                     if (snapshot.hasError) {
@@ -297,10 +300,10 @@ class _HomeScreenState extends State<HomeScreen> {
               _buildSectionHeader(context, 'Past Matches', showViewAll: false),
               SizedBox(
                 height: responsive.matchListHeight,
-                child: FutureBuilder<List<MatchModel>>(
-                  future: _pastMatchesFuture,
+                child: StreamBuilder<List<MatchModel>>(
+                  stream: _pastMatchesStream,
                   builder: (context, snapshot) {
-                    if (snapshot.connectionState == ConnectionState.waiting) {
+                    if (snapshot.connectionState == ConnectionState.waiting && !snapshot.hasData) {
                       return _buildLoadingList(context);
                     }
                     if (snapshot.hasError) {

@@ -1,7 +1,9 @@
+import 'dart:async' show unawaited;
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:scorepatner/data/models/match_model.dart';
+import 'package:scorepatner/data/services/api_service.dart';
 import 'package:scorepatner/data/services/firebase_data_service.dart';
 import 'package:scorepatner/core/constants/app_constants.dart';
 import 'package:scorepatner/core/theme/app_theme.dart';
@@ -29,6 +31,7 @@ class _ManageMatchesScreenState extends State<ManageMatchesScreen> {
   @override
   void initState() {
     super.initState();
+    unawaited(ApiService.instance.warmUp());
     _fetchMatches();
   }
 
@@ -401,18 +404,28 @@ class _ManageMatchesScreenState extends State<ManageMatchesScreen> {
                             );
 
                             if (confirm == true) {
+                              if (context.mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  const SnackBar(
+                                    content: Text('Deleting match & rolling back player stats...'),
+                                    duration: Duration(seconds: 2),
+                                  ),
+                                );
+                              }
                               final success = await _dataService.deleteMatch(match.id);
                               if (success) {
                                 if (context.mounted) {
                                   ScaffoldMessenger.of(context).showSnackBar(
-                                    const SnackBar(content: Text('✅ Match deleted')),
+                                    const SnackBar(content: Text('✅ Match deleted & stats rolled back')),
                                   );
                                   _fetchMatches(); // Refresh the list
                                 }
                               } else {
                                 if (context.mounted) {
                                   ScaffoldMessenger.of(context).showSnackBar(
-                                    const SnackBar(content: Text('❌ Failed to delete match')),
+                                    const SnackBar(
+                                      content: Text('❌ Failed to roll back stats on server. Check internet and try again.'),
+                                    ),
                                   );
                                 }
                               }

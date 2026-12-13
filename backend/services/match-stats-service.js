@@ -470,7 +470,29 @@ function applyPerfDeltaToStats(existingRaw, perf, direction = 1) {
   };
 }
 
-async function resolvePlayerUid(playerId, playerName) {
+async function buildTeamPlayerMap(match) {
+  const byName = new Map();
+  const teamIds = [match?.team1Id, match?.team2Id].filter(
+    (id) => typeof id === 'string' && id.trim().length > 0 && id !== 't1' && id !== 't2'
+  );
+  for (const teamId of teamIds) {
+    try {
+      const teamDoc = await db.collection('teams').doc(teamId).get();
+      if (!teamDoc.exists) continue;
+      const players = Array.isArray(teamDoc.data()?.players) ? teamDoc.data().players : [];
+      for (const p of players) {
+        const clean = (p?.name || '').trim().toLowerCase();
+        const candidateId = p?.userId || p?.uid || p?.spPId || '';
+        if (clean && candidateId && !byName.has(clean)) {
+          byName.set(clean, candidateId);
+        }
+      }
+    } catch (_) {}
+  }
+  return byName;
+}
+
+async function resolvePlayerUid(playerId, playerName, teamPlayerMap = null) {
   if (!playerId) return null;
   const usersRef = db.collection('users');
 
@@ -493,6 +515,14 @@ async function resolvePlayerUid(playerId, playerName) {
     return null;
   }
 
+  if (teamPlayerMap && teamPlayerMap.has(cleanName.toLowerCase())) {
+    const mappedId = teamPlayerMap.get(cleanName.toLowerCase());
+    if (mappedId && mappedId !== playerId) {
+      const fromTeam = await resolvePlayerUid(mappedId, cleanName, null);
+      if (fromTeam) return fromTeam;
+    }
+  }
+
   if (cleanName.toUpperCase().startsWith('SPP') && cleanName.length > 5) {
     const sppSnap = await usersRef.where('spPId', '==', cleanName.toUpperCase()).limit(1).get();
     if (!sppSnap.empty) return sppSnap.docs[0].id;
@@ -512,30 +542,58 @@ function getBallType(match) {
   return mt.includes('leather') ? 'leather' : 'tennis';
 }
 
+function stripUndefinedDeep(value) {
+  if (Array.isArray(value)) {
+    return value.map(stripUndefinedDeep).filter((v) => v !== undefined);
+  }
+  if (value && typeof value === 'object' && !(value instanceof Date)) {
+    const out = {};
+    for (const [k, v] of Object.entries(value)) {
+      if (v !== undefined) {
+        out[k] = stripUndefinedDeep(v);
+      }
+    }
+    return out;
+  }
+  return value;
+}
+
 function computeUserProgressionUpdate(userData, userId, newStats, perf, match, { isRollback = false } = {}) {
   const oldStars = Number(userData.stars) || 0;
   const deltaStars = calculateMatchStars({
-    runs: perf.batting.runs,
-    wickets: perf.bowling.wickets,
-    catches: perf.fielding.catches,
-    runOuts: perf.fielding.runOuts,
-    stumpings: perf.fielding.stumpings,
-    directHits: perf.fielding.directHits,
-    isMOM: perf.isMOM,
-    isWinner: perf.isWinner,
+    runs: perf.batting?.runs || 0,
+    wickets: perf.bowling?.wickets || 0,
+    catches: perf.fielding?.catches || 0,
+    runOuts: perf.fielding?.runOuts || 0,
+    stumpings: perf.fielding?.stumpings || 0,
+    directHits: perf.fielding?.directHits || 0,
+    isMOM: Boolean(perf.isMOM),
+    isWinner: Boolean(perf.isWinner),
   });
 
   const newStars = Math.max(0, oldStars + (isRollback ? -deltaStars : deltaStars));
   const newRankTitle = getRankTitle(newStars);
-  const unlockedTitles = Array.isArray(userData.unlockedTitles)
+  let unlockedTitles = Array.isArray(userData.unlockedTitles)
     ? [...userData.unlockedTitles]
-    : ['Bal Yoddha'];
+    : ['Gully Player'];
 
   if (!isRollback) {
     if (!unlockedTitles.includes(newRankTitle)) unlockedTitles.push(newRankTitle);
     for (const epic of calculateEpicTitles(newStats, userData.bowlingStyle)) {
       if (!unlockedTitles.includes(epic)) unlockedTitles.push(epic);
     }
+  } else {
+    const validRankTitles = new Set(
+      RANKS.filter((r) => newStars >= r.minStars).map((r) => r.title)
+    );
+    const rankTitleSet = new Set(RANKS.map((r) => r.title));
+    const currentEpicTitles = new Set(calculateEpicTitles(newStats, userData.bowlingStyle));
+    unlockedTitles = unlockedTitles.filter((t) => {
+      if (rankTitleSet.has(t)) return validRankTitles.has(t);
+      if (t === 'Bal Yoddha') return false;
+      return currentEpicTitles.has(t);
+    });
+    if (!unlockedTitles.includes(newRankTitle)) unlockedTitles.push(newRankTitle);
   }
 
   const update = {
@@ -555,6 +613,13 @@ function computeUserProgressionUpdate(userData, userId, newStats, perf, match, {
     if (earnedAchievements.length > 0) {
       update.achievements = FieldValue.arrayUnion(...earnedAchievements);
     }
+  } else if (match?.id && Array.isArray(userData.achievements)) {
+    const filteredAchievements = userData.achievements.filter(
+      (a) => a && a.matchId !== match.id
+    );
+    if (filteredAchievements.length !== userData.achievements.length) {
+      update.achievements = filteredAchievements;
+    }
   }
 
   return { update, earnedAchievements };
@@ -562,19 +627,20 @@ function computeUserProgressionUpdate(userData, userId, newStats, perf, match, {
 
 async function applyMatchStats(match, { recalculate = false } = {}) {
   const extracted = extractMatchPlayerStats(match, { includeTempIds: true });
+  const teamPlayerMap = await buildTeamPlayerMap(match);
   const ballType = getBallType(match);
   const statsField = ballType === 'tennis' ? 'tennisBallStats' : 'leatherBallStats';
   const resolvedPlayerIds = [];
 
   for (const [rawId, perf] of extracted.entries()) {
     try {
-      const uid = await resolvePlayerUid(rawId, perf.playerName);
+      const uid = await resolvePlayerUid(rawId, perf.playerName, teamPlayerMap);
       if (!uid) continue;
 
       resolvedPlayerIds.push(uid);
       const userRef = db.collection('users').doc(uid);
       const trackerRef = userRef.collection('processed_matches').doc(match.id);
-      const perfSnapshot = { ...perf, playerId: uid };
+      const perfSnapshot = stripUndefinedDeep({ ...perf, playerId: uid });
       let newlyEarnedBadges = [];
 
       await db.runTransaction(async (t) => {
@@ -604,7 +670,7 @@ async function applyMatchStats(match, { recalculate = false } = {}) {
           baseStars = Math.max(0, baseStars - prevStars);
         }
 
-        const updatedStats = applyPerfDeltaToStats(baseStats, perfSnapshot, 1);
+        const updatedStats = stripUndefinedDeep(applyPerfDeltaToStats(baseStats, perfSnapshot, 1));
         const { update: progression, earnedAchievements } = computeUserProgressionUpdate(
           { ...userData, stars: baseStars },
           uid,
@@ -643,11 +709,13 @@ async function applyMatchStats(match, { recalculate = false } = {}) {
     }
   }
 
-  if (resolvedPlayerIds.length > 0 && match.id) {
-    const uniqueIds = Array.from(new Set(resolvedPlayerIds));
-    await db.collection('matches').doc(match.id).update({
-      playerIds: FieldValue.arrayUnion(...uniqueIds),
-    }).catch((err) => console.warn('playerIds sync warning:', err.message));
+  if (match.id) {
+    const matchUpdate = { statsProcessed: true };
+    if (resolvedPlayerIds.length > 0) {
+      matchUpdate.playerIds = FieldValue.arrayUnion(...Array.from(new Set(resolvedPlayerIds)));
+    }
+    await db.collection('matches').doc(match.id).update(matchUpdate)
+      .catch((err) => console.warn('playerIds sync warning:', err.message));
   }
 
   return resolvedPlayerIds;
@@ -655,6 +723,7 @@ async function applyMatchStats(match, { recalculate = false } = {}) {
 
 async function rollbackMatchStats(matchId, matchData) {
   const extracted = extractMatchPlayerStats({ ...matchData, id: matchId }, { includeTempIds: true });
+  const teamPlayerMap = await buildTeamPlayerMap(matchData);
   const candidateIds = new Set(extracted.keys());
   if (Array.isArray(matchData.playerIds)) {
     matchData.playerIds.forEach((id) => id && candidateIds.add(id));
@@ -662,11 +731,12 @@ async function rollbackMatchStats(matchId, matchData) {
 
   const ballType = getBallType(matchData);
   const statsField = ballType === 'tennis' ? 'tennisBallStats' : 'leatherBallStats';
+  const rolledBackPlayerIds = [];
 
   for (const rawId of candidateIds) {
     try {
       const extractedPerf = extracted.get(rawId);
-      const uid = await resolvePlayerUid(rawId, extractedPerf?.playerName || '');
+      const uid = await resolvePlayerUid(rawId, extractedPerf?.playerName || '', teamPlayerMap);
       if (!uid) continue;
 
       const userRef = db.collection('users').doc(uid);
@@ -691,7 +761,9 @@ async function rollbackMatchStats(matchId, matchData) {
               ? 'tennisBallStats'
               : statsField;
 
-        const rolledBackStats = applyPerfDeltaToStats(userData[targetField], perfToRollback, -1);
+        const rolledBackStats = stripUndefinedDeep(
+          applyPerfDeltaToStats(userData[targetField], perfToRollback, -1)
+        );
         const { update: progression } = computeUserProgressionUpdate(
           userData,
           uid,
@@ -706,11 +778,14 @@ async function rollbackMatchStats(matchId, matchData) {
           ...progression,
         });
         t.delete(trackerRef);
+        rolledBackPlayerIds.push(uid);
       });
     } catch (err) {
       console.error(`Error rolling back stats for ${rawId} on match ${matchId}:`, err);
     }
   }
+
+  return Array.from(new Set(rolledBackPlayerIds));
 }
 
 async function recalculateStatsForUser(uid) {
@@ -745,11 +820,11 @@ async function recalculateStatsForUser(uid) {
   for (const matchDoc of completedSnap.docs) {
     const match = { id: matchDoc.id, ...matchDoc.data() };
     const extracted = extractMatchPlayerStats(match, { includeTempIds: true });
-
     let matchingPerf = extracted.get(uid);
     if (!matchingPerf) {
+      const teamPlayerMap = await buildTeamPlayerMap(match);
       for (const [rawId, perf] of extracted.entries()) {
-        const resolvedUid = await resolvePlayerUid(rawId, perf.playerName);
+        const resolvedUid = await resolvePlayerUid(rawId, perf.playerName, teamPlayerMap);
         if (resolvedUid === uid) {
           matchingPerf = { ...perf, playerId: uid };
           break;
@@ -758,6 +833,7 @@ async function recalculateStatsForUser(uid) {
     }
     if (!matchingPerf) continue;
 
+    matchingPerf = stripUndefinedDeep({ ...matchingPerf, playerId: uid });
     const ballType = getBallType(match);
     const statsField = ballType === 'tennis' ? 'tennisBallStats' : 'leatherBallStats';
     const trackerRef = userRef.collection('processed_matches').doc(match.id);
@@ -766,7 +842,7 @@ async function recalculateStatsForUser(uid) {
       const freshSnap = await t.get(userRef);
       if (!freshSnap.exists) return;
       const freshData = freshSnap.data();
-      const updatedStats = applyPerfDeltaToStats(freshData[statsField], matchingPerf, 1);
+      const updatedStats = stripUndefinedDeep(applyPerfDeltaToStats(freshData[statsField], matchingPerf, 1));
       const { update: progression } = computeUserProgressionUpdate(freshData, uid, updatedStats, matchingPerf, match);
       t.update(userRef, { [statsField]: updatedStats, ...progression });
       t.set(trackerRef, {
@@ -790,6 +866,7 @@ module.exports = {
   calculateMatchStars,
   getRankTitle,
   calculateEpicTitles,
+  computeUserProgressionUpdate,
   applyMatchStats,
   rollbackMatchStats,
   recalculateStatsForUser,

@@ -118,6 +118,7 @@ class UserModel {
       'email': email,
       'phoneNumber': phoneNumber,
       'name': name,
+      'nameLowercase': name.toLowerCase(),
       'spPId': spPId,
       'role': role,
       'gender': gender,

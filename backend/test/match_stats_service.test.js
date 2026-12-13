@@ -7,6 +7,7 @@ const {
   calculateMatchStars,
   getRankTitle,
   calculateEpicTitles,
+  computeUserProgressionUpdate,
 } = require('../services/match-stats-service');
 
 test('extractMatchPlayerStats extracts fielding events, milestones, and winner accurately', () => {
@@ -139,4 +140,38 @@ test('calculateMatchStars, getRankTitle, and calculateEpicTitles compute progres
   assert.ok(titles.includes('Wicket Machine'));
   assert.ok(titles.includes('Safe Hands'));
   assert.ok(titles.includes('Direct Hit King'));
+});
+
+test('computeUserProgressionUpdate removes match badges and downgrades rank on rollback', () => {
+  const perf = {
+    batting: { runs: 100, balls: 50, fours: 10, sixes: 6, fifties: 0, hundreds: 1, ducks: 0, bestInningsScore: 100 },
+    bowling: { wickets: 2, runs: 20, balls: 24, fiveWickets: 0, bestWickets: 2, bestRuns: 20 },
+    fielding: { catches: 1, runOuts: 0, stumpings: 0, directHits: 0 },
+    isMOM: true,
+    isWinner: true,
+  };
+  const userData = {
+    stars: 110, // Net Warrior (>= 100) before rolling back 19 stars -> 91 stars (Gully Player)
+    bowlingStyle: 'Fast',
+    unlockedTitles: ['Gully Player', 'Net Warrior', 'Yorker King'],
+    achievements: [
+      { id: 'century_m1_u1', type: 'century', matchId: 'm1' },
+      { id: 'century_m2_u1', type: 'century', matchId: 'm2' },
+    ],
+  };
+
+  const { update } = computeUserProgressionUpdate(
+    userData,
+    'u1',
+    { ...DEFAULT_STATS, matches: 1, runs: 50, wickets: 5 },
+    perf,
+    { id: 'm1' },
+    { isRollback: true }
+  );
+
+  assert.equal(update.stars, 90);
+  assert.equal(update.rankTitle, 'Gully Player');
+  assert.deepEqual(update.unlockedTitles, ['Gully Player']);
+  assert.equal(update.achievements.length, 1);
+  assert.equal(update.achievements[0].matchId, 'm2');
 });
