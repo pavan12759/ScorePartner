@@ -26,6 +26,7 @@ class AuthService {
 
   UserModel? _currentUser;
   UserModel? get currentUser => _currentUser;
+  int _authStateVersion = 0;
 
   // Store verification ID for phone auth
   String? _verificationId;
@@ -33,16 +34,26 @@ class AuthService {
   int? _firebaseResendToken;
   bool _usedFirebaseFallback = false;
 
+  void _emitCurrentUser(UserModel? user) {
+    _authStateVersion++;
+    _currentUser = user;
+    _authStateController.add(user);
+  }
+
   /// Initialize the service and listen to auth state changes
   void initialize() {
     debugPrint('🔐 Firebase Auth Service initialized');
     
     _auth.authStateChanges().listen((User? firebaseUser) async {
+      final version = ++_authStateVersion;
       if (firebaseUser != null) {
         // Load user profile from Firestore
-        _currentUser = await _loadUserProfile(firebaseUser);
-        _authStateController.add(_currentUser);
+        final loaded = await _loadUserProfile(firebaseUser);
+        if (version != _authStateVersion) return;
+        _currentUser = loaded;
+        _authStateController.add(loaded);
       } else {
+        if (version != _authStateVersion) return;
         _currentUser = null;
         _authStateController.add(null);
       }
@@ -50,17 +61,27 @@ class AuthService {
   }
 
   /// Load user profile from Firestore, create if doesn't exist
-  /// Falls back to local profile if Firestore is unavailable
-  Future<UserModel> _loadUserProfile(User firebaseUser) async {
+  /// Falls back to [fallbackUser] or local profile if Firestore is unavailable
+  Future<UserModel> _loadUserProfile(
+    User firebaseUser, {
+    UserModel? fallbackUser,
+  }) async {
     try {
       final docRef = _firestore.collection('users').doc(firebaseUser.uid);
       final doc = await docRef.get();
       
       if (doc.exists) {
-        return UserModel.fromMap({...doc.data()!, 'uid': firebaseUser.uid});
+        final loaded = UserModel.fromMap({...doc.data()!, 'uid': firebaseUser.uid});
+        // Prefer fresh backend state if Firestore returned stale offline cache.
+        if (fallbackUser != null &&
+            fallbackUser.isProfileComplete &&
+            !loaded.isProfileComplete) {
+          return fallbackUser;
+        }
+        return loaded;
       } else {
         // Create new user profile
-        final newUser = _createLocalUserProfile(firebaseUser);
+        final newUser = fallbackUser ?? _createLocalUserProfile(firebaseUser);
         
         try {
           await docRef.set(newUser.toMap());
@@ -72,9 +93,9 @@ class AuthService {
         return newUser;
       }
     } catch (e) {
-      debugPrint('⚠️ Firestore unavailable, using local profile: $e');
-      // Fallback: Create a local user profile from Firebase Auth data
-      return _createLocalUserProfile(firebaseUser);
+      debugPrint('⚠️ Firestore unavailable, using fallback profile: $e');
+      // Fallback: Use backend user or create a local user profile from Firebase Auth data
+      return fallbackUser ?? _createLocalUserProfile(firebaseUser);
     }
   }
 
@@ -157,8 +178,8 @@ class AuthService {
         try {
           final userCredential = await _auth.signInWithCredential(credential);
           if (userCredential.user != null) {
-            _currentUser = await _loadUserProfile(userCredential.user!);
-            _authStateController.add(_currentUser);
+            final loaded = await _loadUserProfile(userCredential.user!);
+            _emitCurrentUser(loaded);
           }
           _usedFirebaseFallback = false;
           _firebaseVerificationId = null;
@@ -228,8 +249,8 @@ class AuthService {
         if (userCredential.user == null) {
           throw Exception('Sign in failed');
         }
-        _currentUser = await _loadUserProfile(userCredential.user!);
-        _authStateController.add(_currentUser);
+        final loaded = await _loadUserProfile(userCredential.user!);
+        _emitCurrentUser(loaded);
         _usedFirebaseFallback = false;
         _firebaseVerificationId = null;
         _firebaseResendToken = null;
@@ -277,6 +298,10 @@ class AuthService {
       await ApiService.instance.setAuthToken(token);
     }
 
+    final backendUser = response['user'] is Map
+        ? UserModel.fromMap(Map<String, dynamic>.from(response['user'] as Map))
+        : null;
+
     // Sign in to Firebase Auth with custom token
     final customToken = response['customToken'] as String?;
     if (customToken != null) {
@@ -284,8 +309,11 @@ class AuthService {
         debugPrint('🔑 Signing in with Firebase custom token...');
         final userCredential = await _auth.signInWithCustomToken(customToken);
         if (userCredential.user != null) {
-          _currentUser = await _loadUserProfile(userCredential.user!);
-          _authStateController.add(_currentUser);
+          final loaded = await _loadUserProfile(
+            userCredential.user!,
+            fallbackUser: backendUser,
+          );
+          _emitCurrentUser(loaded);
           _verificationId = null;
           debugPrint('✅ Phone OTP verified and signed in to Firebase');
           return _currentUser!;
@@ -296,10 +324,8 @@ class AuthService {
     }
 
     // Fallback: Use profile data from backend response
-    if (response['user'] != null) {
-      final userData = response['user'] as Map<String, dynamic>;
-      _currentUser = UserModel.fromMap(userData);
-      _authStateController.add(_currentUser);
+    if (backendUser != null) {
+      _emitCurrentUser(backendUser);
       _verificationId = null;
       debugPrint('✅ Phone OTP verified using backend user profile');
       return _currentUser!;
@@ -366,8 +392,8 @@ class AuthService {
         throw Exception('Sign in failed');
       }
       
-      _currentUser = await _loadUserProfile(userCredential.user!);
-      _authStateController.add(_currentUser);
+      final loaded = await _loadUserProfile(userCredential.user!);
+      _emitCurrentUser(loaded);
       
       debugPrint('✅ Email verified successfully');
       return _currentUser!;
@@ -407,8 +433,8 @@ class AuthService {
         throw Exception('Authentication failed');
       }
       
-      _currentUser = await _loadUserProfile(userCredential.user!);
-      _authStateController.add(_currentUser);
+      final loaded = await _loadUserProfile(userCredential.user!);
+      _emitCurrentUser(loaded);
       
       return _currentUser!;
       
@@ -483,8 +509,8 @@ class AuthService {
         throw Exception('Google Sign-In failed');
       }
       
-      _currentUser = await _loadUserProfile(userCredential.user!);
-      _authStateController.add(_currentUser);
+      final loaded = await _loadUserProfile(userCredential.user!);
+      _emitCurrentUser(loaded);
       
       debugPrint('✅ Google Sign-In successful');
       return _currentUser!;
@@ -497,22 +523,60 @@ class AuthService {
 
   // ==================== USER PROFILE ====================
 
-  /// Update user profile in Firestore
-  Future<void> updateUserProfile(UserModel user) async {
-    debugPrint('💾 Updating profile for ${user.uid}');
-
+  /// Persist editable profile fields to Firestore (with create and API fallback)
+  @visibleForTesting
+  static Future<UserModel> persistProfileUpdate(
+    UserModel user, {
+    required bool hasMatchingFirebaseUser,
+    required Future<void> Function(Map<String, dynamic> profileUpdates) updateFirestore,
+    required Future<void> Function(Map<String, dynamic> fullUserMap) createFirestore,
+    required Future<Map<String, dynamic>> Function(Map<String, dynamic> payload) updateViaApi,
+  }) async {
     final updatedUser = user.copyWith(
       isProfileComplete: true,
       lastActiveAt: DateTime.now(),
     );
 
+    final profileUpdates = updatedUser.toProfileUpdateMap();
+    var saved = false;
+
+    if (hasMatchingFirebaseUser) {
+      try {
+        await updateFirestore(profileUpdates);
+        saved = true;
+      } on FirebaseException catch (e) {
+        if (e.code == 'not-found') {
+          await createFirestore(updatedUser.toMap());
+          saved = true;
+        } else if (e.code != 'permission-denied') {
+          rethrow;
+        }
+      }
+    }
+
+    if (!saved) {
+      await updateViaApi(updatedUser.toProfileUpdateMap(jsonCompatible: true));
+    }
+
+    return updatedUser;
+  }
+
+  /// Update user profile in Firestore (falling back to backend API if needed)
+  Future<void> updateUserProfile(UserModel user) async {
+    debugPrint('💾 Updating profile for ${user.uid}');
+
     try {
-      await _firestore.collection('users').doc(user.uid).set(
-        updatedUser.toMap(),
-        SetOptions(merge: true),
+      final docRef = _firestore.collection('users').doc(user.uid);
+      final firebaseUser = _auth.currentUser;
+      final updatedUser = await persistProfileUpdate(
+        user,
+        hasMatchingFirebaseUser:
+            firebaseUser != null && firebaseUser.uid == user.uid,
+        updateFirestore: (updates) => docRef.update(updates),
+        createFirestore: (fullMap) => docRef.set(fullMap),
+        updateViaApi: (payload) => ApiService.instance.put('/auth/profile', payload),
       );
-      _currentUser = updatedUser;
-      _authStateController.add(_currentUser);
+      _emitCurrentUser(updatedUser);
       debugPrint('✅ Profile saved: isProfileComplete=true');
     } catch (e) {
       debugPrint('❌ Failed to save profile: $e');
@@ -548,12 +612,11 @@ class AuthService {
     }
     
     await _auth.signOut();
-    _currentUser = null;
     _verificationId = null;
     _firebaseVerificationId = null;
     _firebaseResendToken = null;
     _usedFirebaseFallback = false;
-    _authStateController.add(null);
+    _emitCurrentUser(null);
     
     debugPrint('✅ Signed out successfully');
   }

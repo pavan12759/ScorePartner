@@ -88,7 +88,7 @@ class UserModel {
 
       battingStyle: data['battingStyle'] ?? '',
       bowlingStyle: data['bowlingStyle'] ?? '',
-      age: data['age'] ?? 18,
+      age: (data['age'] as num?)?.toInt() ?? 18,
       location: data['location'] ?? '',
       profileImageUrl: data['profileImageUrl'] ?? '',
       instagramUrl: data['instagramUrl'] ?? '',
@@ -103,7 +103,7 @@ class UserModel {
           ?.map((e) => PlayerAchievement.fromMap(e as Map<String, dynamic>))
           .toList() ?? [],
       tournamentIds: List<String>.from(data['tournamentIds'] ?? []),
-      stars: data['stars'] ?? 0,
+      stars: (data['stars'] as num?)?.toInt() ?? 0,
       rankTitle: data['rankTitle'] ?? 'Bal Yoddha',
       unlockedTitles: List<String>.from(data['unlockedTitles'] ?? ['Bal Yoddha']),
     );
@@ -139,6 +139,34 @@ class UserModel {
       'rankTitle': rankTitle,
       'unlockedTitles': unlockedTitles,
     };
+  }
+
+  /// Editable profile fields only; omits server-managed stats and rank fields
+  /// so client updates comply with Firestore security rules.
+  Map<String, dynamic> toProfileUpdateMap({bool jsonCompatible = false}) {
+    final map = <String, dynamic>{
+      'name': name,
+      'nameLowercase': name.toLowerCase(),
+      'email': email,
+      'phoneNumber': phoneNumber,
+      'spPId': spPId,
+      'role': role,
+      'gender': gender,
+      'dob': jsonCompatible ? dob?.toIso8601String() : dob,
+      'battingStyle': battingStyle,
+      'bowlingStyle': bowlingStyle,
+      'age': age,
+      'location': location,
+      'profileImageUrl': profileImageUrl,
+      'instagramUrl': instagramUrl,
+      'bio': bio,
+      'isVerified': isVerified,
+      'isProfileComplete': isProfileComplete,
+    };
+    if (!jsonCompatible) {
+      map['lastActiveAt'] = lastActiveAt;
+    }
+    return map;
   }
 
   UserModel copyWith({

@@ -37,7 +37,7 @@ class AuthProvider extends ChangeNotifier {
       notifyListeners();
 
       // Sync API token and push notifications in the background.
-      unawaited(_syncAuthToken());
+      unawaited(_syncAuthToken(user));
       if (user != null) {
         unawaited(NotificationService().setupForUser(user.uid));
       } else {
@@ -47,7 +47,7 @@ class AuthProvider extends ChangeNotifier {
   }
 
   /// Sync Firebase auth token with API service for backend calls
-  Future<void> _syncAuthToken() async {
+  Future<void> _syncAuthToken(UserModel? user) async {
     final firebaseUser = FirebaseAuth.instance.currentUser;
     if (firebaseUser != null) {
       try {
@@ -57,7 +57,7 @@ class AuthProvider extends ChangeNotifier {
       } catch (e) {
         debugPrint('⚠️ Failed to sync API token: $e');
       }
-    } else {
+    } else if (user == null) {
       await _apiService.setAuthToken(null);
     }
   }
@@ -202,8 +202,9 @@ class AuthProvider extends ChangeNotifier {
     } catch (e) {
       _setError(e.toString());
       rethrow;
+    } finally {
+      _setLoading(false);
     }
-    _setLoading(false);
   }
 
   Future<void> signOut() async {

@@ -3,6 +3,7 @@ import 'package:socket_io_client/socket_io_client.dart' as IO;
 import 'package:firebase_auth/firebase_auth.dart';
 import '../models/match_model.dart';
 import '../../core/constants/app_constants.dart';
+import 'api_service.dart';
 
 /// Service for real-time match updates using Socket.io
 class SocketService {
@@ -34,7 +35,10 @@ class SocketService {
       return; // Already connected
     }
     
-    final effectiveUrl = serverUrl ?? AppConstants.socketServerUrl;
+    final effectiveUrl = serverUrl ??
+        (ApiService.instance.isUsingProdBackend
+            ? AppConstants.prodSocketUrl
+            : AppConstants.socketServerUrl);
 
     // Disconnect existing socket if any
     if (_socket != null) {

@@ -3,7 +3,6 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:provider/provider.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../providers/auth_provider.dart';
-import '../../../data/models/user_model.dart';
 import '../main/main_navigation.dart';
 
 class UserOnboardingScreen extends StatefulWidget {
@@ -25,6 +24,7 @@ class _UserOnboardingScreenState extends State<UserOnboardingScreen> {
   String _selectedBattingStyle = 'Right-hand';
   String _selectedBowlingStyle = 'Medium';
   DateTime? _selectedDate;
+  bool _isSaving = false;
 
   final List<String> _genders = ['Male', 'Female', 'Other'];
 
@@ -38,6 +38,19 @@ class _UserOnboardingScreenState extends State<UserOnboardingScreen> {
   final List<String> _bowlingStyles = ['Fast', 'Medium', 'Spin', 'None'];
 
   @override
+  void initState() {
+    super.initState();
+    final user = Provider.of<AuthProvider>(context, listen: false).user;
+    if (user != null) {
+      if (user.name.isNotEmpty) _nameController.text = user.name;
+      if (user.location.isNotEmpty) _locationController.text = user.location;
+      if (user.instagramUrl.isNotEmpty) {
+        _instagramController.text = user.instagramUrl;
+      }
+    }
+  }
+
+  @override
   void dispose() {
     _nameController.dispose();
     _ageController.dispose();
@@ -47,53 +60,60 @@ class _UserOnboardingScreenState extends State<UserOnboardingScreen> {
   }
 
   void _saveProfile() async {
-    if (_formKey.currentState!.validate()) {
-      final authProvider = Provider.of<AuthProvider>(context, listen: false);
-      final currentUser = authProvider.user; // Firebase User
+    if (_isSaving || !_formKey.currentState!.validate()) return;
 
-      if (currentUser == null) return;
+    final authProvider = Provider.of<AuthProvider>(context, listen: false);
+    final currentUserModel = authProvider.user;
+    final messenger = ScaffoldMessenger.of(context);
 
-      try {
-        // Get current user model and update it
-        UserModel? currentUserModel = authProvider.user;
+    if (currentUserModel == null) {
+      messenger.showSnackBar(
+        const SnackBar(content: Text('Session expired. Please login again.')),
+      );
+      return;
+    }
 
-        if (currentUserModel != null) {
-          UserModel updatedUser = currentUserModel.copyWith(
-            name: _nameController.text.trim(),
-            role: _selectedRole.toLowerCase(),
-            gender: _selectedGender,
-            dob: _selectedDate,
-            battingStyle: _selectedBattingStyle.toLowerCase(),
-            bowlingStyle: _selectedBowlingStyle.toLowerCase(),
-            age: _calculateAge(_selectedDate),
-            location: _locationController.text.trim(),
-            instagramUrl: _instagramController.text.trim(),
-            isVerified: true,
-            isProfileComplete: true,
-          );
+    setState(() => _isSaving = true);
+    try {
+      final updatedUser = currentUserModel.copyWith(
+        name: _nameController.text.trim(),
+        role: _selectedRole.toLowerCase(),
+        gender: _selectedGender,
+        dob: _selectedDate,
+        battingStyle: _selectedBattingStyle.toLowerCase(),
+        bowlingStyle: _selectedBowlingStyle.toLowerCase(),
+        age: _calculateAge(_selectedDate),
+        location: _locationController.text.trim(),
+        instagramUrl: _instagramController.text.trim(),
+        isVerified: true,
+        isProfileComplete: true,
+      );
 
-          await authProvider.updateUserProfile(updatedUser);
-        }
+      await authProvider.updateUserProfile(updatedUser);
 
-        if (!mounted) return;
+      if (!mounted) return;
 
-        // Navigate directly to main app, clearing all previous screens
-        Navigator.of(context).pushAndRemoveUntil(
-          MaterialPageRoute(builder: (context) => const MainNavigation()),
-          (route) => false,
-        );
+      // Navigate directly to main app, clearing all previous screens
+      Navigator.of(context).pushAndRemoveUntil(
+        MaterialPageRoute(builder: (context) => const MainNavigation()),
+        (route) => false,
+      );
 
-        // Show success message
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Welcome to ScorePartner! 🏏'),
-            backgroundColor: Color(0xFFFF6B35),
-          ),
-        );
-      } catch (e) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Failed to save profile: ${e.toString()}')),
-        );
+      // Show success message
+      messenger.showSnackBar(
+        const SnackBar(
+          content: Text('Welcome to ScorePartner! 🏏'),
+          backgroundColor: Color(0xFFFF6B35),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      messenger.showSnackBar(
+        SnackBar(content: Text('Failed to save profile: ${e.toString()}')),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _isSaving = false);
       }
     }
   }
@@ -171,7 +191,7 @@ class _UserOnboardingScreenState extends State<UserOnboardingScreen> {
               SizedBox(height: 16.h),
 
               DropdownButtonFormField<String>(
-                value: _selectedGender,
+                initialValue: _selectedGender,
                 decoration: const InputDecoration(
                   labelText: 'Gender',
                   prefixIcon: Icon(Icons.people_outline),
@@ -302,11 +322,21 @@ class _UserOnboardingScreenState extends State<UserOnboardingScreen> {
               SizedBox(
                 width: double.infinity,
                 child: ElevatedButton(
-                  onPressed: _saveProfile,
-                  child: Text(
-                    'Save Profile & Continue',
-                    style: TextStyle(fontSize: 16.sp, fontWeight: FontWeight.bold),
-                  ),
+                  onPressed: _isSaving ? null : _saveProfile,
+                  child: _isSaving
+                      ? SizedBox(
+                          height: 20.h,
+                          width: 20.w,
+                          child: const CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Colors.white,
+                          ),
+                        )
+                      : Text(
+                          'Save Profile & Continue',
+                          style: TextStyle(
+                              fontSize: 16.sp, fontWeight: FontWeight.bold),
+                        ),
                 ),
               ),
             ],

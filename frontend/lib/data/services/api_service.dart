@@ -26,6 +26,8 @@ class ApiService {
   @visibleForTesting
   static void resetWorkingBaseUrl() => _workingBaseUrl = null;
 
+  bool get isUsingProdBackend => _workingBaseUrl == AppConstants.prodApiBaseUrl;
+
   List<String> get _candidateBaseUrls {
     // If we already found a working URL, use it
     if (_workingBaseUrl != null) {
@@ -135,12 +137,17 @@ class ApiService {
     if (!hadCachedUrl && !kIsWeb && candidates.length > 1) {
       final discovered = await _discoverWorkingBaseUrl(candidates);
       if (discovered == null) {
-        throw ApiException(
-          'Unable to reach server. Make sure the backend is running on the same network (or run adb reverse tcp:5000 tcp:5000).',
-        );
+        if (!candidates.contains(AppConstants.prodApiBaseUrl)) {
+          candidates = [AppConstants.prodApiBaseUrl];
+        } else {
+          throw ApiException(
+            'Unable to reach server. Make sure the backend is running on the same network (or run adb reverse tcp:5000 tcp:5000).',
+          );
+        }
+      } else {
+        _workingBaseUrl = discovered;
+        candidates = [discovered];
       }
-      _workingBaseUrl = discovered;
-      candidates = [discovered];
     }
 
     Object? lastError;

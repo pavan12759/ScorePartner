@@ -112,6 +112,34 @@ void main() {
     }, () => client);
   });
 
+  test('falls back to production URL when local candidates fail', () async {
+    final requestedUrls = <String>[];
+    final client = MockClient((request) async {
+      requestedUrls.add(request.url.toString());
+      if (request.url.host == 'scorepartner.onrender.com' &&
+          request.url.path.endsWith('/auth/otp/send')) {
+        return http.Response(
+          jsonEncode({'success': true, 'message': 'OTP sent successfully'}),
+          200,
+        );
+      }
+      throw const SocketException('Connection refused');
+    });
+
+    await http.runWithClient(() async {
+      final result = await ApiService.instance.post('/auth/otp/send', {
+        'phoneNumber': '+919876543210',
+      });
+      expect(result['success'], isTrue);
+    }, () => client);
+
+    expect(
+      requestedUrls,
+      contains('https://scorepartner.onrender.com/api/auth/otp/send'),
+    );
+    expect(ApiService.instance.isUsingProdBackend, isTrue);
+  });
+
   test('throws ApiException with null statusCode when server is unreachable', () async {
     final client = MockClient((request) async {
       throw const SocketException('Network unreachable');

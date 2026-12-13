@@ -10,6 +10,7 @@ class AppConstants {
   static const String prodApiBaseUrl = _defaultProdApiBaseUrl;
   static const String _defaultProdSocketUrl =
       'https://scorepartner.onrender.com';
+  static const String prodSocketUrl = _defaultProdSocketUrl;
 
   static bool get _isLocalHostWeb {
     if (!kIsWeb) return false;

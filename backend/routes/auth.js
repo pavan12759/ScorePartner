@@ -53,6 +53,188 @@ const generateUniqueSppId = async () => {
     return sppId;
 };
 
+const DEFAULT_PLAYER_STATS = {
+    matches: 0, runs: 0, wickets: 0, strikeRate: 0, economy: 0,
+    bestScore: 0, bestBowling: '0/0', manOfMatches: 0, tournamentWins: 0
+};
+
+const buildNewUserDocument = ({
+    email = '',
+    password,
+    name = '',
+    phoneNumber = '',
+    spPId,
+    isVerified = false,
+}) => {
+    const now = new Date();
+    const doc = {
+        email,
+        name,
+        nameLowercase: name.toLowerCase(),
+        spPId,
+        phoneNumber,
+        role: 'player',
+        gender: 'Male',
+        battingStyle: 'right-hand',
+        bowlingStyle: 'medium',
+        age: 0,
+        location: '',
+        profileImageUrl: '',
+        instagramUrl: '',
+        bio: '',
+        isVerified,
+        isProfileComplete: false,
+        createdAt: now,
+        lastActiveAt: now,
+        tennisBallStats: { ...DEFAULT_PLAYER_STATS },
+        leatherBallStats: { ...DEFAULT_PLAYER_STATS },
+        achievements: [],
+        tournamentIds: [],
+        stars: 0,
+        rankTitle: 'Bal Yoddha',
+        unlockedTitles: ['Bal Yoddha'],
+    };
+    if (password !== undefined) {
+        doc.password = password;
+    }
+    return doc;
+};
+
+const pickBestUserDoc = (docs) => {
+    if (!docs || docs.length === 0) return null;
+    return (
+        docs.find((doc) => doc.data().isProfileComplete === true) ||
+        docs.find((doc) => doc.data().isVerified === true) ||
+        docs[0]
+    );
+};
+
+const PROFILE_ALLOWED_UPDATES = [
+    'name', 'phoneNumber', 'role', 'gender', 'dob', 'battingStyle', 'bowlingStyle',
+    'age', 'location', 'profileImageUrl', 'instagramUrl', 'bio', 'isProfileComplete'
+];
+
+const buildProfileUpdates = (updates = {}) => {
+    const filteredUpdates = {};
+    Object.keys(updates).forEach((key) => {
+        if (PROFILE_ALLOWED_UPDATES.includes(key)) {
+            filteredUpdates[key] = updates[key];
+        }
+    });
+
+    if (typeof filteredUpdates.name === 'string') {
+        filteredUpdates.nameLowercase = filteredUpdates.name.toLowerCase();
+    }
+
+    if (Object.prototype.hasOwnProperty.call(filteredUpdates, 'dob')) {
+        if (filteredUpdates.dob === null || filteredUpdates.dob === '') {
+            filteredUpdates.dob = null;
+        } else {
+            const parsedDob = new Date(filteredUpdates.dob);
+            if (!Number.isNaN(parsedDob.getTime())) {
+                filteredUpdates.dob = parsedDob;
+            } else {
+                delete filteredUpdates.dob;
+            }
+        }
+    }
+
+    filteredUpdates.lastActiveAt = new Date();
+    return filteredUpdates;
+};
+
+async function findOrCreatePhoneSession(e164Phone) {
+    let firebaseUser = null;
+    try {
+        firebaseUser = await firebaseAuth.getUserByPhoneNumber(e164Phone);
+    } catch (err) {
+        if (err.code === 'auth/user-not-found') {
+            try {
+                firebaseUser = await firebaseAuth.createUser({
+                    phoneNumber: e164Phone,
+                });
+                console.log(`✅ Created new Firebase Auth user for ${e164Phone}`);
+            } catch (createErr) {
+                console.warn('⚠️ Firebase createUser warning:', createErr.message);
+            }
+        } else {
+            console.warn('⚠️ Firebase getUserByPhoneNumber warning:', err.message);
+        }
+    }
+
+    let uid = firebaseUser ? firebaseUser.uid : null;
+    const usersRef = db.collection('users');
+
+    let userDoc = null;
+    if (uid) {
+        const directDoc = await usersRef.doc(uid).get();
+        if (directDoc.exists) {
+            userDoc = directDoc;
+        }
+    }
+
+    if (!userDoc) {
+        const querySnap = await usersRef.where('phoneNumber', '==', e164Phone).limit(10).get();
+        if (!querySnap.empty) {
+            userDoc = pickBestUserDoc(querySnap.docs);
+            uid = userDoc.id;
+        } else if (e164Phone.startsWith('+91') && e164Phone.length === 13) {
+            const tenDigits = e164Phone.substring(3);
+            const legacySnap = await usersRef
+                .where('phoneNumber', 'in', [tenDigits, `91${tenDigits}`, `0${tenDigits}`])
+                .limit(10)
+                .get();
+            const verifiedLegacyDocs = legacySnap.docs.filter((doc) => doc.data().isVerified === true);
+            if (verifiedLegacyDocs.length > 0) {
+                userDoc = pickBestUserDoc(verifiedLegacyDocs);
+                uid = userDoc.id;
+            }
+        }
+    }
+
+    let userData;
+    if (userDoc && userDoc.exists) {
+        userData = userDoc.data();
+        uid = userDoc.id;
+        await usersRef.doc(uid).update({ lastActiveAt: new Date() });
+    } else {
+        const spPId = await generateUniqueSppId();
+        userData = buildNewUserDocument({
+            phoneNumber: e164Phone,
+            spPId,
+            isVerified: true,
+        });
+
+        if (uid) {
+            await usersRef.doc(uid).set(userData);
+        } else {
+            const newDocRef = await usersRef.add(userData);
+            uid = newDocRef.id;
+        }
+        console.log(`✅ Created Firestore user profile for ${e164Phone} (SPP: ${userData.spPId})`);
+    }
+
+    let customToken = null;
+    if (uid) {
+        try {
+            customToken = await firebaseAuth.createCustomToken(uid);
+        } catch (tokenErr) {
+            console.warn('⚠️ Custom token creation skipped/failed:', tokenErr.message);
+        }
+    }
+
+    const token = jwt.sign(
+        { userId: uid, uid, phoneNumber: e164Phone },
+        process.env.JWT_SECRET,
+        { expiresIn: process.env.JWT_EXPIRES_IN || '7d' }
+    );
+
+    const safeUser = { uid, ...userData };
+    delete safeUser.password;
+
+    return { customToken, token, user: safeUser };
+}
+
 // @route   POST /api/auth/register
 // @desc    Register a new user
 // @access  Public
@@ -81,34 +263,14 @@ router.post('/register', registerLimiter, async (req, res) => {
         const spPId = await generateUniqueSppId();
 
         // Create user document
-        const newUser = {
+        const newUser = buildNewUserDocument({
             email: email.toLowerCase(),
             password: hashedPassword,
             name,
-            nameLowercase: name.toLowerCase(),
-            spPId,
             phoneNumber: phoneNumber || '',
-            role: 'player',
-
-            battingStyle: 'right-hand',
-            bowlingStyle: 'medium',
-            age: 0,
-            location: '',
-            profileImageUrl: '',
-            instagramUrl: '',
+            spPId,
             isVerified: false,
-            isProfileComplete: false,
-            createdAt: new Date(),
-            lastActiveAt: new Date(),
-            tennisBallStats: {
-                matches: 0, runs: 0, wickets: 0, strikeRate: 0, economy: 0,
-                bestScore: 0, bestBowling: '0/0', manOfMatches: 0, tournamentWins: 0
-            },
-            leatherBallStats: {
-                matches: 0, runs: 0, wickets: 0, strikeRate: 0, economy: 0,
-                bestScore: 0, bestBowling: '0/0', manOfMatches: 0, tournamentWins: 0
-            }
-        };
+        });
 
         const docRef = await usersRef.add(newUser);
 
@@ -209,33 +371,15 @@ router.get('/profile', auth, async (req, res) => {
 // @access  Private
 router.put('/profile', auth, async (req, res) => {
     try {
-        const updates = req.body;
-        const allowedUpdates = [
-            'name', 'phoneNumber', 'role', 'battingStyle', 'bowlingStyle',
-            'age', 'location', 'profileImageUrl', 'instagramUrl', 'isProfileComplete'
-        ];
+        const filteredUpdates = buildProfileUpdates(req.body);
 
-        // Filter only allowed fields
-        const filteredUpdates = {};
-        Object.keys(updates).forEach(key => {
-            if (allowedUpdates.includes(key)) {
-                filteredUpdates[key] = updates[key];
-            }
-        });
-
-        if (filteredUpdates.name) {
-            filteredUpdates.nameLowercase = filteredUpdates.name.toLowerCase();
-        }
-
-        filteredUpdates.lastActiveAt = new Date();
-
-        await db.collection('users').doc(req.user.uid).update(filteredUpdates);
+        await db.collection('users').doc(req.user.uid).set(filteredUpdates, { merge: true });
 
         const updatedDoc = await db.collection('users').doc(req.user.uid).get();
         const updatedUser = { uid: updatedDoc.id, ...updatedDoc.data() };
         delete updatedUser.password;
 
-        console.log(`✅ Profile updated for: ${req.user.email}`);
+        console.log(`✅ Profile updated for: ${req.user.email || req.user.phoneNumber || req.user.uid}`);
 
         res.json({
             message: 'Profile updated successfully',
@@ -306,110 +450,11 @@ router.post('/otp/verify', otpLimiter, async (req, res) => {
         await msg91Service.verifyOtp(phoneNumber, otp);
 
         const e164Phone = formatPhoneE164(phoneNumber);
-
-        // 2. Find or create Firebase Auth user
-        let firebaseUser = null;
-        try {
-            firebaseUser = await firebaseAuth.getUserByPhoneNumber(e164Phone);
-        } catch (err) {
-            if (err.code === 'auth/user-not-found') {
-                try {
-                    firebaseUser = await firebaseAuth.createUser({
-                        phoneNumber: e164Phone,
-                    });
-                    console.log(`✅ Created new Firebase Auth user for ${e164Phone}`);
-                } catch (createErr) {
-                    console.warn('⚠️ Firebase createUser warning:', createErr.message);
-                }
-            } else {
-                console.warn('⚠️ Firebase getUserByPhoneNumber warning:', err.message);
-            }
-        }
-
-        let uid = firebaseUser ? firebaseUser.uid : null;
-        const usersRef = db.collection('users');
-
-        // 3. Find or create Firestore profile document
-        let userDoc = null;
-        if (uid) {
-            userDoc = await usersRef.doc(uid).get();
-        }
-
-        if (!userDoc || !userDoc.exists) {
-            const querySnap = await usersRef.where('phoneNumber', '==', e164Phone).limit(1).get();
-            if (!querySnap.empty) {
-                userDoc = querySnap.docs[0];
-                uid = userDoc.id;
-            }
-        }
-
-        let userData;
-        if (userDoc && userDoc.exists) {
-            userData = userDoc.data();
-            uid = userDoc.id;
-            await usersRef.doc(uid).update({ lastActiveAt: new Date() });
-        } else {
-            const spPId = await generateUniqueSppId();
-            userData = {
-                phoneNumber: e164Phone,
-                email: '',
-                name: '',
-                nameLowercase: '',
-                spPId,
-                role: 'player',
-                battingStyle: 'right-hand',
-                bowlingStyle: 'medium',
-                age: 0,
-                location: '',
-                profileImageUrl: '',
-                instagramUrl: '',
-                isVerified: true,
-                isProfileComplete: false,
-                createdAt: new Date(),
-                lastActiveAt: new Date(),
-                tennisBallStats: {
-                    matches: 0, runs: 0, wickets: 0, strikeRate: 0, economy: 0,
-                    bestScore: 0, bestBowling: '0/0', manOfMatches: 0, tournamentWins: 0
-                },
-                leatherBallStats: {
-                    matches: 0, runs: 0, wickets: 0, strikeRate: 0, economy: 0,
-                    bestScore: 0, bestBowling: '0/0', manOfMatches: 0, tournamentWins: 0
-                }
-            };
-
-            if (uid) {
-                await usersRef.doc(uid).set(userData);
-            } else {
-                const newDocRef = await usersRef.add(userData);
-                uid = newDocRef.id;
-            }
-            console.log(`✅ Created Firestore user profile for ${e164Phone} (SPP: ${userData.spPId})`);
-        }
-
-        // 4. Generate custom Firebase token if possible
-        let customToken = null;
-        if (uid) {
-            try {
-                customToken = await firebaseAuth.createCustomToken(uid);
-            } catch (tokenErr) {
-                console.warn('⚠️ Custom token creation skipped/failed:', tokenErr.message);
-            }
-        }
-
-        // 5. Generate backend JWT token
-        const token = jwt.sign(
-            { userId: uid, uid, phoneNumber: e164Phone },
-            process.env.JWT_SECRET,
-            { expiresIn: process.env.JWT_EXPIRES_IN || '7d' }
-        );
-
-        delete userData.password;
+        const session = await findOrCreatePhoneSession(e164Phone);
 
         res.json({
             message: 'OTP verified successfully',
-            customToken,
-            token,
-            user: { uid, ...userData }
+            ...session,
         });
 
     } catch (error) {
@@ -435,106 +480,11 @@ router.post('/otp/verify-token', otpLimiter, async (req, res) => {
         }
 
         const e164Phone = formatPhoneE164(mobile);
-
-        // 2. Find or create Firebase Auth user
-        let firebaseUser = null;
-        try {
-            firebaseUser = await firebaseAuth.getUserByPhoneNumber(e164Phone);
-        } catch (err) {
-            if (err.code === 'auth/user-not-found') {
-                try {
-                    firebaseUser = await firebaseAuth.createUser({
-                        phoneNumber: e164Phone,
-                    });
-                } catch (createErr) {
-                    console.warn('⚠️ Firebase createUser warning:', createErr.message);
-                }
-            }
-        }
-
-        let uid = firebaseUser ? firebaseUser.uid : null;
-        const usersRef = db.collection('users');
-
-        // 3. Find or create Firestore profile document
-        let userDoc = null;
-        if (uid) {
-            userDoc = await usersRef.doc(uid).get();
-        }
-
-        if (!userDoc || !userDoc.exists) {
-            const querySnap = await usersRef.where('phoneNumber', '==', e164Phone).limit(1).get();
-            if (!querySnap.empty) {
-                userDoc = querySnap.docs[0];
-                uid = userDoc.id;
-            }
-        }
-
-        let userData;
-        if (userDoc && userDoc.exists) {
-            userData = userDoc.data();
-            uid = userDoc.id;
-            await usersRef.doc(uid).update({ lastActiveAt: new Date() });
-        } else {
-            const spPId = await generateUniqueSppId();
-            userData = {
-                phoneNumber: e164Phone,
-                email: '',
-                name: '',
-                nameLowercase: '',
-                spPId,
-                role: 'player',
-                battingStyle: 'right-hand',
-                bowlingStyle: 'medium',
-                age: 0,
-                location: '',
-                profileImageUrl: '',
-                instagramUrl: '',
-                isVerified: true,
-                isProfileComplete: false,
-                createdAt: new Date(),
-                lastActiveAt: new Date(),
-                tennisBallStats: {
-                    matches: 0, runs: 0, wickets: 0, strikeRate: 0, economy: 0,
-                    bestScore: 0, bestBowling: '0/0', manOfMatches: 0, tournamentWins: 0
-                },
-                leatherBallStats: {
-                    matches: 0, runs: 0, wickets: 0, strikeRate: 0, economy: 0,
-                    bestScore: 0, bestBowling: '0/0', manOfMatches: 0, tournamentWins: 0
-                }
-            };
-
-            if (uid) {
-                await usersRef.doc(uid).set(userData);
-            } else {
-                const newDocRef = await usersRef.add(userData);
-                uid = newDocRef.id;
-            }
-        }
-
-        // 4. Generate custom Firebase token if possible
-        let customToken = null;
-        if (uid) {
-            try {
-                customToken = await firebaseAuth.createCustomToken(uid);
-            } catch (tokenErr) {
-                console.warn('⚠️ Custom token creation warning:', tokenErr.message);
-            }
-        }
-
-        // 5. Generate backend JWT token
-        const token = jwt.sign(
-            { userId: uid, uid, phoneNumber: e164Phone },
-            process.env.JWT_SECRET,
-            { expiresIn: process.env.JWT_EXPIRES_IN || '7d' }
-        );
-
-        delete userData.password;
+        const session = await findOrCreatePhoneSession(e164Phone);
 
         res.json({
             message: 'Access token verified successfully',
-            customToken,
-            token,
-            user: { uid, ...userData }
+            ...session,
         });
 
     } catch (error) {
@@ -542,5 +492,11 @@ router.post('/otp/verify-token', otpLimiter, async (req, res) => {
         res.status(400).json({ error: error.message || 'Token verification failed' });
     }
 });
+
+router._helpers = {
+    buildNewUserDocument,
+    pickBestUserDoc,
+    buildProfileUpdates,
+};
 
 module.exports = router;
