@@ -5,6 +5,7 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:provider/provider.dart';
 import 'package:scorepatner/core/theme/app_theme.dart';
 import 'package:scorepatner/data/models/match_model.dart';
+import 'package:scorepatner/data/services/api_service.dart';
 import 'package:scorepatner/data/services/firebase_data_service.dart';
 import 'package:scorepatner/data/services/stats_service.dart';
 import 'package:scorepatner/presentation/screens/matches/match_detail_screen.dart';
@@ -92,8 +93,10 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> {
   final FirebaseDataService _dataService = FirebaseDataService.instance;
-  late final Stream<List<MatchModel>> _liveMatchesStream;
-  late final Stream<List<MatchModel>> _pastMatchesStream;
+  final GlobalKey<_MatchesNearYouSectionState> _nearYouKey = GlobalKey();
+  final GlobalKey<_ScorePartnerNewsSectionState> _newsKey = GlobalKey();
+  late Stream<List<MatchModel>> _liveMatchesStream;
+  late Stream<List<MatchModel>> _pastMatchesStream;
   String? _unreadUid;
   Stream<int>? _unreadCountStream;
 
@@ -103,6 +106,24 @@ class _HomeScreenState extends State<HomeScreen> {
     _liveMatchesStream = _dataService.streamLiveMatches();
     _pastMatchesStream = _dataService.streamPastMatches();
     unawaited(StatsService.syncPendingCompletions());
+  }
+
+  Future<void> _handleRefresh() async {
+    if (mounted) {
+      setState(() {
+        _liveMatchesStream = _dataService.streamLiveMatches();
+        _pastMatchesStream = _dataService.streamPastMatches();
+      });
+    }
+
+    await Future.wait([
+      _dataService.getLiveMatches().catchError((_) => <MatchModel>[]),
+      _dataService.getPastMatches().catchError((_) => <MatchModel>[]),
+      _nearYouKey.currentState?.refresh() ?? Future<void>.value(),
+      _newsKey.currentState?.refresh() ?? Future<void>.value(),
+      StatsService.syncPendingCompletions(),
+      ApiService.instance.warmUp(),
+    ]);
   }
 
   Stream<int> _getUnreadCountStream(String uid) {
@@ -220,44 +241,49 @@ class _HomeScreenState extends State<HomeScreen> {
 
       ),
       drawer: _buildDrawer(context),
-      body: SingleChildScrollView(
-        padding: EdgeInsets.only(bottom: responsive.navBarHeight + 40),
-        physics: const BouncingScrollPhysics(),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // Greeting Section
-            Padding(
-              padding: EdgeInsets.fromLTRB(20, 24, 20, 16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    _getGreeting(),
-                    style: TextStyle(
-                      fontSize: 26.sp,
-                      fontWeight: FontWeight.w500,
-                      color: th.textPrimary,
-                      fontStyle: FontStyle.italic,
+      body: RefreshIndicator(
+        color: AppTheme.primaryOrange,
+        onRefresh: _handleRefresh,
+        child: SingleChildScrollView(
+          padding: EdgeInsets.only(bottom: responsive.navBarHeight + 40),
+          physics: const BouncingScrollPhysics(
+            parent: AlwaysScrollableScrollPhysics(),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              // Greeting Section
+              Padding(
+                padding: EdgeInsets.fromLTRB(20, 24, 20, 16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      _getGreeting(),
+                      style: TextStyle(
+                        fontSize: 26.sp,
+                        fontWeight: FontWeight.w500,
+                        color: th.textPrimary,
+                        fontStyle: FontStyle.italic,
+                      ),
                     ),
-                  ),
-                  SizedBox(height: 6.h),
-                  Text(
-                    'Stay updated with live matches & ScorePartner news',
-                    style: TextStyle(
-                      fontSize: 13.sp,
-                      color: Colors.grey[500],
+                    SizedBox(height: 6.h),
+                    Text(
+                      'Stay updated with live matches & ScorePartner news',
+                      style: TextStyle(
+                        fontSize: 13.sp,
+                        color: Colors.grey[500],
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
-            ),
-            
-            // ScorePartner AI Entry Card
-            _buildAIEntryCard(context),
+              
+              // ScorePartner AI Entry Card
+              _buildAIEntryCard(context),
 
-            // Matches Near You Section
-            _MatchesNearYouSection(dataService: _dataService),
+              // Matches Near You Section
+              _MatchesNearYouSection(key: _nearYouKey, dataService: _dataService),
 
             // Live Matches Section
             _buildSectionHeader(context, 'Live Matches', showViewAll: false),
@@ -334,10 +360,11 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
   
               // ScorePartner News Section
-              ScorePartnerNewsSection(newsFetcher: widget.newsFetcher),
+              ScorePartnerNewsSection(key: _newsKey, newsFetcher: widget.newsFetcher),
             ],
           ),
         ),
+      ),
     );
   }
 
@@ -1750,14 +1777,14 @@ class _HomeScreenState extends State<HomeScreen> {
 class _MatchesNearYouSection extends StatefulWidget {
   final FirebaseDataService dataService;
 
-  const _MatchesNearYouSection({required this.dataService});
+  const _MatchesNearYouSection({super.key, required this.dataService});
 
   @override
   State<_MatchesNearYouSection> createState() => _MatchesNearYouSectionState();
 }
 
 class _MatchesNearYouSectionState extends State<_MatchesNearYouSection> {
-  late final Future<Position?> _locationFuture;
+  late Future<Position?> _locationFuture;
   Future<List<MatchModel>>? _nearMatchesFuture;
   double? _cachedLat;
   double? _cachedLng;
@@ -1766,6 +1793,26 @@ class _MatchesNearYouSectionState extends State<_MatchesNearYouSection> {
   void initState() {
     super.initState();
     _locationFuture = LocationUtils.getCurrentLocation();
+  }
+
+  Future<void> refresh() async {
+    final locFuture = LocationUtils.getCurrentLocation();
+    if (mounted) {
+      setState(() {
+        _locationFuture = locFuture;
+        _nearMatchesFuture = null;
+        _cachedLat = null;
+        _cachedLng = null;
+      });
+    }
+    try {
+      final pos = await locFuture;
+      if (pos != null && mounted) {
+        final nearFuture = _getNearMatchesFuture(pos.latitude, pos.longitude);
+        setState(() {});
+        await nearFuture;
+      }
+    } catch (_) {}
   }
 
   Future<List<MatchModel>> _getNearMatchesFuture(double lat, double lng) {
@@ -1924,6 +1971,8 @@ class _ScorePartnerNewsSectionState extends State<ScorePartnerNewsSection> {
       throwOnError: true,
     );
   }
+
+  Future<void> refresh() => _loadNews();
 
   Future<void> _loadNews() async {
     final seq = ++_requestSeq;
