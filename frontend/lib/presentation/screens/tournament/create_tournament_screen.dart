@@ -2,12 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:scorepatner/core/theme/app_theme.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:provider/provider.dart';
-import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/deep_link_parser.dart';
 import '../../../data/models/team_model.dart';
 import '../../../data/services/firebase_data_service.dart';
 import '../../providers/auth_provider.dart';
-import '../../../data/models/match_model.dart';
 import '../../../data/models/match_model.dart';
 import '../../widgets/qr_scanner_screen.dart';
 import '../../widgets/places_autocomplete_field.dart';
@@ -26,7 +24,7 @@ class _CreateTournamentScreenState extends State<CreateTournamentScreen> {
   final _descController = TextEditingController();
   final _locationController = TextEditingController();
   final _maxTeamsController = TextEditingController(text: '8');
-  final _oversController = TextEditingController(text: '10');
+  final _oversController = TextEditingController(text: '20');
   final _entryFeeController = TextEditingController(text: '0');
   final _prizePoolController = TextEditingController(text: '0');
   final _sptIdController = TextEditingController();
@@ -39,14 +37,14 @@ class _CreateTournamentScreenState extends State<CreateTournamentScreen> {
   DateTime _startDate = DateTime.now().add(const Duration(days: 7));
   DateTime _endDate = DateTime.now().add(const Duration(days: 14));
   String _format = 'knockout';
-  String _matchFormat = 'T20'; // Match format (T20, ODI, Test)
+  String _matchFormat = 'T20'; // Match format (T20, ODI, Test, Custom)
   String _ballType = 'tennis';
   String _category = 'open'; // CricHeroes-like category
   bool _isLoading = false;
   bool _isSearching = false;
 
   final List<String> _formats = ['knockout', 'league', 'group'];
-  final List<String> _matchFormats = ['T20', 'ODI', 'Test'];
+  final List<String> _matchFormats = ['T20', 'ODI', 'Test', 'Custom'];
   final List<String> _ballTypes = ['tennis', 'leather'];
   final List<String> _categories = ['open', 'corporate', 'box_cricket', 'series', 'community'];
   
@@ -91,14 +89,35 @@ class _CreateTournamentScreenState extends State<CreateTournamentScreen> {
   }
 
   void _onMatchFormatChanged(String? format) {
-    if (format != null) {
-      setState(() {
-        _matchFormat = format;
+    if (format == null) return;
+    setState(() {
+      _matchFormat = format;
+      if (format == 'Custom') {
+        final currentOvers = int.tryParse(_oversController.text);
+        if (currentOvers == null ||
+            currentOvers <= 0 ||
+            currentOvers == 20 ||
+            currentOvers == 50 ||
+            currentOvers == 90) {
+          _oversController.text = '10';
+        }
+        final totalOvers = int.tryParse(_oversController.text) ?? 10;
+        final currentPp = int.tryParse(_powerPlayController.text) ?? 0;
+        if (currentPp > totalOvers || currentPp == 6 || currentPp == 10 || currentPp == 0) {
+          _powerPlayController.text = (totalOvers ~/ 3).clamp(0, totalOvers).toString();
+        }
+      } else {
         final defaults = MatchModel.getFormatDefaults(format);
         _oversController.text = (defaults['overs'] as int).toString();
-        // Also update powerplay if needed, but simplistic for now
-      });
-    }
+        if (format == 'T20') {
+          _powerPlayController.text = '6';
+        } else if (format == 'ODI') {
+          _powerPlayController.text = '10';
+        } else if (format == 'Test') {
+          _powerPlayController.text = '0';
+        }
+      }
+    });
   }
 
   Future<void> _searchTeamBySptId() async {
@@ -364,7 +383,7 @@ class _CreateTournamentScreenState extends State<CreateTournamentScreen> {
         status: 'upcoming',
         format: _format,
         matchFormat: _matchFormat,
-        overs: int.tryParse(_oversController.text) ?? 10,
+        overs: int.tryParse(_oversController.text) ?? 20,
         ballType: _ballType,
         entryFee: double.tryParse(_entryFeeController.text) ?? 0,
         prizePool: double.tryParse(_prizePoolController.text) ?? 0,
@@ -373,7 +392,9 @@ class _CreateTournamentScreenState extends State<CreateTournamentScreen> {
         fixtures: _generatedFixtures,
         // CricHeroes-like fields
         category: _category,
-        powerPlayOvers: int.tryParse(_powerPlayController.text) ?? 6,
+        powerPlayOvers: _matchFormat == 'Test'
+            ? 0
+            : (int.tryParse(_powerPlayController.text) ?? 6),
         pointsTable: _generateInitialPointsTable(),
       );
 
@@ -616,9 +637,19 @@ class _CreateTournamentScreenState extends State<CreateTournamentScreen> {
               Expanded(
                 child: _buildTextField(
                   controller: _oversController,
-                  label: 'Overs',
+                  label: _matchFormat == 'Custom'
+                      ? 'Custom Overs'
+                      : (_matchFormat == 'Test' ? 'Overs / Day' : 'Overs'),
                   icon: Icons.timer,
                   keyboardType: TextInputType.number,
+                  enabled: _matchFormat == 'Custom',
+                  validator: (v) {
+                    final parsed = int.tryParse((v ?? '').trim());
+                    if (parsed == null || parsed < 1) {
+                      return 'Enter valid overs';
+                    }
+                    return null;
+                  },
                 ),
               ),
               SizedBox(width: 12.w),
@@ -632,10 +663,23 @@ class _CreateTournamentScreenState extends State<CreateTournamentScreen> {
               ),
             ],
           ),
-          
-          // CricHeroes-like Power Play Configuration
-          SizedBox(height: 12.h),
-          _buildPowerPlaySection(),
+          if (_matchFormat == 'Custom') ...[
+            SizedBox(height: 6.h),
+            Text(
+              'Custom format: enter any overs per side (e.g. 6, 8, 10, 12) and power play overs below.',
+              style: TextStyle(
+                color: ThemeHelper.of(context).textSecondary,
+                fontSize: 11.5.sp,
+                fontStyle: FontStyle.italic,
+              ),
+            ),
+          ],
+
+          // CricHeroes-like Power Play Configuration (limited-overs formats only)
+          if (_matchFormat != 'Test') ...[
+            SizedBox(height: 12.h),
+            _buildPowerPlaySection(),
+          ],
 
           SizedBox(height: 24.h),
           _buildSectionTitle('Fees & Prizes'),
@@ -1033,19 +1077,23 @@ class _CreateTournamentScreenState extends State<CreateTournamentScreen> {
     required IconData icon,
     int maxLines = 1,
     TextInputType? keyboardType,
+    bool enabled = true,
     String? Function(String?)? validator,
   }) {
     return TextFormField(
       controller: controller,
       maxLines: maxLines,
       keyboardType: keyboardType,
+      enabled: enabled,
       validator: validator,
       decoration: InputDecoration(
         labelText: label,
         prefixIcon: Icon(icon),
         border: OutlineInputBorder(borderRadius: BorderRadius.circular(12.r)),
         filled: true,
-        fillColor: ThemeHelper.of(context).containerColor,
+        fillColor: enabled
+            ? ThemeHelper.of(context).containerColor
+            : ThemeHelper.of(context).dividerColor,
       ),
     );
   }
@@ -1119,12 +1167,22 @@ class _CreateTournamentScreenState extends State<CreateTournamentScreen> {
                   keyboardType: TextInputType.number,
                   decoration: InputDecoration(
                     labelText: 'Power Play Overs',
-                    hintText: 'e.g. 6 for T20',
+                    hintText: _matchFormat == 'Custom'
+                        ? 'e.g. 3'
+                        : 'e.g. 6 for T20',
                     prefixIcon: Icon(Icons.sports_cricket),
                     border: OutlineInputBorder(borderRadius: BorderRadius.circular(12.r)),
                     filled: true,
                     fillColor: ThemeHelper.of(context).containerColor,
                   ),
+                  validator: (val) {
+                    if (val == null || val.trim().isEmpty) return null;
+                    final pp = int.tryParse(val.trim());
+                    if (pp == null || pp < 0) return 'Invalid power play overs';
+                    final totalOvers = int.tryParse(_oversController.text) ?? 20;
+                    if (pp > totalOvers) return 'Cannot exceed total overs';
+                    return null;
+                  },
                 ),
               ),
             ],

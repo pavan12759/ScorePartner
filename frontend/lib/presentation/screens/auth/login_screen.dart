@@ -469,13 +469,25 @@ class _LoginScreenState extends State<LoginScreen>
                   // ── 5. Continue with Google ──
                   _animatedItem(
                     5,
-                    _buildOutlineButton(
-                      icon: null,
-                      googleLogo: true,
-                      label: 'Continue with Google',
-                      iconColor: const Color(0xFF4285F4),
-                      isDark: isDark,
-                      onTap: () => _signInWithGoogle(context),
+                    Builder(
+                      builder: (context) {
+                        final isLoading = context.select<AuthProvider, bool>(
+                          (p) => p.isLoading,
+                        );
+                        return _buildOutlineButton(
+                          icon: null,
+                          googleLogo: true,
+                          label: isLoading
+                              ? 'Signing in with Google...'
+                              : 'Continue with Google',
+                          iconColor: const Color(0xFF4285F4),
+                          isDark: isDark,
+                          isLoading: isLoading,
+                          onTap: isLoading
+                              ? null
+                              : () => _signInWithGoogle(context),
+                        );
+                      },
                     ),
                   ),
 
@@ -541,7 +553,8 @@ class _LoginScreenState extends State<LoginScreen>
     required String label,
     required Color iconColor,
     required bool isDark,
-    required VoidCallback onTap,
+    bool isLoading = false,
+    required VoidCallback? onTap,
   }) {
     return SizedBox(
       width: double.infinity,
@@ -572,7 +585,16 @@ class _LoginScreenState extends State<LoginScreen>
             child: Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                if (googleLogo)
+                if (isLoading)
+                  SizedBox(
+                    width: 20.w,
+                    height: 20.w,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2.2,
+                      color: iconColor,
+                    ),
+                  )
+                else if (googleLogo)
                   Container(
                     padding: EdgeInsets.all(6.w),
                     decoration: BoxDecoration(
@@ -638,6 +660,10 @@ class _LoginScreenState extends State<LoginScreen>
 
   void _signInWithGoogle(BuildContext context) async {
     final authProvider = Provider.of<AuthProvider>(context, listen: false);
+    if (authProvider.isLoading) return;
+    authProvider.clearError();
+    final messenger = ScaffoldMessenger.of(context);
+    final navigator = Navigator.of(context);
 
     try {
       await authProvider.signInWithGoogle();
@@ -646,23 +672,36 @@ class _LoginScreenState extends State<LoginScreen>
 
       if (authProvider.isAuthenticated) {
         if (authProvider.isFirstTimeUser) {
-          Navigator.of(context).pushAndRemoveUntil(
+          navigator.pushAndRemoveUntil(
             MaterialPageRoute(
                 builder: (_) => const UserOnboardingScreen()),
             (route) => false,
           );
         } else {
-          Navigator.of(context).pushAndRemoveUntil(
+          navigator.pushAndRemoveUntil(
             MaterialPageRoute(
                 builder: (_) => const MainNavigation()),
             (route) => false,
           );
         }
+      } else if (authProvider.errorMessage != null) {
+        final clean = authProvider.errorMessage!
+            .replaceFirst(RegExp(r'^(ApiException|Exception):\s*'), '')
+            .trim();
+        messenger.showSnackBar(
+          SnackBar(
+            content: Text(clean.isEmpty ? 'Google Sign-In failed.' : clean),
+            backgroundColor: Colors.red.shade700,
+          ),
+        );
       }
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Google Sign-In failed: ${e.toString()}')),
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text('Google Sign-In failed: ${e.toString()}'),
+          backgroundColor: Colors.red.shade700,
+        ),
       );
     }
   }

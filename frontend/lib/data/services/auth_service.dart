@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart' show MissingPluginException, PlatformException;
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:google_sign_in/google_sign_in.dart';
@@ -27,6 +28,7 @@ class AuthService {
   UserModel? _currentUser;
   UserModel? get currentUser => _currentUser;
   int _authStateVersion = 0;
+  final Map<String, Future<UserModel>> _inFlightProfileLoads = {};
 
   // Store verification ID for phone auth
   String? _verificationId;
@@ -66,6 +68,29 @@ class AuthService {
     User firebaseUser, {
     UserModel? fallbackUser,
   }) async {
+    if (fallbackUser == null) {
+      final inFlight = _inFlightProfileLoads[firebaseUser.uid];
+      if (inFlight != null) return inFlight;
+    }
+
+    final future = _loadUserProfileInternal(
+      firebaseUser,
+      fallbackUser: fallbackUser,
+    );
+    _inFlightProfileLoads[firebaseUser.uid] = future;
+    try {
+      return await future;
+    } finally {
+      if (identical(_inFlightProfileLoads[firebaseUser.uid], future)) {
+        _inFlightProfileLoads.remove(firebaseUser.uid);
+      }
+    }
+  }
+
+  Future<UserModel> _loadUserProfileInternal(
+    User firebaseUser, {
+    UserModel? fallbackUser,
+  }) async {
     try {
       final docRef = _firestore.collection('users').doc(firebaseUser.uid);
       final doc = await docRef.get();
@@ -102,7 +127,8 @@ class AuthService {
   /// Create a local user profile from Firebase Auth user data
   UserModel _createLocalUserProfile(User firebaseUser) {
     // Generate SPP ID: SPP + 8 numeric digits derived from UID
-    final numericUid = firebaseUser.uid.codeUnits.join('').substring(0, 8);
+    final numericUid =
+        firebaseUser.uid.codeUnits.join('').padRight(8, '0').substring(0, 8);
     final sppId = 'SPP$numericUid';
     
     return UserModel(
@@ -501,10 +527,69 @@ class AuthService {
 
   // ==================== GOOGLE SIGN-IN ====================
 
+  /// Map Google Sign-In and FirebaseAuth errors to clear user-facing messages.
+  @visibleForTesting
+  static String mapGoogleSignInError(Object error) {
+    if (error is MissingPluginException) {
+      return 'Google Sign-In is only supported on Android, iOS, and Web.';
+    }
+
+    if (error is PlatformException) {
+      final code = error.code.toLowerCase();
+      final msg = '${error.message ?? ''} ${error.details ?? ''}'.toLowerCase();
+
+      if (code == 'sign_in_canceled' || msg.contains('12501')) {
+        return 'Google Sign-In was cancelled.';
+      }
+      if (msg.contains('apiexception: 10') || code == 'developer_error') {
+        return 'Google Sign-In configuration mismatch (SHA-1/OAuth error 10). Verify your app SHA-1 and Google provider in Firebase Console.';
+      }
+      if (msg.contains('12500')) {
+        return 'Google Sign-In failed (error 12500). Set a support email in Firebase Console and update Google Play Services.';
+      }
+      if (code == 'network_error' || msg.contains('apiexception: 7')) {
+        return 'Network error during Google Sign-In. Check your internet connection and try again.';
+      }
+      if (msg.contains('12502')) {
+        return 'Google Sign-In is already in progress.';
+      }
+      if (error.message != null && error.message!.trim().isNotEmpty) {
+        return error.message!.trim();
+      }
+    }
+
+    if (error is FirebaseAuthException) {
+      switch (error.code) {
+        case 'account-exists-with-different-credential':
+          return 'An account already exists with this email using a different sign-in method.';
+        case 'operation-not-allowed':
+          return 'Google Sign-In is not enabled in Firebase Authentication.';
+        case 'popup-blocked':
+          return 'Sign-in popup was blocked by your browser. Please allow popups and try again.';
+        case 'popup-closed-by-user':
+        case 'cancelled-popup-request':
+          return 'Google Sign-In was cancelled.';
+        case 'unauthorized-domain':
+          return 'This domain is not authorized for Google Sign-In in Firebase Console.';
+        case 'network-request-failed':
+          return 'Network error. Please check your internet connection and try again.';
+        case 'user-disabled':
+          return 'This account has been disabled.';
+        default:
+          if (error.message != null && error.message!.trim().isNotEmpty) {
+            return error.message!.trim();
+          }
+      }
+    }
+
+    final raw = error.toString().replaceFirst(RegExp(r'^Exception:\s*'), '').trim();
+    return raw.isEmpty ? 'Google Sign-In failed. Please try again.' : raw;
+  }
+
   /// Sign in with Google
   Future<UserModel> signInWithGoogle() async {
     debugPrint('🔵 Starting Google Sign-In...');
-    
+
     try {
       UserCredential userCredential;
 
@@ -514,35 +599,43 @@ class AuthService {
         final googleProvider = GoogleAuthProvider();
         userCredential = await _auth.signInWithPopup(googleProvider);
       } else {
-        // On mobile/desktop, use the google_sign_in plugin
+        // On mobile, use the google_sign_in plugin
         final GoogleSignInAccount? googleUser = await _googleSignIn.signIn();
-        
+
         if (googleUser == null) {
-          throw Exception('Google Sign-In cancelled');
+          throw Exception('Google Sign-In was cancelled.');
         }
-        
-        final GoogleSignInAuthentication googleAuth = await googleUser.authentication;
-        
+
+        final GoogleSignInAuthentication googleAuth =
+            await googleUser.authentication;
+
+        if (googleAuth.idToken == null && googleAuth.accessToken == null) {
+          await _googleSignIn.signOut();
+          throw Exception(
+            'Google Sign-In did not return an auth token. Verify SHA-1 & Google sign-in setup in Firebase Console.',
+          );
+        }
+
         final credential = GoogleAuthProvider.credential(
+          accessToken: googleAuth.accessToken,
           idToken: googleAuth.idToken,
         );
-        
+
         userCredential = await _auth.signInWithCredential(credential);
       }
-      
+
       if (userCredential.user == null) {
-        throw Exception('Google Sign-In failed');
+        throw Exception('Google Sign-In failed. Please try again.');
       }
-      
+
       final loaded = await _loadUserProfile(userCredential.user!);
       _emitCurrentUser(loaded);
-      
+
       debugPrint('✅ Google Sign-In successful');
-      return _currentUser!;
-      
+      return loaded;
     } catch (e) {
       debugPrint('❌ Google Sign-In error: $e');
-      throw Exception('Google Sign-In failed: $e');
+      throw Exception(mapGoogleSignInError(e));
     }
   }
 

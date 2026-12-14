@@ -8,6 +8,7 @@ import '../../../core/utils/deep_link_parser.dart';
 import '../../../data/models/team_model.dart';
 import '../../widgets/cinematic_poster_creator_dialog.dart';
 import '../../widgets/cinematic_poster_card.dart';
+import '../../widgets/tournament_banner_generator.dart';
 import '../../widgets/team_logo_widget.dart';
 import '../teams/team_details_screen.dart';
 import 'package:path_provider/path_provider.dart';
@@ -374,64 +375,38 @@ ${AppConstants.tournamentUrl(t.id)}
     );
   }
 
-  Future<void> _pickAndUploadBanner() async {
-    try {
-      final picker = ImagePicker();
-      final pickedFile = await picker.pickImage(
-        source: ImageSource.gallery,
-        maxWidth: 800,
-        maxHeight: 400,
-        imageQuality: 80,
-      );
-
-      if (pickedFile == null) return;
-
-      // Show loading
-      if (!mounted) return;
-      showDialog(
-        context: context,
-        barrierDismissible: false,
-        builder: (_) => Center(
-          child: Card(
-            child: Padding(
-              padding: EdgeInsets.all(24.w),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  CircularProgressIndicator(color: AppTheme.primaryOrange),
-                  SizedBox(height: 16.h),
-                  Text('Uploading background...'),
-                ],
-              ),
+  Future<void> _saveBannerBytes(
+    Uint8List finalBytes, {
+    String successMessage = '✅ Background image updated!',
+  }) async {
+    if (!mounted) return;
+    final th = ThemeHelper.of(context);
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => Center(
+        child: Card(
+          color: th.cardBg,
+          child: Padding(
+            padding: EdgeInsets.all(24.w),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const CircularProgressIndicator(color: AppTheme.primaryOrange),
+                SizedBox(height: 16.h),
+                Text(
+                  'Updating background...',
+                  style: TextStyle(color: th.textPrimary),
+                ),
+              ],
             ),
           ),
         ),
-      );
+      ),
+    );
 
-      final Uint8List rawBytes = await pickedFile.readAsBytes();
-      debugPrint('📸 Banner image raw size: ${rawBytes.length} bytes');
-
-      // Resize to 800x400 for banner
-      Uint8List finalBytes = rawBytes;
-      try {
-        final codec = await ui.instantiateImageCodec(
-          rawBytes,
-          targetWidth: 800,
-          targetHeight: 400,
-        );
-        final frame = await codec.getNextFrame();
-        final byteData = await frame.image.toByteData(format: ui.ImageByteFormat.png);
-        if (byteData != null) {
-          finalBytes = byteData.buffer.asUint8List();
-          debugPrint('📸 Resized to 800x400: ${finalBytes.length} bytes');
-        }
-      } catch (e) {
-        debugPrint('⚠️ Resize failed, using original: $e');
-      }
-
-      final base64Image = base64Encode(finalBytes);
-      final dataUrl = 'data:image/png;base64,$base64Image';
-
+    try {
+      final dataUrl = 'data:image/png;base64,${base64Encode(finalBytes)}';
       if (dataUrl.length > 900000) {
         if (mounted) {
           Navigator.pop(context);
@@ -453,8 +428,8 @@ ${AppConstants.tournamentUrl(t.id)}
       if (mounted) {
         Navigator.pop(context);
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('✅ Background image updated!'),
+          SnackBar(
+            content: Text(successMessage),
             backgroundColor: Colors.green,
           ),
         );
@@ -462,6 +437,497 @@ ${AppConstants.tournamentUrl(t.id)}
     } catch (e) {
       if (mounted) {
         Navigator.pop(context);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('❌ Error: $e'),
+            backgroundColor: Colors.red,
+          ),
+        );
+      }
+    }
+  }
+
+  Future<void> _showChangeBackgroundSheet() async {
+    final th = ThemeHelper.of(context);
+    final hasCustomBanner =
+        _tournament.bannerUrl != null && _tournament.bannerUrl!.isNotEmpty;
+
+    await showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: th.cardBg,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24.r)),
+      ),
+      builder: (sheetCtx) {
+        return SafeArea(
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(20.w, 12.h, 20.w, 20.h),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Center(
+                  child: Container(
+                    width: 40.w,
+                    height: 4.h,
+                    decoration: BoxDecoration(
+                      color: th.textSecondary.withValues(alpha: 0.3),
+                      borderRadius: BorderRadius.circular(100.r),
+                    ),
+                  ),
+                ),
+                SizedBox(height: 16.h),
+                Text(
+                  'Tournament Background',
+                  style: TextStyle(
+                    fontSize: 18.sp,
+                    fontWeight: FontWeight.w800,
+                    color: th.textPrimary,
+                  ),
+                ),
+                SizedBox(height: 4.h),
+                Text(
+                  'Generate an AI cricket banner or upload from gallery',
+                  style: TextStyle(fontSize: 12.5.sp, color: th.textSecondary),
+                ),
+                SizedBox(height: 16.h),
+                ListTile(
+                  contentPadding: EdgeInsets.symmetric(
+                    horizontal: 12.w,
+                    vertical: 6.h,
+                  ),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14.r),
+                    side: BorderSide(
+                      color: AppTheme.primaryOrange.withValues(alpha: 0.35),
+                    ),
+                  ),
+                  tileColor: AppTheme.primaryOrange
+                      .withValues(alpha: th.isDark ? 0.14 : 0.07),
+                  leading: Container(
+                    width: 44.w,
+                    height: 44.w,
+                    decoration: BoxDecoration(
+                      gradient: const LinearGradient(
+                        colors: [AppTheme.primaryOrange, Color(0xFFFF8F3F)],
+                      ),
+                      borderRadius: BorderRadius.circular(12.r),
+                    ),
+                    child: Icon(
+                      Icons.auto_awesome_rounded,
+                      color: Colors.white,
+                      size: 22.sp,
+                    ),
+                  ),
+                  title: Text(
+                    'AI Generated Banner',
+                    style: TextStyle(
+                      fontWeight: FontWeight.w800,
+                      color: th.textPrimary,
+                    ),
+                  ),
+                  subtitle: Text(
+                    'Uses tournament name & location with bat, ball & wickets',
+                    style: TextStyle(
+                      fontSize: 12.sp,
+                      color: th.textSecondary,
+                    ),
+                  ),
+                  trailing: Icon(
+                    Icons.chevron_right_rounded,
+                    color: AppTheme.primaryOrange,
+                  ),
+                  onTap: () {
+                    Navigator.pop(sheetCtx);
+                    _showAiBannerGeneratorSheet();
+                  },
+                ),
+                SizedBox(height: 10.h),
+                ListTile(
+                  contentPadding: EdgeInsets.symmetric(
+                    horizontal: 12.w,
+                    vertical: 4.h,
+                  ),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14.r),
+                    side: BorderSide(
+                      color: th.isDark
+                          ? Colors.white.withValues(alpha: 0.08)
+                          : Colors.black.withValues(alpha: 0.08),
+                    ),
+                  ),
+                  leading: Container(
+                    width: 44.w,
+                    height: 44.w,
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF3B82F6).withValues(alpha: 0.14),
+                      borderRadius: BorderRadius.circular(12.r),
+                    ),
+                    child: Icon(
+                      Icons.photo_library_rounded,
+                      color: const Color(0xFF3B82F6),
+                      size: 22.sp,
+                    ),
+                  ),
+                  title: Text(
+                    'Choose from Gallery',
+                    style: TextStyle(
+                      fontWeight: FontWeight.w700,
+                      color: th.textPrimary,
+                    ),
+                  ),
+                  subtitle: Text(
+                    'Pick a photo from your device (800×400)',
+                    style: TextStyle(
+                      fontSize: 12.sp,
+                      color: th.textSecondary,
+                    ),
+                  ),
+                  trailing: Icon(
+                    Icons.chevron_right_rounded,
+                    color: th.textSecondary,
+                  ),
+                  onTap: () {
+                    Navigator.pop(sheetCtx);
+                    _pickAndUploadBanner();
+                  },
+                ),
+                if (hasCustomBanner) ...[
+                  SizedBox(height: 10.h),
+                  ListTile(
+                    contentPadding: EdgeInsets.symmetric(horizontal: 12.w),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14.r),
+                    ),
+                    leading: Icon(
+                      Icons.restart_alt_rounded,
+                      color: Colors.redAccent,
+                    ),
+                    title: const Text(
+                      'Reset to Default Gradient',
+                      style: TextStyle(
+                        color: Colors.redAccent,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    onTap: () async {
+                      Navigator.pop(sheetCtx);
+                      await FirebaseDataService.instance.updateTournament(
+                        _tournament.id,
+                        {'bannerUrl': ''},
+                      );
+                      if (mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                            content: Text('Background reset to default'),
+                          ),
+                        );
+                      }
+                    },
+                  ),
+                ],
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Future<void> _showAiBannerGeneratorSheet() async {
+    final nameCtrl = TextEditingController(text: _tournament.name);
+    final locCtrl = TextEditingController(
+      text: _tournament.location.isNotEmpty
+          ? _tournament.location
+          : 'Cricket Ground',
+    );
+    var selectedStyle = TournamentBannerGenerator.pickSmartStyle(
+      _tournament.name,
+      _tournament.location,
+    );
+    var selectedScene = TournamentBannerGenerator.pickSmartScene(
+      _tournament.name,
+      _tournament.location,
+    );
+    var seed = 0;
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: ThemeHelper.of(context).cardBg,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24.r)),
+      ),
+      builder: (sheetCtx) {
+        final th = ThemeHelper.of(sheetCtx);
+        return StatefulBuilder(
+          builder: (ctx, setModalState) {
+            return Padding(
+              padding: EdgeInsets.fromLTRB(
+                20.w,
+                12.h,
+                20.w,
+                MediaQuery.of(ctx).viewInsets.bottom + 20.h,
+              ),
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Center(
+                      child: Container(
+                        width: 40.w,
+                        height: 4.h,
+                        decoration: BoxDecoration(
+                          color: th.textSecondary.withValues(alpha: 0.3),
+                          borderRadius: BorderRadius.circular(100.r),
+                        ),
+                      ),
+                    ),
+                    SizedBox(height: 14.h),
+                    Row(
+                      children: [
+                        Icon(
+                          Icons.auto_awesome_rounded,
+                          color: AppTheme.primaryOrange,
+                          size: 22.sp,
+                        ),
+                        SizedBox(width: 8.w),
+                        Expanded(
+                          child: Text(
+                            'AI Banner Studio',
+                            style: TextStyle(
+                              fontSize: 18.sp,
+                              fontWeight: FontWeight.w800,
+                              color: th.textPrimary,
+                            ),
+                          ),
+                        ),
+                        TextButton.icon(
+                          onPressed: () {
+                            setModalState(() {
+                              seed += 1;
+                              selectedStyle =
+                                  TournamentBannerGenerator.pickSmartStyle(
+                                nameCtrl.text,
+                                locCtrl.text,
+                                variation: seed,
+                              );
+                              selectedScene =
+                                  TournamentBannerGenerator.pickSmartScene(
+                                nameCtrl.text,
+                                locCtrl.text,
+                                variation: seed,
+                              );
+                            });
+                          },
+                          icon: Icon(
+                            Icons.refresh_rounded,
+                            size: 16.sp,
+                            color: AppTheme.primaryOrange,
+                          ),
+                          label: const Text(
+                            'Regenerate',
+                            style: TextStyle(
+                              color: AppTheme.primaryOrange,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    SizedBox(height: 10.h),
+                    TournamentBannerPreview(
+                      tournamentName: nameCtrl.text,
+                      location: locCtrl.text,
+                      style: selectedStyle,
+                      scene: selectedScene,
+                      seed: seed,
+                    ),
+                    SizedBox(height: 12.h),
+                    SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: Row(
+                        children: TournamentBannerScene.values.map((scene) {
+                          final isSelected = scene == selectedScene;
+                          return Padding(
+                            padding: EdgeInsets.only(right: 8.w),
+                            child: ChoiceChip(
+                              avatar: Icon(
+                                scene.icon,
+                                size: 15.sp,
+                                color: isSelected
+                                    ? Colors.white
+                                    : AppTheme.primaryOrange,
+                              ),
+                              label: Text(
+                                scene.label,
+                                style: TextStyle(
+                                  fontSize: 12.sp,
+                                  fontWeight: FontWeight.w700,
+                                  color:
+                                      isSelected ? Colors.white : th.textPrimary,
+                                ),
+                              ),
+                              selected: isSelected,
+                              selectedColor: AppTheme.primaryOrange,
+                              backgroundColor: th.containerColor,
+                              onSelected: (_) {
+                                setModalState(() => selectedScene = scene);
+                              },
+                            ),
+                          );
+                        }).toList(),
+                      ),
+                    ),
+                    SizedBox(height: 8.h),
+                    SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: Row(
+                        children: TournamentBannerGenerator.styles.map((style) {
+                          final isSelected = style.id == selectedStyle.id;
+                          return Padding(
+                            padding: EdgeInsets.only(right: 8.w),
+                            child: ChoiceChip(
+                              label: Text(
+                                style.label,
+                                style: TextStyle(
+                                  fontSize: 12.sp,
+                                  fontWeight: FontWeight.w700,
+                                  color:
+                                      isSelected ? Colors.white : th.textPrimary,
+                                ),
+                              ),
+                              selected: isSelected,
+                              selectedColor: style.accent,
+                              backgroundColor: th.containerColor,
+                              onSelected: (_) {
+                                setModalState(() => selectedStyle = style);
+                              },
+                            ),
+                          );
+                        }).toList(),
+                      ),
+                    ),
+                    SizedBox(height: 12.h),
+                    TextField(
+                      controller: nameCtrl,
+                      onChanged: (_) => setModalState(() {}),
+                      decoration: InputDecoration(
+                        labelText: 'Tournament Name',
+                        prefixIcon: const Icon(Icons.emoji_events_rounded),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(12.r),
+                        ),
+                        filled: true,
+                        fillColor: th.containerColor,
+                      ),
+                    ),
+                    SizedBox(height: 10.h),
+                    TextField(
+                      controller: locCtrl,
+                      onChanged: (_) => setModalState(() {}),
+                      decoration: InputDecoration(
+                        labelText: 'Location / Ground',
+                        prefixIcon: const Icon(Icons.location_on_rounded),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(12.r),
+                        ),
+                        filled: true,
+                        fillColor: th.containerColor,
+                      ),
+                    ),
+                    SizedBox(height: 16.h),
+                    SizedBox(
+                      width: double.infinity,
+                      child: ElevatedButton.icon(
+                        onPressed: () async {
+                          final renderName = nameCtrl.text.trim();
+                          final renderLoc = locCtrl.text.trim();
+                          Navigator.pop(sheetCtx);
+                          final bytes =
+                              await TournamentBannerGenerator.renderBannerToBytes(
+                            tournamentName: renderName,
+                            location: renderLoc,
+                            style: selectedStyle,
+                            scene: selectedScene,
+                            seed: seed,
+                          );
+                          if (bytes.isEmpty || !mounted) return;
+                          await _saveBannerBytes(
+                            bytes,
+                            successMessage:
+                                '✨ AI tournament banner applied!',
+                          );
+                        },
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: AppTheme.primaryOrange,
+                          foregroundColor: Colors.white,
+                          padding: EdgeInsets.symmetric(vertical: 14.h),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(14.r),
+                          ),
+                        ),
+                        icon: const Icon(Icons.check_circle_rounded),
+                        label: Text(
+                          'Use This Background',
+                          style: TextStyle(
+                            fontSize: 15.sp,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
+
+    nameCtrl.dispose();
+    locCtrl.dispose();
+  }
+
+  Future<void> _pickAndUploadBanner() async {
+    try {
+      final picker = ImagePicker();
+      final pickedFile = await picker.pickImage(
+        source: ImageSource.gallery,
+        maxWidth: 800,
+        maxHeight: 400,
+        imageQuality: 80,
+      );
+
+      if (pickedFile == null) return;
+
+      final Uint8List rawBytes = await pickedFile.readAsBytes();
+      debugPrint('📸 Banner image raw size: ${rawBytes.length} bytes');
+
+      // Resize to 800x400 for banner
+      Uint8List finalBytes = rawBytes;
+      try {
+        final codec = await ui.instantiateImageCodec(
+          rawBytes,
+          targetWidth: 800,
+          targetHeight: 400,
+        );
+        final frame = await codec.getNextFrame();
+        final byteData =
+            await frame.image.toByteData(format: ui.ImageByteFormat.png);
+        if (byteData != null) {
+          finalBytes = byteData.buffer.asUint8List();
+          debugPrint('📸 Resized to 800x400: ${finalBytes.length} bytes');
+        }
+      } catch (e) {
+        debugPrint('⚠️ Resize failed, using original: $e');
+      }
+
+      await _saveBannerBytes(finalBytes);
+    } catch (e) {
+      if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text('❌ Error: $e'),
@@ -554,7 +1020,7 @@ ${AppConstants.tournamentUrl(t.id)}
           _tournament = snapshot.data!;
         }
         return Scaffold(
-          backgroundColor: ThemeHelper.of(context).dividerColor!,
+          backgroundColor: ThemeHelper.of(context).scaffoldBg,
           body: NestedScrollView(
             headerSliverBuilder: (context, innerBoxIsScrolled) => [
               SliverAppBar(
@@ -608,7 +1074,7 @@ ${AppConstants.tournamentUrl(t.id)}
                               _showEditTournamentDialog();
                               break;
                             case 'change_background':
-                              _pickAndUploadBanner();
+                              _showChangeBackgroundSheet();
                               break;
                             case 'delete_tournament':
                               _showDeleteTournamentDialog();
@@ -738,11 +1204,22 @@ ${AppConstants.tournamentUrl(t.id)}
   ];
 
   Widget _buildNavigationPills() {
+    final th = ThemeHelper.of(context);
     return AnimatedBuilder(
       animation: _tabController,
       builder: (context, child) {
         return Container(
           height: 60,
+          decoration: BoxDecoration(
+            color: th.scaffoldBg,
+            border: Border(
+              bottom: BorderSide(
+                color: th.isDark
+                    ? Colors.white.withValues(alpha: 0.08)
+                    : Colors.black.withValues(alpha: 0.06),
+              ),
+            ),
+          ),
           padding: const EdgeInsets.symmetric(vertical: 8),
           child: ListView.builder(
             scrollDirection: Axis.horizontal,
@@ -759,65 +1236,66 @@ ${AppConstants.tournamentUrl(t.id)}
   }
 
   Widget _buildNavPill(Map<String, dynamic> item) {
+    final th = ThemeHelper.of(context);
     final isSelected = _tabController.index == item['tabIndex'];
 
     return Padding(
-      padding: EdgeInsets.only(right: 10.w),
+      padding: EdgeInsets.only(right: 8.w),
       child: Material(
         color: Colors.transparent,
         child: InkWell(
-          borderRadius: BorderRadius.circular(25.r),
+          borderRadius: BorderRadius.circular(100.r),
           onTap: () {
             _tabController.animateTo(item['tabIndex']);
           },
           child: AnimatedContainer(
-            duration: Duration(milliseconds: 250),
-            curve: Curves.easeInOut,
-            padding: EdgeInsets.symmetric(horizontal: 16.w, vertical: 8.h),
+            duration: const Duration(milliseconds: 220),
+            curve: Curves.easeOutCubic,
+            padding: EdgeInsets.symmetric(horizontal: 14.w, vertical: 8.h),
             decoration: BoxDecoration(
-              color: isSelected ? AppTheme.primaryOrange : ThemeHelper.of(context).dividerColor!,
-              borderRadius: BorderRadius.circular(25.r),
+              gradient: isSelected
+                  ? const LinearGradient(
+                      colors: [AppTheme.primaryOrange, Color(0xFFFF7A2F)],
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                    )
+                  : null,
+              color: isSelected ? null : th.cardBg,
+              borderRadius: BorderRadius.circular(100.r),
               boxShadow: isSelected
                   ? [
                       BoxShadow(
-                        color: AppTheme.primaryOrange.withOpacity(0.3),
-                        blurRadius: 8,
-                        offset: const Offset(0, 4),
+                        color: AppTheme.primaryOrange.withValues(alpha: 0.30),
+                        blurRadius: 10,
+                        offset: const Offset(0, 3),
                       ),
                     ]
-                  : [],
-              border: isSelected
-                  ? null
-                  : Border.all(
-                      color: ThemeHelper.of(context).dividerColor!,
-                      width: 1.w,
-                    ),
+                  : null,
+              border: Border.all(
+                color: isSelected
+                    ? Colors.transparent
+                    : (th.isDark
+                        ? Colors.white.withValues(alpha: 0.10)
+                        : Colors.black.withValues(alpha: 0.07)),
+                width: 1,
+              ),
             ),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                SizedBox(
-                  width: 22,
-                  height: 22,
-                  child: Stack(
-                    alignment: Alignment.center,
-                    children: [
-                      Icon(
-                        item['icon'],
-                        color: isSelected ? Colors.white : ThemeHelper.of(context).textSecondary,
-                        size: 18,
-                      ),
-                    ],
-                  ),
+                Icon(
+                  item['icon'],
+                  color: isSelected ? Colors.white : th.textSecondary,
+                  size: 16.sp,
                 ),
                 SizedBox(width: 6.w),
                 Text(
                   item['label'],
                   style: TextStyle(
-                    color: isSelected ? Colors.white : ThemeHelper.of(context).textPrimary,
-                    fontWeight: isSelected ? FontWeight.w900 : FontWeight.w600,
-                    fontSize: 13.sp,
-                    letterSpacing: isSelected ? 0.3 : 0,
+                    color: isSelected ? Colors.white : th.textPrimary,
+                    fontWeight: isSelected ? FontWeight.w800 : FontWeight.w600,
+                    fontSize: 12.5.sp,
+                    letterSpacing: isSelected ? 0.2 : 0,
                   ),
                 ),
               ],
@@ -831,22 +1309,41 @@ ${AppConstants.tournamentUrl(t.id)}
   // ==================== OVERVIEW TAB ====================
   Widget _buildOverviewTab() {
     final t = _tournament;
+    final th = ThemeHelper.of(context);
+    final statusColor = _getStatusColor(t.effectiveStatus);
+    final bool isLeather = t.ballType.toLowerCase().contains('leather');
+    final String matchTypeLabel = t.matchFormat == 'Test'
+        ? 'Test Match'
+        : '${t.matchFormat.isNotEmpty ? t.matchFormat : "T20"} • ${t.overs} Ov';
+    final int completedCount =
+        t.fixtures.where((f) => f.status == 'completed').length;
 
     return SingleChildScrollView(
-      padding: EdgeInsets.all(16.w),
+      padding: EdgeInsets.fromLTRB(16.w, 16.h, 16.w, 28.h),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // ======== Tournament Details Card ========
+          // ======== Quick Tournament Snapshot ========
+          _buildQuickStats(t, completedCount),
+          SizedBox(height: 16.h),
+
+          // ======== Tournament Details Bento Card ========
           Container(
             decoration: BoxDecoration(
-              color: ThemeHelper.of(context).cardBg,
-              borderRadius: BorderRadius.circular(16.r),
+              color: th.cardBg,
+              borderRadius: BorderRadius.circular(20.r),
+              border: Border.all(
+                color: th.isDark
+                    ? Colors.white.withValues(alpha: 0.08)
+                    : Colors.black.withValues(alpha: 0.06),
+              ),
               boxShadow: [
                 BoxShadow(
-                  color: ThemeHelper.of(context).isDark ? Colors.transparent : Colors.black.withOpacity(0.06),
-                  blurRadius: 12,
-                  offset: Offset(0, 4),
+                  color: th.isDark
+                      ? Colors.black.withValues(alpha: 0.28)
+                      : Colors.black.withValues(alpha: 0.05),
+                  blurRadius: 16,
+                  offset: const Offset(0, 6),
                 ),
               ],
             ),
@@ -855,98 +1352,173 @@ ${AppConstants.tournamentUrl(t.id)}
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  // Header row: icon + title + status badge
                   Row(
                     children: [
                       Container(
-                        width: 32.w,
-                        height: 32.h,
+                        width: 36.w,
+                        height: 36.w,
                         decoration: BoxDecoration(
-                          color: AppTheme.primaryOrange.withOpacity(0.1),
-                          borderRadius: BorderRadius.circular(8.r),
+                          gradient: LinearGradient(
+                            colors: [
+                              AppTheme.primaryOrange.withValues(alpha: 0.20),
+                              AppTheme.primaryOrange.withValues(alpha: 0.08),
+                            ],
+                          ),
+                          borderRadius: BorderRadius.circular(11.r),
                         ),
-                        child: Icon(Icons.sports_cricket, size: 18.sp, color: AppTheme.primaryOrange),
+                        child: Icon(
+                          Icons.sports_cricket_rounded,
+                          size: 19.sp,
+                          color: AppTheme.primaryOrange,
+                        ),
                       ),
                       SizedBox(width: 10.w),
                       Expanded(
-                        child: Text(
-                          'Tournament Details',
-                          style: TextStyle(
-                            fontSize: 16.sp,
-                            fontWeight: FontWeight.w800,
-                          ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Tournament Details',
+                              style: TextStyle(
+                                fontSize: 16.sp,
+                                fontWeight: FontWeight.w800,
+                                color: th.textPrimary,
+                                letterSpacing: -0.2,
+                              ),
+                            ),
+                            Text(
+                              '${t.format.toUpperCase()} • $matchTypeLabel',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 11.5.sp,
+                                fontWeight: FontWeight.w600,
+                                color: th.textSecondary,
+                              ),
+                            ),
+                          ],
                         ),
                       ),
                       Container(
-                        padding: EdgeInsets.symmetric(horizontal: 14.w, vertical: 5.h),
+                        padding: EdgeInsets.symmetric(
+                            horizontal: 11.w, vertical: 5.h),
                         decoration: BoxDecoration(
-                          color: _getStatusColor(t.effectiveStatus),
-                          borderRadius: BorderRadius.circular(20.r),
+                          color: statusColor.withValues(alpha: 0.14),
+                          borderRadius: BorderRadius.circular(100.r),
+                          border: Border.all(
+                            color: statusColor.withValues(alpha: 0.40),
+                          ),
                         ),
                         child: Text(
                           t.effectiveStatus.toUpperCase(),
                           style: TextStyle(
-                            color: ThemeHelper.of(context).cardBg,
-                            fontWeight: FontWeight.bold,
-                            fontSize: 11.sp,
-                            letterSpacing: 0.5,
+                            color: statusColor,
+                            fontWeight: FontWeight.w800,
+                            fontSize: 10.5.sp,
+                            letterSpacing: 0.6,
                           ),
                         ),
                       ),
                     ],
                   ),
-                  SizedBox(height: 12.h),
-                  // Orange gradient divider
-                  Container(
-                    height: 2.h,
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        colors: [
-                          AppTheme.primaryOrange,
-                          AppTheme.primaryOrange.withOpacity(0.2),
-                        ],
-                      ),
-                      borderRadius: BorderRadius.circular(1.r),
+                  SizedBox(height: 16.h),
+
+                  _buildTwoColumnRow(
+                    left: _buildGridDetailItem(
+                      Icons.admin_panel_settings_rounded,
+                      'Organizer',
+                      t.organizerName.isNotEmpty ? t.organizerName : 'Unknown',
+                      isOrganizer: true,
+                      organizerId: t.organizerId,
+                    ),
+                    right: _buildGridDetailItem(
+                      Icons.account_tree_rounded,
+                      'Format',
+                      t.format.toUpperCase(),
                     ),
                   ),
-                  SizedBox(height: 16.h),
+                  SizedBox(height: 10.h),
 
-                  // Two-column grid of details
-                  // Row 1: Organizer | Format
                   _buildTwoColumnRow(
-                    left: _buildGridDetailItem(Icons.admin_panel_settings, 'Organizer', t.organizerName.isNotEmpty ? t.organizerName : 'Unknown', isOrganizer: true, organizerId: t.organizerId),
-                    right: _buildGridDetailItem(Icons.category, 'Format', t.format.toUpperCase()),
+                    left: _buildGridDetailItem(
+                      Icons.timer_rounded,
+                      'Match Type',
+                      matchTypeLabel,
+                    ),
+                    right: _buildGridDetailItem(
+                      Icons.sports_baseball_rounded,
+                      'Ball Type',
+                      isLeather ? 'LEATHER' : 'TENNIS',
+                      accentColor: isLeather
+                          ? const Color(0xFFE53935)
+                          : const Color(0xFF00C853),
+                    ),
                   ),
-                  SizedBox(height: 16.h),
+                  SizedBox(height: 10.h),
 
-                  // Row 2: Start Date | Category
                   _buildTwoColumnRow(
-                    left: _buildGridDetailItem(Icons.calendar_today, 'Start Date', _formatDate(t.startDate)),
-                    right: _buildGridDetailItem(Icons.label, 'Category', _getCategoryDisplayName(t.category)),
+                    left: _buildGridDetailItem(
+                      Icons.calendar_today_rounded,
+                      'Start Date',
+                      _formatDate(t.startDate),
+                    ),
+                    right: _buildGridDetailItem(
+                      Icons.event_available_rounded,
+                      'End Date',
+                      _formatDate(t.endDate),
+                    ),
                   ),
-                  SizedBox(height: 16.h),
+                  SizedBox(height: 10.h),
 
-                  // Row 3: End Date | Power Play
                   _buildTwoColumnRow(
-                    left: _buildGridDetailItem(Icons.event, 'End Date', _formatDate(t.endDate)),
-                    right: t.powerPlayOvers > 0
-                        ? _buildGridDetailItem(Icons.flash_on, 'Power Play', '${t.powerPlayOvers} Overs')
-                        : SizedBox.shrink(),
+                    left: _buildGridDetailItem(
+                      Icons.groups_rounded,
+                      'Teams',
+                      '${t.registeredTeamIds.length} / ${t.maxTeams} Joined',
+                    ),
+                    right: _buildGridDetailItem(
+                      Icons.category_rounded,
+                      'Category',
+                      _getCategoryDisplayName(t.category),
+                    ),
                   ),
-                  SizedBox(height: 16.h),
 
-                  // Row 4: Ball Type | Teams
-                  _buildTwoColumnRow(
-                    left: _buildGridDetailItem(Icons.sports_cricket, 'Ball Type', t.ballType.toUpperCase()),
-                    right: _buildGridDetailItem(Icons.groups, 'Teams', '${t.registeredTeamIds.length} / ${t.maxTeams}'),
-                  ),
-                  SizedBox(height: 16.h),
-
-                  // Row 5: Overs (single item)
-                  _buildTwoColumnRow(
-                    left: _buildGridDetailItem(Icons.timer, 'Overs', '${t.overs}'),
-                    right: SizedBox.shrink(),
-                  ),
+                  if (t.powerPlayOvers > 0 && t.matchFormat != 'Test') ...[
+                    SizedBox(height: 12.h),
+                    Container(
+                      width: double.infinity,
+                      padding: EdgeInsets.symmetric(
+                          horizontal: 12.w, vertical: 9.h),
+                      decoration: BoxDecoration(
+                        color: AppTheme.primaryOrange
+                            .withValues(alpha: th.isDark ? 0.14 : 0.08),
+                        borderRadius: BorderRadius.circular(12.r),
+                        border: Border.all(
+                          color: AppTheme.primaryOrange.withValues(alpha: 0.25),
+                        ),
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(
+                            Icons.flash_on_rounded,
+                            size: 16.sp,
+                            color: AppTheme.primaryOrange,
+                          ),
+                          SizedBox(width: 8.w),
+                          Expanded(
+                            child: Text(
+                              'Power Play: First ${t.powerPlayOvers} Overs (Max 2 outside circle)',
+                              style: TextStyle(
+                                fontSize: 12.sp,
+                                fontWeight: FontWeight.w700,
+                                color: AppTheme.primaryOrange,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
                 ],
               ),
             ),
@@ -956,13 +1528,20 @@ ${AppConstants.tournamentUrl(t.id)}
           // ======== Prize & Entry Card ========
           Container(
             decoration: BoxDecoration(
-              color: ThemeHelper.of(context).cardBg,
-              borderRadius: BorderRadius.circular(16.r),
+              color: th.cardBg,
+              borderRadius: BorderRadius.circular(20.r),
+              border: Border.all(
+                color: th.isDark
+                    ? Colors.white.withValues(alpha: 0.08)
+                    : Colors.black.withValues(alpha: 0.06),
+              ),
               boxShadow: [
                 BoxShadow(
-                  color: ThemeHelper.of(context).isDark ? Colors.transparent : Colors.black.withOpacity(0.06),
-                  blurRadius: 12,
-                  offset: Offset(0, 4),
+                  color: th.isDark
+                      ? Colors.black.withValues(alpha: 0.28)
+                      : Colors.black.withValues(alpha: 0.05),
+                  blurRadius: 16,
+                  offset: const Offset(0, 6),
                 ),
               ],
             ),
@@ -971,17 +1550,20 @@ ${AppConstants.tournamentUrl(t.id)}
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  // Header: icon + title
                   Row(
                     children: [
                       Container(
-                        width: 32.w,
-                        height: 32.h,
+                        width: 36.w,
+                        height: 36.w,
                         decoration: BoxDecoration(
-                          color: AppTheme.primaryOrange.withOpacity(0.1),
-                          borderRadius: BorderRadius.circular(8.r),
+                          color: const Color(0xFFFFB300).withValues(alpha: 0.16),
+                          borderRadius: BorderRadius.circular(11.r),
                         ),
-                        child: Icon(Icons.emoji_events, size: 18.sp, color: AppTheme.primaryOrange),
+                        child: Icon(
+                          Icons.emoji_events_rounded,
+                          size: 19.sp,
+                          color: const Color(0xFFFFA000),
+                        ),
                       ),
                       SizedBox(width: 10.w),
                       Text(
@@ -989,126 +1571,33 @@ ${AppConstants.tournamentUrl(t.id)}
                         style: TextStyle(
                           fontSize: 16.sp,
                           fontWeight: FontWeight.w800,
+                          color: th.textPrimary,
                         ),
                       ),
                     ],
                   ),
-                  SizedBox(height: 12.h),
-                  // Orange gradient divider
-                  Container(
-                    height: 2.h,
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        colors: [
-                          AppTheme.primaryOrange,
-                          AppTheme.primaryOrange.withOpacity(0.2),
-                        ],
-                      ),
-                      borderRadius: BorderRadius.circular(1.r),
-                    ),
-                  ),
-                  SizedBox(height: 16.h),
-
-                  // Prize boxes side by side
+                  SizedBox(height: 14.h),
                   Row(
                     children: [
-                      // Entry Fee Box
                       Expanded(
-                        child: Container(
-                          padding: EdgeInsets.symmetric(horizontal: 14.w, vertical: 16.h),
-                          decoration: BoxDecoration(
-                            color: AppTheme.primaryOrange.withOpacity(0.08),
-                            borderRadius: BorderRadius.circular(14.r),
-                          ),
-                          child: Row(
-                            children: [
-                              Container(
-                                width: 36.w,
-                                height: 36.h,
-                                decoration: BoxDecoration(
-                                  color: AppTheme.primaryOrange.withOpacity(0.15),
-                                  borderRadius: BorderRadius.circular(10.r),
-                                ),
-                                child: Icon(Icons.payments, size: 18.sp, color: AppTheme.primaryOrange),
-                              ),
-                              SizedBox(width: 10.w),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      'Entry Fee',
-                                      style: TextStyle(
-                                        fontSize: 11.sp,
-                                        color: ThemeHelper.of(context).textSecondary,
-                                        fontWeight: FontWeight.w500,
-                                      ),
-                                    ),
-                                    SizedBox(height: 2.h),
-                                    Text(
-                                      '₹${t.entryFee.toStringAsFixed(0)}',
-                                      style: TextStyle(
-                                        fontSize: 20.sp,
-                                        fontWeight: FontWeight.w800,
-                                        color: AppTheme.primaryOrange,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ],
-                          ),
+                        child: _buildMoneyCard(
+                          th,
+                          label: 'ENTRY FEE',
+                          value: t.entryFee <= 0
+                              ? 'FREE'
+                              : '₹${t.entryFee.toStringAsFixed(0)}',
+                          icon: Icons.payments_rounded,
+                          accent: AppTheme.primaryOrange,
                         ),
                       ),
                       SizedBox(width: 12.w),
-                      // Prize Pool Box
                       Expanded(
-                        child: Container(
-                          padding: EdgeInsets.symmetric(horizontal: 14.w, vertical: 16.h),
-                          decoration: BoxDecoration(
-                            color: ThemeHelper.of(context).isDark
-                                ? AppTheme.primaryOrange.withValues(alpha: 0.14)
-                                : const Color(0xFFFFF3E0),
-                            borderRadius: BorderRadius.circular(14.r),
-                          ),
-                          child: Row(
-                            children: [
-                              Container(
-                                width: 36.w,
-                                height: 36.h,
-                                decoration: BoxDecoration(
-                                  color: AppTheme.primaryOrange.withOpacity(0.2),
-                                  borderRadius: BorderRadius.circular(10.r),
-                                ),
-                                child: Icon(Icons.emoji_events, size: 18.sp, color: AppTheme.primaryOrange),
-                              ),
-                              SizedBox(width: 10.w),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      'Prize Pool',
-                                      style: TextStyle(
-                                        fontSize: 11.sp,
-                                        color: ThemeHelper.of(context).textSecondary,
-                                        fontWeight: FontWeight.w500,
-                                      ),
-                                    ),
-                                    SizedBox(height: 2.h),
-                                    Text(
-                                      '₹${t.prizePool.toStringAsFixed(0)}',
-                                      style: TextStyle(
-                                        fontSize: 20.sp,
-                                        fontWeight: FontWeight.w800,
-                                        color: AppTheme.primaryOrange,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ],
-                          ),
+                        child: _buildMoneyCard(
+                          th,
+                          label: 'PRIZE POOL',
+                          value: '₹${t.prizePool.toStringAsFixed(0)}',
+                          icon: Icons.emoji_events_rounded,
+                          accent: const Color(0xFFFFA000),
                         ),
                       ),
                     ],
@@ -1120,18 +1609,128 @@ ${AppConstants.tournamentUrl(t.id)}
 
           if (t.description.isNotEmpty) ...[
             SizedBox(height: 16.h),
-            _buildInfoCard('Description', [
-              Padding(
-                padding: EdgeInsets.symmetric(vertical: 8.h),
-                child: Text(t.description),
+            Container(
+              width: double.infinity,
+              padding: EdgeInsets.all(16.w),
+              decoration: BoxDecoration(
+                color: th.cardBg,
+                borderRadius: BorderRadius.circular(20.r),
+                border: Border.all(
+                  color: th.isDark
+                      ? Colors.white.withValues(alpha: 0.08)
+                      : Colors.black.withValues(alpha: 0.06),
+                ),
+                boxShadow: [
+                  BoxShadow(
+                    color: th.isDark
+                        ? Colors.black.withValues(alpha: 0.25)
+                        : Colors.black.withValues(alpha: 0.04),
+                    blurRadius: 12,
+                    offset: const Offset(0, 4),
+                  ),
+                ],
               ),
-            ]),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Icon(
+                        Icons.notes_rounded,
+                        size: 18.sp,
+                        color: AppTheme.primaryOrange,
+                      ),
+                      SizedBox(width: 8.w),
+                      Text(
+                        'About Tournament',
+                        style: TextStyle(
+                          fontSize: 15.sp,
+                          fontWeight: FontWeight.w800,
+                          color: th.textPrimary,
+                        ),
+                      ),
+                    ],
+                  ),
+                  SizedBox(height: 10.h),
+                  Text(
+                    t.description,
+                    style: TextStyle(
+                      fontSize: 13.5.sp,
+                      height: 1.5,
+                      color: th.textSecondary,
+                    ),
+                  ),
+                ],
+              ),
+            ),
           ],
+        ],
+      ),
+    );
+  }
 
-          SizedBox(height: 24.h),
-
-          // Quick Stats
-          _buildQuickStats(),
+  Widget _buildMoneyCard(
+    ThemeHelper th, {
+    required String label,
+    required String value,
+    required IconData icon,
+    required Color accent,
+  }) {
+    return Container(
+      padding: EdgeInsets.all(14.w),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            accent.withValues(alpha: th.isDark ? 0.18 : 0.12),
+            accent.withValues(alpha: th.isDark ? 0.06 : 0.04),
+          ],
+        ),
+        borderRadius: BorderRadius.circular(16.r),
+        border: Border.all(color: accent.withValues(alpha: 0.28)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                padding: EdgeInsets.all(6.w),
+                decoration: BoxDecoration(
+                  color: accent.withValues(alpha: 0.18),
+                  borderRadius: BorderRadius.circular(8.r),
+                ),
+                child: Icon(icon, size: 15.sp, color: accent),
+              ),
+              SizedBox(width: 8.w),
+              Expanded(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 10.sp,
+                    color: th.textSecondary,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 0.6,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          SizedBox(height: 10.h),
+          Text(
+            value,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 21.sp,
+              fontWeight: FontWeight.w900,
+              color: accent,
+              letterSpacing: -0.4,
+            ),
+          ),
         ],
       ),
     );
@@ -1143,104 +1742,197 @@ ${AppConstants.tournamentUrl(t.id)}
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Expanded(child: left),
-        SizedBox(width: 12.w),
+        SizedBox(width: 10.w),
         Expanded(child: right),
       ],
     );
   }
 
-  /// Single grid detail item: icon (in tinted circle) + label + bold value
+  /// Single Bento grid detail tile: icon badge + uppercase micro-label + bold value
   Widget _buildGridDetailItem(
     IconData icon,
     String label,
     String value, {
     bool isOrganizer = false,
     String? organizerId,
+    Color? accentColor,
   }) {
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.center,
-      children: [
-        Container(
-          width: 34.w,
-          height: 34.h,
-          decoration: BoxDecoration(
-            color: AppTheme.primaryOrange.withOpacity(0.1),
-            borderRadius: BorderRadius.circular(10.r),
+    final th = ThemeHelper.of(context);
+    final accent = accentColor ?? AppTheme.primaryOrange;
+    return Container(
+      padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 10.h),
+      decoration: BoxDecoration(
+        color: th.isDark
+            ? Colors.white.withValues(alpha: 0.04)
+            : const Color(0xFFF8F9FC),
+        borderRadius: BorderRadius.circular(13.r),
+        border: Border.all(
+          color: th.isDark
+              ? Colors.white.withValues(alpha: 0.06)
+              : Colors.black.withValues(alpha: 0.05),
+        ),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          Container(
+            width: 32.w,
+            height: 32.w,
+            decoration: BoxDecoration(
+              color: accent.withValues(alpha: 0.13),
+              borderRadius: BorderRadius.circular(9.r),
+            ),
+            child: Icon(icon, size: 16.sp, color: accent),
           ),
-          child: Icon(icon, size: 17.sp, color: AppTheme.primaryOrange),
+          SizedBox(width: 9.w),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  label.toUpperCase(),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 9.5.sp,
+                    color: th.textSecondary,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 0.5,
+                  ),
+                ),
+                SizedBox(height: 2.h),
+                isOrganizer
+                    ? GestureDetector(
+                        onTap: () =>
+                            _navigateToOrganizerProfile(organizerId ?? ''),
+                        child: Row(
+                          children: [
+                            Flexible(
+                              child: Text(
+                                value,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 12.5.sp,
+                                  fontWeight: FontWeight.w800,
+                                  color: AppTheme.primaryOrange,
+                                ),
+                              ),
+                            ),
+                            SizedBox(width: 2.w),
+                            Icon(
+                              Icons.arrow_outward_rounded,
+                              size: 12.sp,
+                              color: AppTheme.primaryOrange,
+                            ),
+                          ],
+                        ),
+                      )
+                    : Text(
+                        value,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 12.5.sp,
+                          fontWeight: FontWeight.w800,
+                          color: th.textPrimary,
+                        ),
+                      ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildQuickStats(TournamentModel t, int completedCount) {
+    return Row(
+      children: [
+        Expanded(
+          child: _buildStatCard(
+            'Teams',
+            '${t.registeredTeamIds.length}/${t.maxTeams}',
+            Icons.groups_rounded,
+            const Color(0xFF3B82F6),
+          ),
         ),
         SizedBox(width: 10.w),
         Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                label,
-                style: TextStyle(
-                  fontSize: 11.sp,
-                  color: ThemeHelper.of(context).textSecondary,
-                  fontWeight: FontWeight.w500,
-                ),
-              ),
-              SizedBox(height: 2.h),
-              isOrganizer
-                  ? GestureDetector(
-                      onTap: () => _navigateToOrganizerProfile(organizerId ?? ''),
-                      child: Text(
-                        value,
-                        style: TextStyle(
-                          fontSize: 13.sp,
-                          fontWeight: FontWeight.w700,
-                          color: AppTheme.primaryOrange,
-                          decoration: TextDecoration.underline,
-                          decorationColor: AppTheme.primaryOrange,
-                        ),
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    )
-                  : Text(
-                      value,
-                      style: TextStyle(
-                        fontSize: 13.sp,
-                        fontWeight: FontWeight.w700,
-                        color: ThemeHelper.of(context).textPrimary,
-                      ),
-                      overflow: TextOverflow.ellipsis,
-                    ),
-            ],
+          child: _buildStatCard(
+            'Fixtures',
+            '${t.fixtures.length}',
+            Icons.sports_cricket_rounded,
+            AppTheme.primaryOrange,
+          ),
+        ),
+        SizedBox(width: 10.w),
+        Expanded(
+          child: _buildStatCard(
+            'Done',
+            '$completedCount',
+            Icons.verified_rounded,
+            const Color(0xFF00C853),
           ),
         ),
       ],
     );
   }
 
-  Widget _buildQuickStats() {
-    final t = _tournament;
-    return Row(
-      children: [
-        Expanded(child: _buildStatCard('Teams', '${t.registeredTeamIds.length}', Icons.groups)),
-        SizedBox(width: 12.w),
-        Expanded(child: _buildStatCard('Fixtures', '${t.fixtures.length}', Icons.sports_cricket)),
-        SizedBox(width: 12.w),
-        Expanded(child: _buildStatCard('Completed', '${t.fixtures.where((f) => f.status == 'completed').length}', Icons.check_circle)),
-      ],
-    );
-  }
-
-  Widget _buildStatCard(String label, String value, IconData icon) {
+  Widget _buildStatCard(
+      String label, String value, IconData icon, Color accent) {
+    final th = ThemeHelper.of(context);
     return Container(
-      padding: EdgeInsets.all(16.w),
+      padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 14.h),
       decoration: BoxDecoration(
-        color: ThemeHelper.of(context).cardBg,
-        borderRadius: BorderRadius.circular(12.r),
-        boxShadow: [BoxShadow(color: ThemeHelper.of(context).isDark ? Colors.transparent : Colors.black.withOpacity(0.05), blurRadius: 8)],
+        color: th.cardBg,
+        borderRadius: BorderRadius.circular(16.r),
+        border: Border.all(
+          color: th.isDark
+              ? Colors.white.withValues(alpha: 0.08)
+              : Colors.black.withValues(alpha: 0.06),
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: th.isDark
+                ? Colors.black.withValues(alpha: 0.25)
+                : Colors.black.withValues(alpha: 0.04),
+            blurRadius: 10,
+            offset: const Offset(0, 4),
+          ),
+        ],
       ),
       child: Column(
         children: [
-          Icon(icon, color: AppTheme.primaryOrange, size: 28.sp),
+          Container(
+            padding: EdgeInsets.all(8.w),
+            decoration: BoxDecoration(
+              color: accent.withValues(alpha: 0.14),
+              shape: BoxShape.circle,
+            ),
+            child: Icon(icon, color: accent, size: 20.sp),
+          ),
           SizedBox(height: 8.h),
-          Text(value, style: TextStyle(fontSize: 24.sp, fontWeight: FontWeight.bold)),
-          Text(label, style: TextStyle(color: ThemeHelper.of(context).textSecondary, fontSize: 12.sp)),
+          Text(
+            value,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 19.sp,
+              fontWeight: FontWeight.w900,
+              color: th.textPrimary,
+            ),
+          ),
+          SizedBox(height: 2.h),
+          Text(
+            label.toUpperCase(),
+            style: TextStyle(
+              color: th.textSecondary,
+              fontSize: 10.sp,
+              fontWeight: FontWeight.w700,
+              letterSpacing: 0.5,
+            ),
+          ),
         ],
       ),
     );
@@ -5432,24 +6124,6 @@ ${AppConstants.tournamentUrl(t.id)}
     );
   }
 
-  Widget _buildInfoCard(String title, List<Widget> children) {
-    return Card(
-      elevation: 2,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12.r)),
-      child: Padding(
-        padding: EdgeInsets.all(12.w),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(title, style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14.sp)),
-            const Divider(),
-            ...children,
-          ],
-        ),
-      ),
-    );
-  }
-
   Widget _buildOrganizerRow(String organizerId, String organizerName) {
     return Padding(
       padding: EdgeInsets.symmetric(vertical: 6.h),
@@ -5512,15 +6186,16 @@ void _navigateToOrganizerProfile(String organizerId) async {
   }
 
   Color _getStatusColor(String status) {
-    switch (status) {
+    switch (status.toLowerCase()) {
+      case 'live':
       case 'ongoing':
-        return Colors.green;
+        return const Color(0xFF00C853);
       case 'upcoming':
-        return Colors.blue;
+        return const Color(0xFF2979FF);
       case 'completed':
-        return Colors.grey;
+        return const Color(0xFF607D8B);
       default:
-        return Colors.orange;
+        return AppTheme.primaryOrange;
     }
   }
 
@@ -6663,16 +7338,16 @@ class _AnimatedTournamentHeaderState extends State<_AnimatedTournamentHeader>
               ),
             ),
           ),
-          // Dark gradient overlay for text readability
+          // Contrast scrim favoring the left/bottom overlay text while keeping right-side artwork vivid
           Container(
             decoration: BoxDecoration(
               gradient: LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
+                begin: Alignment.centerLeft,
+                end: Alignment.centerRight,
                 colors: [
-                  Colors.black.withOpacity(0.3),
-                  Colors.black.withOpacity(0.5),
-                  Colors.black.withOpacity(0.7),
+                  Colors.black.withValues(alpha: 0.65),
+                  Colors.black.withValues(alpha: 0.32),
+                  Colors.black.withValues(alpha: 0.18),
                 ],
               ),
             ),
@@ -6743,24 +7418,30 @@ class _AnimatedTournamentHeaderState extends State<_AnimatedTournamentHeader>
 
         // Content
         SafeArea(
+          bottom: false,
           child: Padding(
-            padding: EdgeInsets.only(top: 50.h, left: 16.w, right: 16.w),
+            padding: EdgeInsets.fromLTRB(16.w, 52.h, 16.w, 68),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisAlignment: MainAxisAlignment.end,
               children: [
                 // Status Badge with Pulse Animation
                 ScaleTransition(
-                  scale: widget.status == 'live' ? _pulseAnimation : const AlwaysStoppedAnimation(1.0),
+                  scale: widget.status == 'live'
+                      ? _pulseAnimation
+                      : const AlwaysStoppedAnimation(1.0),
                   child: Container(
-                    padding: EdgeInsets.symmetric(horizontal: 12.w, vertical: 6.h),
+                    padding:
+                        EdgeInsets.symmetric(horizontal: 12.w, vertical: 5.h),
                     decoration: BoxDecoration(
                       color: _getStatusColor(widget.status),
-                      borderRadius: BorderRadius.circular(20.r),
+                      borderRadius: BorderRadius.circular(100.r),
                       boxShadow: [
                         BoxShadow(
-                          color: _getStatusColor(widget.status).withOpacity(0.4),
-                          blurRadius: 8,
-                          offset: Offset(0, 2),
+                          color: _getStatusColor(widget.status)
+                              .withValues(alpha: 0.45),
+                          blurRadius: 10,
+                          offset: const Offset(0, 2),
                         ),
                       ],
                     ),
@@ -6769,46 +7450,46 @@ class _AnimatedTournamentHeaderState extends State<_AnimatedTournamentHeader>
                       children: [
                         if (widget.status == 'live')
                           Container(
-                            width: 8.w,
-                            height: 8.h,
+                            width: 7.w,
+                            height: 7.w,
                             margin: EdgeInsets.only(right: 6.w),
-                            decoration: BoxDecoration(
-                              color: ThemeHelper.of(context).cardBg,
+                            decoration: const BoxDecoration(
+                              color: Colors.white,
                               shape: BoxShape.circle,
                             ),
                           ),
                         Text(
                           widget.status.toUpperCase(),
                           style: TextStyle(
-                            color: ThemeHelper.of(context).cardBg,
-                            fontWeight: FontWeight.bold,
-                            fontSize: 11.sp,
-                            letterSpacing: 1,
+                            color: Colors.white,
+                            fontWeight: FontWeight.w800,
+                            fontSize: 10.5.sp,
+                            letterSpacing: 0.9,
                           ),
                         ),
                       ],
                     ),
                   ),
                 ),
-                SizedBox(height: 16.h),
+                SizedBox(height: 12.h),
 
-                // Tournament Name with White Color
+                // Tournament Name & Views Pill
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.center,
                   children: [
-                    Flexible(
+                    Expanded(
                       child: Text(
                         widget.tournamentName,
                         style: TextStyle(
-                          color: ThemeHelper.of(context).cardBg,
+                          color: Colors.white,
                           fontSize: 22.sp,
                           fontWeight: FontWeight.w900,
-                          letterSpacing: 0.5,
-                          shadows: [
+                          letterSpacing: -0.2,
+                          shadows: const [
                             Shadow(
-                              color: ThemeHelper.of(context).textSecondary,
+                              color: Colors.black38,
                               offset: Offset(0, 2),
-                              blurRadius: 4,
+                              blurRadius: 6,
                             ),
                           ],
                         ),
@@ -6817,21 +7498,41 @@ class _AnimatedTournamentHeaderState extends State<_AnimatedTournamentHeader>
                       ),
                     ),
                     SizedBox(width: 8.w),
-                    Icon(Icons.remove_red_eye, color: ThemeHelper.of(context).textSecondary, size: 16.sp),
-                    SizedBox(width: 4.w),
-                    Text(
-                      '${widget.views}',
-                      style: TextStyle(
-                        color: ThemeHelper.of(context).textSecondary,
-                        fontSize: 14.sp,
-                        fontWeight: FontWeight.bold,
+                    Container(
+                      padding:
+                          EdgeInsets.symmetric(horizontal: 10.w, vertical: 5.h),
+                      decoration: BoxDecoration(
+                        color: Colors.black.withValues(alpha: 0.25),
+                        borderRadius: BorderRadius.circular(100.r),
+                        border: Border.all(
+                          color: Colors.white.withValues(alpha: 0.22),
+                        ),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.visibility_rounded,
+                            color: Colors.white,
+                            size: 14.sp,
+                          ),
+                          SizedBox(width: 4.w),
+                          Text(
+                            '${widget.views}',
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontSize: 12.sp,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   ],
                 ),
                 SizedBox(height: 10.h),
 
-                // Location Row (Tappable)
+                // Location Row (Tappable glass chip)
                 InkWell(
                   onTap: () {
                     if (widget.location.isNotEmpty) {
@@ -6846,35 +7547,46 @@ class _AnimatedTournamentHeaderState extends State<_AnimatedTournamentHeader>
                       );
                     }
                   },
-                  borderRadius: BorderRadius.circular(8.r),
-                  child: Padding(
-                    padding: EdgeInsets.symmetric(vertical: 4.h, horizontal: 4.w),
+                  borderRadius: BorderRadius.circular(100.r),
+                  child: Container(
+                    padding:
+                        EdgeInsets.symmetric(vertical: 6.h, horizontal: 10.w),
+                    decoration: BoxDecoration(
+                      color: Colors.black.withValues(alpha: 0.22),
+                      borderRadius: BorderRadius.circular(100.r),
+                      border: Border.all(
+                        color: Colors.white.withValues(alpha: 0.20),
+                      ),
+                    ),
                     child: Row(
+                      mainAxisSize: MainAxisSize.min,
                       children: [
-                        Container(
-                          padding: EdgeInsets.all(6.w),
-                          decoration: BoxDecoration(
-                            color: ThemeHelper.of(context).cardBg.withOpacity(0.2),
-                            borderRadius: BorderRadius.circular(8.r),
-                          ),
-                          child: Icon(Icons.location_on, color: ThemeHelper.of(context).cardBg, size: 16.sp),
+                        Icon(
+                          Icons.location_on_rounded,
+                          color: Colors.white,
+                          size: 14.sp,
                         ),
-                        SizedBox(width: 8.w),
+                        SizedBox(width: 6.w),
                         Flexible(
                           child: Text(
-                            widget.location,
+                            widget.location.isNotEmpty
+                                ? widget.location
+                                : 'Location TBA',
                             style: TextStyle(
-                              color: ThemeHelper.of(context).cardBg,
-                              fontSize: 13.sp,
-                              fontWeight: FontWeight.w500,
-                              decoration: TextDecoration.underline,
-                              decorationColor: Colors.white70,
+                              color: Colors.white,
+                              fontSize: 12.5.sp,
+                              fontWeight: FontWeight.w600,
                             ),
+                            maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                           ),
                         ),
                         SizedBox(width: 4.w),
-                        Icon(Icons.chevron_right, color: ThemeHelper.of(context).textSecondary, size: 16.sp),
+                        Icon(
+                          Icons.chevron_right_rounded,
+                          color: Colors.white70,
+                          size: 16.sp,
+                        ),
                       ],
                     ),
                   ),

@@ -1,4 +1,5 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:scorepatner/data/models/user_model.dart';
 import 'package:scorepatner/data/services/auth_service.dart';
@@ -178,6 +179,46 @@ void main() {
         updateViaApi: (_) async => {},
       ),
       throwsA(isA<FirebaseException>().having((e) => e.code, 'code', 'unavailable')),
+    );
+  });
+
+  test('mapGoogleSignInError maps platform and Firebase auth errors cleanly', () {
+    expect(
+      AuthService.mapGoogleSignInError(
+        PlatformException(
+          code: 'sign_in_failed',
+          message: 'com.google.android.gms.common.api.ApiException: 10: ',
+        ),
+      ),
+      contains('SHA-1/OAuth error 10'),
+    );
+    expect(
+      AuthService.mapGoogleSignInError(
+        PlatformException(code: 'sign_in_canceled'),
+      ),
+      'Google Sign-In was cancelled.',
+    );
+    expect(
+      AuthService.mapGoogleSignInError(
+        PlatformException(code: 'network_error'),
+      ),
+      contains('Network error'),
+    );
+    expect(
+      AuthService.mapGoogleSignInError(MissingPluginException()),
+      contains('Android, iOS, and Web'),
+    );
+    expect(
+      AuthService.mapGoogleSignInError(
+        FirebaseAuthException(code: 'operation-not-allowed'),
+      ),
+      contains('not enabled'),
+    );
+    expect(
+      AuthService.mapGoogleSignInError(
+        FirebaseAuthException(code: 'popup-blocked'),
+      ),
+      contains('popup was blocked'),
     );
   });
 }

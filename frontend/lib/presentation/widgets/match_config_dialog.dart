@@ -10,7 +10,7 @@ class MatchConfigDialog extends StatefulWidget {
   final String team2Name;
   final int defaultOvers;
   final String? defaultVenue;
-  final String matchFormat; // 'T20', 'ODI', 'Test'
+  final String matchFormat; // 'T20', 'ODI', 'Test', 'Custom'
 
   const MatchConfigDialog({
     super.key,
@@ -98,8 +98,13 @@ class _MatchConfigDialogState extends State<MatchConfigDialog> {
               child: Row(
                 children: [
                    Icon(
-                    widget.matchFormat == 'T20' ? Icons.flash_on :
-                    widget.matchFormat == 'ODI' ? Icons.sports_cricket : Icons.shield,
+                    widget.matchFormat == 'T20'
+                        ? Icons.flash_on
+                        : widget.matchFormat == 'ODI'
+                            ? Icons.sports_cricket
+                            : widget.matchFormat == 'Custom'
+                                ? Icons.tune
+                                : Icons.shield,
                     size: 20.sp,
                     color: th.textSecondary,
                   ),
@@ -214,7 +219,9 @@ class _MatchConfigDialogState extends State<MatchConfigDialog> {
                 spacing: 8,
                 children: (widget.matchFormat == 'T20'
                         ? [10, 12, 15, 20]
-                        : [20, 30, 40, 50])
+                        : widget.matchFormat == 'Custom'
+                            ? [5, 6, 8, 10, 12, 15, 20]
+                            : [20, 30, 40, 50])
                     .map((o) => ChoiceChip(
                           label: Text('$o'),
                           selected: _overs == o,
