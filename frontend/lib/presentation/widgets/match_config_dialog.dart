@@ -236,6 +236,7 @@ class _MatchConfigDialogState extends State<MatchConfigDialog> {
               label: 'Venue (Optional)',
               hint: 'Enter match venue',
               controller: _venueController,
+              prioritizeGrounds: true,
               onPlaceSelected: (name, address, lat, lng) {
                 setState(() {
                   _venueLatitude = lat;

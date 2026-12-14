@@ -1932,64 +1932,83 @@ class FirebaseDataService {
     }
   }
 
+  /// Coordinates match deletion via the backend Admin SDK first (which atomically
+  /// handles authorization, completed-match stats rollback, and document delete),
+  /// then updates derived team/tournament stats and cleans up Storage assets.
+  @visibleForTesting
+  static Future<bool> executeMatchDeletion(
+    MatchModel match, {
+    required Future<void> Function(String matchId) deleteOnBackend,
+    required Future<void> Function(String teamId) recalculateTeam,
+    required Future<void> Function(String tournamentId) updateStandings,
+    required Future<void> Function(String matchId) cleanupStorage,
+  }) async {
+    try {
+      await deleteOnBackend(match.id);
+    } on ApiException catch (e) {
+      // If the match was already removed on the server, continue cleaning up derived state.
+      if (e.statusCode != 404) {
+        debugPrint('❌ Backend deleteMatch failed for ${match.id}: $e');
+        return false;
+      }
+    } catch (e) {
+      debugPrint('❌ Backend deleteMatch failed for ${match.id}: $e');
+      return false;
+    }
+
+    final statusLower = match.status.toLowerCase();
+    if (statusLower == 'completed' || statusLower == 'past' || statusLower == 'finished') {
+      try {
+        await recalculateTeam(match.team1Id);
+        await recalculateTeam(match.team2Id);
+        if (match.tournamentId != null && match.tournamentId!.isNotEmpty) {
+          await updateStandings(match.tournamentId!);
+        }
+      } catch (e) {
+        debugPrint('⚠️ Post-delete stats sync warning for ${match.id}: $e');
+      }
+    }
+
+    try {
+      await cleanupStorage(match.id);
+    } catch (e) {
+      debugPrint('ℹ️ No storage files found or failed to delete storage for ${match.id}: $e');
+    }
+
+    debugPrint('🗑️ Deleted match completely: ${match.id}');
+    return true;
+  }
+
   /// Delete a match by ID and rollback all associated data
   Future<bool> deleteMatch(String matchId) async {
     try {
       final matchDoc = await _db.collection(matchesCollection).doc(matchId).get();
       if (!matchDoc.exists) return false;
-      
+
       final matchData = matchDoc.data()!;
       final match = MatchModel.fromMap({...matchData, 'id': matchId});
 
-      final statusLower = match.status.toLowerCase();
-      if (statusLower == 'completed' || statusLower == 'past' || statusLower == 'finished') {
-        debugPrint('🔄 Rolling back stats for completed match: $matchId');
-        // 1. Rollback player performances via backend Admin SDK BEFORE deleting match doc
-        try {
-          await ApiService.instance.rollbackMatchStats(matchId);
-        } catch (e) {
-          debugPrint('❌ Backend stats rollback failed for $matchId; aborting delete so stats are not orphaned: $e');
-          return false;
-        }
-        
-        // 2. Recalculate Team Stats
-        await recalculateTeamStats(match.team1Id);
-        await recalculateTeamStats(match.team2Id);
-        
-        // 3. Rollback Tournament Standings (if applicable)
-        if (match.tournamentId != null && match.tournamentId!.isNotEmpty) {
-           await updateTournamentStandings(match.tournamentId!);
-        }
-      }
-
-      // Delete subcollections like viewers
-      final viewersQuery = await _db.collection(matchesCollection).doc(matchId).collection('viewers').get();
-      for (var doc in viewersQuery.docs) {
-        await doc.reference.delete();
-      }
-
-      // Delete associated Firebase Storage files (Posters, Match Gallery, etc)
-      try {
-        final storageRef = FirebaseStorage.instance.ref().child('matches/$matchId');
-        final listResult = await storageRef.listAll();
-        for (var item in listResult.items) {
-          await item.delete();
-        }
-        for (var prefix in listResult.prefixes) {
-           // Basic nested folder deletion
-           final nestedResult = await prefix.listAll();
-           for (var nestedItem in nestedResult.items) {
-             await nestedItem.delete();
-           }
-        }
-      } catch (e) {
-        debugPrint('ℹ️ No storage files found or failed to delete storage for $matchId: $e');
-      }
-
-      // Delete the main match document (cascades scorecards, innings, etc)
-      await _db.collection(matchesCollection).doc(matchId).delete();
-      debugPrint('🗑️ Deleted match completely: $matchId');
-      return true;
+      return await executeMatchDeletion(
+        match,
+        deleteOnBackend: (id) async {
+          await ApiService.instance.deleteMatch(id);
+        },
+        recalculateTeam: recalculateTeamStats,
+        updateStandings: updateTournamentStandings,
+        cleanupStorage: (id) async {
+          final storageRef = FirebaseStorage.instance.ref().child('matches/$id');
+          final listResult = await storageRef.listAll();
+          for (var item in listResult.items) {
+            await item.delete();
+          }
+          for (var prefix in listResult.prefixes) {
+            final nestedResult = await prefix.listAll();
+            for (var nestedItem in nestedResult.items) {
+              await nestedItem.delete();
+            }
+          }
+        },
+      );
     } catch (e) {
       debugPrint('❌ Error deleting match: $e');
       return false;
@@ -2047,7 +2066,11 @@ class FirebaseDataService {
           .where('status', isEqualTo: 'completed')
           .get();
           
-      final tournamentMatchIds = fixturesList.map((f) => f['matchId'] as String).toSet();
+      final tournamentMatchIds = fixturesList
+          .map((f) => f is Map ? f['matchId'] : null)
+          .whereType<String>()
+          .where((id) => id.isNotEmpty)
+          .toSet();
       
       final completedMatches = matchesSnapshot.docs
           .map((d) => MatchModel.fromMap({...d.data(), 'id': d.id}))

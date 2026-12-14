@@ -570,6 +570,7 @@ class _CreateMatchScreenState extends State<CreateMatchScreen> {
                 label: 'Venue / Ground',
                 hint: 'Search ground name...',
                 controller: _venueController,
+                prioritizeGrounds: true,
                 validator: (val) => val == null || val.isEmpty ? 'Required' : null,
                 onPlaceSelected: (name, address, lat, lng) {
                   setState(() {

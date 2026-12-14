@@ -20,10 +20,6 @@
         android:icon="@mipmap/ic_launcher"
         android:usesCleartextTraffic="true"
         android:enableOnBackInvokedCallback="true">
-        <!-- Google Maps / Places API Key -->
-        <meta-data
-            android:name="com.google.android.geo.API_KEY"
-            android:value="AIzaSyBtTSPe_sYeFGhxyLkyE3QH8Bc8ykYV37o"/>
         <meta-data
             android:name="com.google.firebase.messaging.default_notification_channel_id"
             android:value="scorepartner_alerts"/>

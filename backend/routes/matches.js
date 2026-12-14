@@ -394,7 +394,8 @@ router.extractMatchPlayerStats = extractMatchPlayerStats;
 // @access  Private
 router.delete('/:id', auth, async (req, res) => {
     try {
-        const matchDoc = await db.collection('matches').doc(req.params.id).get();
+        const matchRef = db.collection('matches').doc(req.params.id);
+        const matchDoc = await matchRef.get();
 
         if (!matchDoc.exists) {
             return res.status(404).json({ error: 'Match not found' });
@@ -409,9 +410,22 @@ router.delete('/:id', auth, async (req, res) => {
             await rollbackMatchStats(req.params.id, matchData);
         }
 
-        await db.collection('matches').doc(req.params.id).delete();
+        await matchRef.delete();
 
-        res.json({ message: 'Match deleted' });
+        // Clean up viewers subcollection via Admin SDK (best-effort) so viewer security rules never block deletion.
+        try {
+            while (true) {
+                const viewersSnap = await matchRef.collection('viewers').limit(400).get();
+                if (viewersSnap.empty) break;
+                const batch = db.batch();
+                viewersSnap.docs.forEach((doc) => batch.delete(doc.ref));
+                await batch.commit();
+            }
+        } catch (cleanupErr) {
+            console.warn('Match viewers subcollection cleanup warning:', cleanupErr.message);
+        }
+
+        res.json({ message: 'Match deleted', deleted: true });
     } catch (error) {
         console.error('Delete match error:', error);
         res.status(500).json({ error: 'Server error' });

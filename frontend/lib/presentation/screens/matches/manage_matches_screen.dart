@@ -340,6 +340,9 @@ class _ManageMatchesScreenState extends State<ManageMatchesScreen> {
     if (!mounted) return;
 
     if (success) {
+      setState(() {
+        _matches.removeWhere((m) => m.id == match.id);
+      });
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('✅ Match deleted & stats rolled back')),
       );
@@ -347,7 +350,7 @@ class _ManageMatchesScreenState extends State<ManageMatchesScreen> {
     } else {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('❌ Failed to roll back stats on server. Check internet and try again.'),
+          content: Text('❌ Failed to delete match on server. Check internet and try again.'),
         ),
       );
     }

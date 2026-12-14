@@ -155,15 +155,6 @@ class _PlayerProfileScreenState extends State<PlayerProfileScreen> {
     setState(() => _isLoadingFollow = false);
   }
 
-  int _calculatePlayerRating(UserModel user) {
-    final stats = user.combinedStats;
-    int rating = 50;
-    rating += (stats.matches * 2).clamp(0, 20);
-    rating += (stats.runs ~/ 50).clamp(0, 15);
-    rating += (stats.wickets * 2).clamp(0, 10);
-    return rating.clamp(50, 99);
-  }
-
   @override
   Widget build(BuildContext context) {
     return StreamBuilder<UserModel?>(
@@ -318,7 +309,7 @@ class _PlayerProfileScreenState extends State<PlayerProfileScreen> {
                     
                     SizedBox(height: 10.h),
                     
-                    // Rating
+                    // Stars
                     Row(
                       children: [
                         Container(
@@ -335,7 +326,7 @@ class _PlayerProfileScreenState extends State<PlayerProfileScreen> {
                               Icon(Icons.star, size: 14.sp, color: Color(0xFFFFD700)),
                               SizedBox(width: 4.w),
                               Text(
-                                '${_calculatePlayerRating(player)}',
+                                '${player.stars}',
                                 style: TextStyle(
                                   fontSize: 16.sp,
                                   fontWeight: FontWeight.bold,

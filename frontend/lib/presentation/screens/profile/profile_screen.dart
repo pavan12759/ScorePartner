@@ -403,10 +403,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         
                         SizedBox(height: 10.h),
                         
-                        // Player Rating & Form (Like FIFA Card)
+                        // Player Stars & Form
                         Row(
                           children: [
-                            // Player Rating
+                            // Player Stars
                             Container(
                               padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 6.h),
                               decoration: BoxDecoration(
@@ -433,7 +433,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                   Icon(Icons.star, size: 14.sp, color: Color(0xFFFFD700)),
                                   SizedBox(width: 4.w),
                                   Text(
-                                    '${_calculatePlayerRating(user)}',
+                                    '${user.stars}',
                                     style: TextStyle(
                                       fontSize: 16.sp,
                                       fontWeight: FontWeight.bold,
@@ -823,28 +823,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
         ),
       ),
     );
-  }
-
-  // Calculate player rating like FIFA (0-99 scale)
-  int _calculatePlayerRating(UserModel user) {
-    final stats = user.combinedStats;
-    int rating = 50; // Base rating
-    
-    // Add points based on matches played
-    rating += (stats.matches * 0.5).clamp(0, 15).toInt();
-    
-    // Add points based on runs
-    rating += (stats.runs * 0.02).clamp(0, 15).toInt();
-    
-    // Add points based on wickets
-    rating += (stats.wickets * 0.3).clamp(0, 10).toInt();
-    
-    // Add points for strike rate
-    if (stats.strikeRate > 100) rating += 5;
-    if (stats.strikeRate > 150) rating += 5;
-    
-    // Cap at 99
-    return rating.clamp(50, 99);
   }
 
   // Get form color based on recent performance

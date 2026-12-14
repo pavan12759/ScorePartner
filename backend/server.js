@@ -111,11 +111,13 @@ app.get('/api/health', (req, res) => {
   res.json({ status: 'ok', message: 'ScorePartner API is running with Firebase' });
 });
 
-// Simple local proxy to bypass CORS for external APIs (like Google Places)
+// Simple local proxy to bypass CORS for external APIs
 // Only allows whitelisted API domains to prevent SSRF attacks
 const ALLOWED_PROXY_HOSTS = [
-  'maps.googleapis.com',
-  'maps.googleapis.com',
+  'geocode.arcgis.com',
+  'nominatim.openstreetmap.org',
+  'photon.komoot.io',
+  'geocoding-api.open-meteo.com',
   'api.openweathermap.org',
   'rest.nba.all.api',
 ];
@@ -141,7 +143,16 @@ app.get('/api/proxy', (req, res) => {
     return res.status(403).json({ error: 'Only HTTPS URLs are allowed' });
   }
 
-  https.get(targetUrl, (apiRes) => {
+  const options = {
+    headers: {
+      'Accept': 'application/json',
+      ...(hostname === 'nominatim.openstreetmap.org'
+        ? { 'User-Agent': 'ScorePartner/1.0 (https://scorepartner.in)' }
+        : {}),
+    },
+  };
+
+  https.get(targetUrl, options, (apiRes) => {
     res.status(apiRes.statusCode);
     res.set('Access-Control-Allow-Origin', '*');
     apiRes.pipe(res);

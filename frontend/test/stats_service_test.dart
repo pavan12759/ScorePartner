@@ -1,6 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:scorepatner/data/models/match_model.dart';
 import 'package:scorepatner/data/models/user_model.dart';
+import 'package:scorepatner/data/services/api_service.dart';
+import 'package:scorepatner/data/services/firebase_data_service.dart';
 import 'package:scorepatner/data/services/match_stats_calculator.dart';
 import 'package:scorepatner/data/services/stats_service.dart';
 
@@ -239,6 +241,49 @@ void main() {
       expect(alpha.stumpings, 1);
       expect(alpha.isManOfMatch, isTrue);
       expect(alpha.isWinner, isTrue);
+    });
+
+    test('executeMatchDeletion deletes via backend first and aborts on non-404 error', () async {
+      final match = _sampleMatch().copyWith(tournamentId: 'tour-1');
+      final events = <String>[];
+
+      final deleted = await FirebaseDataService.executeMatchDeletion(
+        match,
+        deleteOnBackend: (id) async => events.add('backend:$id'),
+        recalculateTeam: (teamId) async => events.add('team:$teamId'),
+        updateStandings: (tid) async => events.add('standings:$tid'),
+        cleanupStorage: (id) async => events.add('storage:$id'),
+      );
+
+      expect(deleted, isTrue);
+      expect(events, [
+        'backend:match-1',
+        'team:team1',
+        'team:team2',
+        'standings:tour-1',
+        'storage:match-1',
+      ]);
+
+      final abortedEvents = <String>[];
+      final aborted = await FirebaseDataService.executeMatchDeletion(
+        match,
+        deleteOnBackend: (_) async => throw ApiException('Forbidden', statusCode: 403),
+        recalculateTeam: (teamId) async => abortedEvents.add('team:$teamId'),
+        updateStandings: (tid) async => abortedEvents.add('standings:$tid'),
+        cleanupStorage: (id) async => abortedEvents.add('storage:$id'),
+      );
+
+      expect(aborted, isFalse);
+      expect(abortedEvents, isEmpty);
+
+      final staleCleaned = await FirebaseDataService.executeMatchDeletion(
+        match,
+        deleteOnBackend: (_) async => throw ApiException('Match not found', statusCode: 404),
+        recalculateTeam: (teamId) async {},
+        updateStandings: (tid) async {},
+        cleanupStorage: (id) async {},
+      );
+      expect(staleCleaned, isTrue);
     });
   });
 }
