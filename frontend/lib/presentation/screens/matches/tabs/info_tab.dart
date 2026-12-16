@@ -6,6 +6,7 @@ import 'package:scorepatner/data/services/firebase_data_service.dart';
 import 'package:scorepatner/data/services/test_match_engine.dart';
 import 'package:scorepatner/presentation/screens/tournament/tournament_details_screen.dart';
 import 'package:scorepatner/presentation/screens/ground/ground_profile_screen.dart';
+import 'package:scorepatner/presentation/screens/profile/umpire_profile_screen.dart';
 import '../../../widgets/head_to_head_widget.dart';
 
 class InfoTab extends StatelessWidget {
@@ -45,7 +46,7 @@ class InfoTab extends StatelessWidget {
                 ),
             ] else
               _buildInfoRow(context, 'Format', '${match.matchFormat} (${match.oversPerSide} Overs)'),
-            _buildInfoRow(context, 'Umpire', 'TBA'),
+            _buildUmpireRow(context),
           ]),
 
           if (match.matchFormat == 'Test' && TestMatchEngine.resolveInnings(match).isNotEmpty) ...[
@@ -121,10 +122,67 @@ class InfoTab extends StatelessWidget {
   }
 
   Widget _buildSeriesRow(BuildContext context) {
-    final hasTournament = match.tournamentId != null && 
-        match.tournamentName != null && 
-        match.tournamentName!.isNotEmpty;
-    final seriesName = hasTournament ? match.tournamentName! : 'Friendly Match';
+    final hasTournament =
+        match.tournamentId != null && match.tournamentId!.isNotEmpty;
+    final directName = match.resolvedTournamentName;
+
+    Widget buildSeriesValue(String label) {
+      return hasTournament
+          ? GestureDetector(
+              onTap: () async {
+                showDialog(
+                  context: context,
+                  barrierDismissible: false,
+                  builder: (_) => const Center(
+                    child: CircularProgressIndicator(color: AppTheme.primaryOrange),
+                  ),
+                );
+                try {
+                  final tournament = await FirebaseDataService.instance
+                      .getTournamentById(match.tournamentId!);
+                  if (!context.mounted) return;
+                  Navigator.pop(context);
+                  if (tournament != null) {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) =>
+                            TournamentDetailsScreen(tournament: tournament),
+                      ),
+                    );
+                  }
+                } catch (_) {
+                  if (!context.mounted) return;
+                  Navigator.pop(context);
+                }
+              },
+              child: Row(
+                children: [
+                  Flexible(
+                    child: Text(
+                      label,
+                      style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 14.sp,
+                        color: AppTheme.primaryOrange,
+                      ),
+                    ),
+                  ),
+                  SizedBox(width: 4.w),
+                  Icon(Icons.chevron_right,
+                      size: 18.sp, color: AppTheme.primaryOrange),
+                ],
+              ),
+            )
+          : Text(
+              label,
+              style: TextStyle(
+                fontWeight: FontWeight.bold,
+                fontSize: 14.sp,
+                color: ThemeHelper.of(context).textPrimary,
+              ),
+            );
+    }
 
     return Padding(
       padding: EdgeInsets.symmetric(vertical: 10.h),
@@ -143,54 +201,85 @@ class InfoTab extends StatelessWidget {
             ),
           ),
           Expanded(
-            child: hasTournament
-                ? GestureDetector(
-                    onTap: () async {
-                      showDialog(
-                        context: context,
-                        barrierDismissible: false,
-                        builder: (_) => const Center(child: CircularProgressIndicator(color: AppTheme.primaryOrange)),
-                      );
-                      try {
-                        final tournament = await FirebaseDataService.instance.getTournamentById(match.tournamentId!);
-                        if (!context.mounted) return;
-                        Navigator.pop(context);
-                        if (tournament != null) {
-                          Navigator.push(
-                            context,
-                            MaterialPageRoute(builder: (_) => TournamentDetailsScreen(tournament: tournament)),
+            child: !hasTournament
+                ? buildSeriesValue('Friendly Match')
+                : (directName != null && directName.isNotEmpty)
+                    ? buildSeriesValue(directName)
+                    : FutureBuilder(
+                        future: FirebaseDataService.instance
+                            .getTournamentById(match.tournamentId!),
+                        builder: (context, snapshot) {
+                          final name = snapshot.data?.name.trim() ?? '';
+                          return buildSeriesValue(
+                            name.isNotEmpty ? name : 'Tournament Match',
                           );
-                        }
-                      } catch (e) {
-                        if (!context.mounted) return;
-                        Navigator.pop(context);
-                      }
-                    },
-                    child: Row(
-                      children: [
-                        Flexible(
-                          child: Text(
-                            seriesName,
-                            style: TextStyle(
-                              fontWeight: FontWeight.bold,
-                              fontSize: 14.sp,
-                              color: AppTheme.primaryOrange,
-                            ),
+                        },
+                      ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildUmpireRow(BuildContext context) {
+    if (match.umpires.isEmpty) {
+      return _buildInfoRow(context, 'Umpire', 'TBA');
+    }
+
+    return Padding(
+      padding: EdgeInsets.symmetric(vertical: 10.h),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: 100.w,
+            child: Text(
+              match.umpires.length > 1 ? 'UMPIRES' : 'UMPIRE',
+              style: TextStyle(
+                color: ThemeHelper.of(context).textSecondary,
+                fontSize: 11.sp,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+          ),
+          Expanded(
+            child: Wrap(
+              spacing: 12.w,
+              runSpacing: 6.h,
+              children: match.umpires.map((umpire) {
+                return GestureDetector(
+                  onTap: () {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => UmpireProfileScreen(umpire: umpire),
+                      ),
+                    );
+                  },
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Flexible(
+                        child: Text(
+                          umpire.name,
+                          style: TextStyle(
+                            fontWeight: FontWeight.bold,
+                            fontSize: 14.sp,
+                            color: AppTheme.primaryOrange,
                           ),
                         ),
-                        SizedBox(width: 4.w),
-                        Icon(Icons.chevron_right, size: 18.sp, color: AppTheme.primaryOrange),
-                      ],
-                    ),
-                  )
-                : Text(
-                    seriesName,
-                    style: TextStyle(
-                      fontWeight: FontWeight.bold,
-                      fontSize: 14.sp,
-                      color: ThemeHelper.of(context).textPrimary,
-                    ),
+                      ),
+                      SizedBox(width: 2.w),
+                      Icon(
+                        Icons.chevron_right,
+                        size: 18.sp,
+                        color: AppTheme.primaryOrange,
+                      ),
+                    ],
                   ),
+                );
+              }).toList(),
+            ),
           ),
         ],
       ),

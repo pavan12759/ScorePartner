@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import '../../core/theme/app_theme.dart';
+import '../../data/models/match_model.dart';
 import '../../data/services/test_match_engine.dart';
+import 'match/umpire_picker_section.dart';
 import 'places_autocomplete_field.dart';
 
 /// Dialog shown before starting a tournament match to configure match-specific settings
@@ -32,6 +34,8 @@ class _MatchConfigDialogState extends State<MatchConfigDialog> {
   late TextEditingController _venueController;
   double? _venueLatitude;
   double? _venueLongitude;
+  bool _needsUmpire = false;
+  List<MatchUmpire> _umpires = [];
 
   @override
   void initState() {
@@ -251,6 +255,18 @@ class _MatchConfigDialogState extends State<MatchConfigDialog> {
                 });
               },
             ),
+            SizedBox(height: 16.h),
+
+            UmpirePickerSection(
+              needsUmpire: _needsUmpire,
+              onNeedsUmpireChanged: (val) => setState(() {
+                _needsUmpire = val;
+                if (!val) _umpires = [];
+              }),
+              umpires: _umpires,
+              onUmpiresChanged: (list) => setState(() => _umpires = list),
+              compact: true,
+            ),
             SizedBox(height: 24.h),
 
             // Actions
@@ -281,6 +297,8 @@ class _MatchConfigDialogState extends State<MatchConfigDialog> {
                             : _venueController.text.trim(),
                         'latitude': _venueLatitude,
                         'longitude': _venueLongitude,
+                        'needsUmpire': _needsUmpire,
+                        'umpires': _needsUmpire ? _umpires : const <MatchUmpire>[],
                       });
                     },
                     style: ElevatedButton.styleFrom(

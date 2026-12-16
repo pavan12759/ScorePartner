@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
-import 'package:flutter/foundation.dart' show debugPrint, kIsWeb, visibleForTesting;
+import 'dart:ui' as ui;
+import 'package:flutter/foundation.dart' show Uint8List, debugPrint, kIsWeb, visibleForTesting;
 import 'package:http/http.dart' as http;
 import 'package:firebase_auth/firebase_auth.dart';
 import '../models/ai_models.dart';
@@ -245,6 +246,94 @@ class ScorePartnerAIService {
     }
   }
 
+  /// Generate a ChatGPT-style performer award poster via backend Gemini AI.
+  Future<GeneratedPerformerPoster> generatePerformerPoster({
+    required String playerName,
+    String teamName = '',
+    String tournamentName = '',
+    String location = '',
+    String awardTitle = 'TOURNAMENT MVP',
+    String statText = '',
+    String style = 'magazine',
+    Uint8List? photoBytes,
+    String mimeType = 'image/jpeg',
+  }) async {
+    final token = await _getAuthToken();
+    if (token == null) {
+      throw AIServiceException('Please sign in to use AI Poster Studio');
+    }
+
+    String? imageBase64;
+    String outgoingMime = mimeType;
+    if (photoBytes != null && photoBytes.isNotEmpty) {
+      Uint8List uploadBytes = photoBytes;
+      if (uploadBytes.length > 350000) {
+        try {
+          final codec = await ui.instantiateImageCodec(
+            photoBytes,
+            targetWidth: 512,
+          );
+          final frame = await codec.getNextFrame();
+          final data =
+              await frame.image.toByteData(format: ui.ImageByteFormat.png);
+          if (data != null) {
+            uploadBytes = data.buffer.asUint8List();
+            outgoingMime = 'image/png';
+          }
+        } catch (_) {}
+      }
+      imageBase64 = base64Encode(uploadBytes);
+    }
+
+    final body = jsonEncode({
+      'playerName': playerName.trim(),
+      'teamName': teamName.trim(),
+      'tournamentName': tournamentName.trim(),
+      'location': location.trim(),
+      'awardTitle': awardTitle.trim(),
+      'statText': statText.trim(),
+      'style': style,
+      'imageBase64': ?imageBase64,
+      if (imageBase64 != null) 'mimeType': outgoingMime,
+    });
+
+    final headers = {
+      'Content-Type': 'application/json',
+      'Authorization': 'Bearer $token',
+    };
+
+    return _requestWithDiscovery((baseUrl) async {
+      final response = await http
+          .post(
+            Uri.parse('$baseUrl/ai/generate-poster'),
+            headers: headers,
+            body: body,
+          )
+          .timeout(const Duration(seconds: 45));
+
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body) as Map<String, dynamic>;
+        final rawB64 = data['imageBase64'] as String? ?? '';
+        if (rawB64.isEmpty) {
+          throw AIServiceException('Empty AI poster response');
+        }
+        return GeneratedPerformerPoster(
+          imageBytes: base64Decode(rawB64),
+          mimeType: data['mimeType'] as String? ?? 'image/png',
+          model: data['model'] as String? ?? '',
+          caption: data['caption'] as String? ?? '',
+        );
+      }
+
+      String errorMessage = 'AI poster unavailable';
+      try {
+        final err = jsonDecode(response.body) as Map<String, dynamic>;
+        errorMessage = err['error'] as String? ?? errorMessage;
+      } catch (_) {}
+      throw AIServiceException(errorMessage);
+    }, label: 'AI Poster');
+  }
+
   /// Fetch live cricket matches via Cricket API
   Future<List<CricketMatch>> getLiveCricketMatches() async {
     final token = await _getAuthToken();
@@ -403,6 +492,21 @@ class ScorePartnerAIService {
     // This is a placeholder
     return [data];
   }
+}
+
+/// Generated performer poster payload from backend Gemini image API.
+class GeneratedPerformerPoster {
+  final Uint8List imageBytes;
+  final String mimeType;
+  final String model;
+  final String caption;
+
+  const GeneratedPerformerPoster({
+    required this.imageBytes,
+    required this.mimeType,
+    this.model = '',
+    this.caption = '',
+  });
 }
 
 /// Exception class for AI service errors

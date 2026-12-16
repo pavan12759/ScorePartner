@@ -126,6 +126,11 @@ class MatchModel {
   final String? overlayTheme;
   final bool overlayEnabled;
 
+  // Umpires & Player Star Reviews
+  final bool needsUmpire;
+  final List<MatchUmpire> umpires;
+  final List<MatchUmpireReview> umpireReviews;
+
   const MatchModel({
     required this.id,
     required this.matchName,
@@ -202,6 +207,9 @@ class MatchModel {
     this.youtubeChannelName,
     this.overlayTheme,
     this.overlayEnabled = false,
+    this.needsUmpire = false,
+    this.umpires = const [],
+    this.umpireReviews = const [],
   });
 
   /// IDs of users who are admins (can edit match, add scorers)
@@ -681,6 +689,17 @@ class MatchModel {
       youtubeChannelName: data['youtubeChannelName'],
       overlayTheme: data['overlayTheme'],
       overlayEnabled: data['overlayEnabled'] ?? false,
+      needsUmpire: data['needsUmpire'] ??
+          ((data['umpires'] as List<dynamic>?)?.isNotEmpty ?? false),
+      umpires: (data['umpires'] as List<dynamic>?)
+              ?.map((e) => MatchUmpire.fromMap(e as Map<String, dynamic>))
+              .toList() ??
+          [],
+      umpireReviews: (data['umpireReviews'] as List<dynamic>?)
+              ?.map((e) =>
+                  MatchUmpireReview.fromMap(e as Map<String, dynamic>))
+              .toList() ??
+          [],
     );
   }
 
@@ -764,6 +783,14 @@ class MatchModel {
       'youtubeChannelName': youtubeChannelName,
       'overlayTheme': overlayTheme,
       'overlayEnabled': overlayEnabled,
+      'needsUmpire': needsUmpire,
+      'umpires': umpires.map((e) => e.toMap()).toList(),
+      'umpireIds': umpires
+          .map((e) => e.userId)
+          .where((id) => id.isNotEmpty)
+          .toSet()
+          .toList(),
+      'umpireReviews': umpireReviews.map((e) => e.toMap()).toList(),
     };
   }
 
@@ -843,6 +870,9 @@ class MatchModel {
     String? youtubeChannelName,
     String? overlayTheme,
     bool? overlayEnabled,
+    bool? needsUmpire,
+    List<MatchUmpire>? umpires,
+    List<MatchUmpireReview>? umpireReviews,
     bool clearCurrentStriker = false,
     bool clearCurrentNonStriker = false,
     bool clearCurrentBowler = false,
@@ -929,7 +959,56 @@ class MatchModel {
       youtubeChannelName: youtubeChannelName ?? this.youtubeChannelName,
       overlayTheme: overlayTheme ?? this.overlayTheme,
       overlayEnabled: overlayEnabled ?? this.overlayEnabled,
+      needsUmpire: needsUmpire ?? this.needsUmpire,
+      umpires: umpires ?? this.umpires,
+      umpireReviews: umpireReviews ?? this.umpireReviews,
     );
+  }
+
+  /// Merges umpire reviews (e.g. match doc array + subcollection stream),
+  /// keeping the newest entry per `(umpireId, reviewerId)` pair.
+  static List<MatchUmpireReview> mergeUmpireReviews(
+    List<MatchUmpireReview> primary, [
+    List<MatchUmpireReview> secondary = const [],
+  ]) {
+    final Map<String, MatchUmpireReview> byKey = {};
+    for (final review in [...primary, ...secondary]) {
+      final key = '${review.umpireId}__${review.reviewerId}';
+      final existing = byKey[key];
+      if (existing == null || !review.createdAt.isBefore(existing.createdAt)) {
+        byKey[key] = review;
+      }
+    }
+    final merged = byKey.values.toList()
+      ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+    return merged;
+  }
+
+  /// Average 1..5 star rating for [umpireId], optionally merging extra reviews.
+  static double averageRatingForUmpireFrom(
+    String umpireId,
+    List<MatchUmpireReview> reviews,
+  ) {
+    final filtered =
+        reviews.where((r) => r.umpireId == umpireId && r.rating > 0).toList();
+    if (filtered.isEmpty) return 0.0;
+    final sum = filtered.fold<int>(0, (acc, r) => acc + r.rating);
+    return sum / filtered.length;
+  }
+
+  /// Resolves the tournament name directly from [tournamentName] or, for older
+  /// tournament matches saved without it, from `'<Tournament Name> - <Round>'`.
+  String? get resolvedTournamentName {
+    if (tournamentName != null && tournamentName!.trim().isNotEmpty) {
+      return tournamentName!.trim();
+    }
+    if (tournamentId != null &&
+        tournamentId!.isNotEmpty &&
+        matchName.contains(' - ')) {
+      final prefix = matchName.split(' - ').first.trim();
+      if (prefix.isNotEmpty) return prefix;
+    }
+    return null;
   }
 
   static MatchModel empty() {
@@ -966,6 +1045,9 @@ class MatchModel {
       adminIds: [],
       scorerIds: [],
       playerIds: [],
+      needsUmpire: false,
+      umpires: [],
+      umpireReviews: [],
     );
   }
 
@@ -2156,6 +2238,106 @@ class MatchTimelineEvent {
       if (scoreDisplay != null) 'scoreDisplay': scoreDisplay,
       if (leadTrailDisplay != null) 'leadTrailDisplay': leadTrailDisplay,
       if (followOnEnforced != null) 'followOnEnforced': followOnEnforced,
+    };
+  }
+}
+
+/// Assigned match umpire (linked via SP-P ID or mobile number).
+class MatchUmpire {
+  final String userId;
+  final String name;
+  final String spPId;
+  final String profileImageUrl;
+  final String role;
+
+  const MatchUmpire({
+    required this.userId,
+    required this.name,
+    this.spPId = '',
+    this.profileImageUrl = '',
+    this.role = 'On-Field Umpire',
+  });
+
+  factory MatchUmpire.fromMap(Map<String, dynamic> data) {
+    return MatchUmpire(
+      userId: data['userId'] ?? data['uid'] ?? '',
+      name: data['name'] ?? '',
+      spPId: data['spPId'] ?? '',
+      profileImageUrl: data['profileImageUrl'] ?? '',
+      role: (data['role'] as String?)?.isNotEmpty == true
+          ? data['role'] as String
+          : 'On-Field Umpire',
+    );
+  }
+
+  Map<String, dynamic> toMap() {
+    return {
+      'userId': userId,
+      'name': name,
+      if (spPId.isNotEmpty) 'spPId': spPId,
+      if (profileImageUrl.isNotEmpty) 'profileImageUrl': profileImageUrl,
+      'role': role,
+    };
+  }
+
+  MatchUmpire copyWith({
+    String? userId,
+    String? name,
+    String? spPId,
+    String? profileImageUrl,
+    String? role,
+  }) {
+    return MatchUmpire(
+      userId: userId ?? this.userId,
+      name: name ?? this.name,
+      spPId: spPId ?? this.spPId,
+      profileImageUrl: profileImageUrl ?? this.profileImageUrl,
+      role: role ?? this.role,
+    );
+  }
+}
+
+/// Star rating & optional feedback left by a player for a match umpire.
+class MatchUmpireReview {
+  final String id;
+  final String umpireId;
+  final String reviewerId;
+  final String reviewerName;
+  final int rating;
+  final String comment;
+  final DateTime createdAt;
+
+  const MatchUmpireReview({
+    required this.id,
+    required this.umpireId,
+    required this.reviewerId,
+    required this.reviewerName,
+    required this.rating,
+    this.comment = '',
+    required this.createdAt,
+  });
+
+  factory MatchUmpireReview.fromMap(Map<String, dynamic> data) {
+    return MatchUmpireReview(
+      id: data['id'] ?? '',
+      umpireId: data['umpireId'] ?? '',
+      reviewerId: data['reviewerId'] ?? '',
+      reviewerName: data['reviewerName'] ?? 'Player',
+      rating: ((data['rating'] as num?)?.toInt() ?? 5).clamp(1, 5),
+      comment: data['comment'] ?? '',
+      createdAt: MatchModel._parseDate(data['createdAt']),
+    );
+  }
+
+  Map<String, dynamic> toMap() {
+    return {
+      'id': id,
+      'umpireId': umpireId,
+      'reviewerId': reviewerId,
+      'reviewerName': reviewerName,
+      'rating': rating.clamp(1, 5),
+      if (comment.isNotEmpty) 'comment': comment,
+      'createdAt': createdAt.toIso8601String(),
     };
   }
 }

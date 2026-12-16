@@ -295,85 +295,6 @@ class TeamPlayer {
 }
 
 
-/// Tournament Gallery Item representing a photo or cinematic poster
-class TournamentGalleryItem {
-  final String id;
-  final String imageUrl;
-  final String category; // 'celebration', 'trophy', 'match_winning', 'crowd', 'action', 'mvp', 'six', 'wicket', 'century', 'poster'
-  final String title;
-  final String description;
-  final DateTime createdAt;
-  final String? badgeType; // 'batsman', 'bowler', 'team'
-  final String? badgeName;
-  final String? overlayStyle;
-  final String? shareFormat;
-  final String? playerName;
-
-  const TournamentGalleryItem({
-    required this.id,
-    required this.imageUrl,
-    required this.category,
-    required this.title,
-    required this.description,
-    required this.createdAt,
-    this.badgeType,
-    this.badgeName,
-    this.overlayStyle,
-    this.shareFormat,
-    this.playerName,
-  });
-
-  factory TournamentGalleryItem.fromMap(Map<String, dynamic> data) {
-    DateTime parseDate(dynamic val) {
-      if (val == null) return DateTime.now();
-      if (val is DateTime) return val;
-      if (val is String) {
-        try {
-          return DateTime.parse(val);
-        } catch (_) {}
-      }
-      final typeStr = val.runtimeType.toString();
-      if (typeStr.contains('Timestamp')) {
-        try {
-          return (val as dynamic).toDate();
-        } catch (_) {}
-      }
-      return DateTime.now();
-    }
-
-    return TournamentGalleryItem(
-      id: data['id'] ?? '',
-      imageUrl: data['imageUrl'] ?? '',
-      category: data['category'] ?? 'celebration',
-      title: data['title'] ?? '',
-      description: data['description'] ?? '',
-      createdAt: parseDate(data['createdAt']),
-      badgeType: data['badgeType'],
-      badgeName: data['badgeName'],
-      overlayStyle: data['overlayStyle'],
-      shareFormat: data['shareFormat'],
-      playerName: data['playerName'],
-    );
-  }
-
-  Map<String, dynamic> toMap() {
-    return {
-      'id': id,
-      'imageUrl': imageUrl,
-      'category': category,
-      'title': title,
-      'description': description,
-      'createdAt': createdAt.toIso8601String(),
-      'badgeType': badgeType,
-      'badgeName': badgeName,
-      'overlayStyle': overlayStyle,
-      'shareFormat': shareFormat,
-      'playerName': playerName,
-    };
-  }
-}
-
-
 /// Tournament Model
 class TournamentModel {
   static DateTime _parseDate(dynamic value) {
@@ -437,11 +358,11 @@ class TournamentModel {
   final List<TournamentLeaderboardEntry> topFourHitters;
   final List<TournamentLeaderboardEntry> bestEconomy;
   final List<TournamentLeaderboardEntry> bestBowlingFigures;
+  final List<TournamentPerformerPoster> performerPosters;
   
   // Multi-admin support
   final List<String> adminIds; // Co-admins who can manage matches
   final String fixtureGenerationMode; // 'auto' or 'manual'
-  final List<TournamentGalleryItem> gallery;
   final int views; // Total views of the tournament
 
   // Geo-coordinates for location (from Google Places)
@@ -487,9 +408,9 @@ class TournamentModel {
     this.topFourHitters = const [],
     this.bestEconomy = const [],
     this.bestBowlingFigures = const [],
+    this.performerPosters = const [],
     this.adminIds = const [],
     this.fixtureGenerationMode = 'auto',
-    this.gallery = const [],
     this.views = 0,
     this.latitude,
     this.longitude,
@@ -553,11 +474,11 @@ class TournamentModel {
       bestBowlingFigures: (data['bestBowlingFigures'] as List<dynamic>?)
           ?.map((e) => TournamentLeaderboardEntry.fromMap(e as Map<String, dynamic>))
           .toList() ?? [],
+      performerPosters: (data['performerPosters'] as List<dynamic>?)
+          ?.map((e) => TournamentPerformerPoster.fromMap(e as Map<String, dynamic>))
+          .toList() ?? [],
       adminIds: List<String>.from(data['adminIds'] ?? []),
       fixtureGenerationMode: data['fixtureGenerationMode'] ?? 'auto',
-      gallery: (data['gallery'] as List<dynamic>?)
-          ?.map((e) => TournamentGalleryItem.fromMap(e as Map<String, dynamic>))
-          .toList() ?? [],
       views: data['views'] ?? 0,
       latitude: (data['latitude'] as num?)?.toDouble(),
       longitude: (data['longitude'] as num?)?.toDouble(),
@@ -602,9 +523,9 @@ class TournamentModel {
       'topFourHitters': topFourHitters.map((e) => e.toMap()).toList(),
       'bestEconomy': bestEconomy.map((e) => e.toMap()).toList(),
       'bestBowlingFigures': bestBowlingFigures.map((e) => e.toMap()).toList(),
+      'performerPosters': performerPosters.map((e) => e.toMap()).toList(),
       'adminIds': adminIds,
       'fixtureGenerationMode': fixtureGenerationMode,
-      'gallery': gallery.map((e) => e.toMap()).toList(),
       'views': views,
       if (latitude != null) 'latitude': latitude,
       if (longitude != null) 'longitude': longitude,
@@ -648,9 +569,9 @@ class TournamentModel {
     List<TournamentLeaderboardEntry>? topFourHitters,
     List<TournamentLeaderboardEntry>? bestEconomy,
     List<TournamentLeaderboardEntry>? bestBowlingFigures,
+    List<TournamentPerformerPoster>? performerPosters,
     List<String>? adminIds,
     String? fixtureGenerationMode,
-    List<TournamentGalleryItem>? gallery,
     int? views,
     double? latitude,
     double? longitude,
@@ -692,9 +613,9 @@ class TournamentModel {
       topFourHitters: topFourHitters ?? this.topFourHitters,
       bestEconomy: bestEconomy ?? this.bestEconomy,
       bestBowlingFigures: bestBowlingFigures ?? this.bestBowlingFigures,
+      performerPosters: performerPosters ?? this.performerPosters,
       adminIds: adminIds ?? this.adminIds,
       fixtureGenerationMode: fixtureGenerationMode ?? this.fixtureGenerationMode,
-      gallery: gallery ?? this.gallery,
       views: views ?? this.views,
       latitude: latitude ?? this.latitude,
       longitude: longitude ?? this.longitude,
@@ -719,6 +640,101 @@ class TournamentModel {
     final startOfDay = DateTime(startDate.year, startDate.month, startDate.day);
     if (now.isAfter(startOfDay) || now.isAtSameMomentAs(startOfDay)) return 'ongoing';
     return status;
+  }
+}
+
+/// Saved award badge & ChatGPT-style performer poster in a tournament.
+class TournamentPerformerPoster {
+  final String id;
+  final String playerId;
+  final String playerName;
+  final String teamName;
+  final String awardKey;
+  final String awardTitle;
+  final String statText;
+  final String style;
+  final String imageUrl;
+  final bool isAiGenerated;
+  final String createdBy;
+  final DateTime createdAt;
+
+  const TournamentPerformerPoster({
+    required this.id,
+    this.playerId = '',
+    required this.playerName,
+    this.teamName = '',
+    this.awardKey = 'mvp',
+    required this.awardTitle,
+    this.statText = '',
+    this.style = 'magazine',
+    required this.imageUrl,
+    this.isAiGenerated = true,
+    this.createdBy = '',
+    required this.createdAt,
+  });
+
+  factory TournamentPerformerPoster.fromMap(Map<String, dynamic> data) {
+    return TournamentPerformerPoster(
+      id: data['id'] ?? '',
+      playerId: data['playerId'] ?? '',
+      playerName: data['playerName'] ?? '',
+      teamName: data['teamName'] ?? '',
+      awardKey: data['awardKey'] ?? 'mvp',
+      awardTitle: data['awardTitle'] ?? 'TOP PERFORMER',
+      statText: data['statText'] ?? '',
+      style: data['style'] ?? 'magazine',
+      imageUrl: data['imageUrl'] ?? '',
+      isAiGenerated: data['isAiGenerated'] ?? true,
+      createdBy: data['createdBy'] ?? '',
+      createdAt: TournamentModel._parseDate(data['createdAt']),
+    );
+  }
+
+  Map<String, dynamic> toMap() {
+    return {
+      'id': id,
+      'playerId': playerId,
+      'playerName': playerName,
+      'teamName': teamName,
+      'awardKey': awardKey,
+      'awardTitle': awardTitle,
+      'statText': statText,
+      'style': style,
+      'imageUrl': imageUrl,
+      'isAiGenerated': isAiGenerated,
+      'createdBy': createdBy,
+      'createdAt': createdAt.toIso8601String(),
+    };
+  }
+
+  TournamentPerformerPoster copyWith({
+    String? id,
+    String? playerId,
+    String? playerName,
+    String? teamName,
+    String? awardKey,
+    String? awardTitle,
+    String? statText,
+    String? style,
+    String? imageUrl,
+    bool? isAiGenerated,
+    String? createdBy,
+    DateTime? createdAt,
+  }) {
+    return TournamentPerformerPoster(
+      id: id ?? this.id,
+      playerId: playerId ?? this.playerId,
+      playerName: playerName ?? this.playerName,
+      teamName: teamName ?? this.teamName,
+      awardKey: awardKey ?? this.awardKey,
+      awardTitle: awardTitle ?? this.awardTitle,
+      statText: statText ?? this.statText,
+      style: style ?? this.style,
+      imageUrl: imageUrl ?? this.imageUrl,
+      isAiGenerated: isAiGenerated ?? this.isAiGenerated,
+      createdBy: createdBy ?? this.createdBy,
+      createdAt: createdAt ?? this.createdAt,
+    );
   }
 }
 

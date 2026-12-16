@@ -418,15 +418,24 @@ class _ManageMatchesScreenState extends State<ManageMatchesScreen> {
           ),
         ),
         SizedBox(width: 8.w),
-        Text(
-          scoreText,
-          maxLines: 1,
-          style: TextStyle(
-            fontSize: 13.5.sp,
-            fontWeight: isBatting || isWinner ? FontWeight.w800 : FontWeight.w600,
-            color: isUpcoming
-                ? th.textSecondary
-                : (isBatting ? AppTheme.primaryOrange : th.textPrimary),
+        ConstrainedBox(
+          constraints: BoxConstraints(
+            maxWidth: match.matchFormat == 'Test' ? 165.w : 125.w,
+          ),
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerRight,
+            child: Text(
+              scoreText,
+              maxLines: 1,
+              style: TextStyle(
+                fontSize: 13.5.sp,
+                fontWeight: isBatting || isWinner ? FontWeight.w800 : FontWeight.w600,
+                color: isUpcoming
+                    ? th.textSecondary
+                    : (isBatting ? AppTheme.primaryOrange : th.textPrimary),
+              ),
+            ),
           ),
         ),
       ],

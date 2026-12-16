@@ -8,6 +8,7 @@ const express = require('express');
 const { auth, optionalAuth } = require('../middleware/auth');
 const { routeRequest } = require('../services/ai/aiRouter');
 const { getNews } = require('../services/ai/newsService');
+const { getGeminiService } = require('../services/ai/geminiService');
 const rateLimit = require('express-rate-limit');
 
 const router = express.Router();
@@ -26,6 +27,22 @@ const aiNewsLimiter = rateLimit({
   max: 10,
   message: { error: 'Too many news requests. Please try again shortly.' },
 });
+
+const aiPosterLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 10,
+  message: { error: 'Too many poster requests. Please wait a moment and try again.' },
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
+const ALLOWED_POSTER_STYLES = new Set([
+  'magazine',
+  'collectible_3d',
+  'floodlight_gold',
+  'royal_trophy',
+]);
+const ALLOWED_IMAGE_MIMES = new Set(['image/jpeg', 'image/png', 'image/webp']);
 
 // ==================== POST /api/ai/chat ====================
 
@@ -76,6 +93,70 @@ router.get('/news', optionalAuth, aiNewsLimiter, async (req, res) => {
   } catch (error) {
     console.error('❌ News fetch error:', error.message);
     res.status(500).json({ error: 'Failed to fetch cricket news' });
+  }
+});
+
+// ==================== POST /api/ai/generate-poster ====================
+
+router.post('/generate-poster', auth, aiPosterLimiter, async (req, res) => {
+  try {
+    const {
+      playerName,
+      teamName = '',
+      tournamentName = '',
+      location = '',
+      awardTitle = 'TOURNAMENT MVP',
+      statText = '',
+      style = 'magazine',
+      imageBase64 = '',
+      mimeType = 'image/jpeg',
+    } = req.body || {};
+
+    if (!playerName || typeof playerName !== 'string' || !playerName.trim()) {
+      return res.status(400).json({ error: 'Player name is required' });
+    }
+    if (playerName.length > 80 || teamName.length > 80 || awardTitle.length > 80 ||
+        tournamentName.length > 120 || location.length > 120 || statText.length > 80) {
+      return res.status(400).json({ error: 'Poster text fields exceed allowed length' });
+    }
+    if (imageBase64 && (typeof imageBase64 !== 'string' || imageBase64.length > 900000)) {
+      return res.status(400).json({ error: 'Uploaded photo is too large' });
+    }
+
+    const safeStyle = ALLOWED_POSTER_STYLES.has(style) ? style : 'magazine';
+    const safeMime = ALLOWED_IMAGE_MIMES.has(mimeType) ? mimeType : 'image/jpeg';
+
+    const result = await getGeminiService().generatePerformerPoster(
+      {
+        playerName: playerName.trim(),
+        teamName: String(teamName || '').trim(),
+        tournamentName: String(tournamentName || '').trim(),
+        location: String(location || '').trim(),
+        awardTitle: String(awardTitle || '').trim(),
+        statText: String(statText || '').trim(),
+        style: safeStyle,
+        imageBase64: imageBase64 || '',
+        mimeType: safeMime,
+      },
+      req.user?.uid || null,
+    );
+
+    res.json(result);
+  } catch (error) {
+    const msg = String(error?.message || '');
+    console.error('❌ AI poster error:', msg);
+
+    if (msg.includes('not configured')) {
+      return res.status(503).json({ error: 'AI poster service is not configured.' });
+    }
+    if (msg.includes('limit reached')) {
+      return res.status(429).json({ error: msg });
+    }
+    if (msg.includes('did not return')) {
+      return res.status(422).json({ error: msg });
+    }
+
+    res.status(500).json({ error: 'Failed to generate AI performer poster.' });
   }
 });
 

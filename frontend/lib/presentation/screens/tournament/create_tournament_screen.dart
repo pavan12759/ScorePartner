@@ -5,10 +5,12 @@ import 'package:provider/provider.dart';
 import '../../../core/utils/deep_link_parser.dart';
 import '../../../data/models/team_model.dart';
 import '../../../data/services/firebase_data_service.dart';
+import '../../../data/services/tournament_fixture_engine.dart';
 import '../../providers/auth_provider.dart';
 import '../../../data/models/match_model.dart';
 import '../../widgets/qr_scanner_screen.dart';
 import '../../widgets/places_autocomplete_field.dart';
+import '../../widgets/tournament/tournament_flowchart_view.dart';
 
 /// Create Tournament Screen - Multi-step wizard
 class CreateTournamentScreen extends StatefulWidget {
@@ -52,6 +54,7 @@ class _CreateTournamentScreenState extends State<CreateTournamentScreen> {
   int _currentStep = 0;
   final List<TeamModel> _addedTeams = [];
   List<TournamentFixture> _generatedFixtures = [];
+  bool _showFlowchartPreview = true;
 
   @override
   void dispose() {
@@ -164,7 +167,7 @@ class _CreateTournamentScreenState extends State<CreateTournamentScreen> {
     });
   }
 
-  void _generateFixtures() {
+  void _generateFixtures({bool shuffle = false}) {
     if (_addedTeams.length < 2) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Add at least 2 teams'), backgroundColor: Colors.orange),
@@ -172,173 +175,18 @@ class _CreateTournamentScreenState extends State<CreateTournamentScreen> {
       return;
     }
 
-    List<TournamentFixture> fixtures = [];
-
-    switch (_format) {
-      case 'knockout':
-        fixtures = _generateKnockoutFixtures();
-        break;
-      case 'league':
-        fixtures = _generateLeagueFixtures();
-        break;
-      case 'group':
-        fixtures = _generateGroupFixtures();
-        break;
-    }
+    final generated = TournamentFixtureEngine.buildFixtures(
+      format: _format,
+      teams: _addedTeams,
+      startDate: _startDate,
+      shuffle: shuffle,
+    );
 
     setState(() {
-      _generatedFixtures = fixtures;
+      _generatedFixtures = generated.fixtures;
+      _showFlowchartPreview = true;
       _currentStep = 2;
     });
-  }
-
-  List<TournamentFixture> _generateKnockoutFixtures() {
-    List<TournamentFixture> fixtures = [];
-    List<TeamModel> teams = List.from(_addedTeams);
-    
-    // Calculate number of rounds needed
-    int roundNumber = 1;
-    int fixtureId = 0;
-    
-    // First round - pair teams
-    List<TeamModel> currentRound = teams;
-    
-    while (currentRound.length > 1) {
-      String roundName;
-      if (currentRound.length == 2) {
-        roundName = 'Final';
-      } else if (currentRound.length <= 4) {
-        roundName = 'Semi-Final';
-      } else if (currentRound.length <= 8) {
-        roundName = 'Quarter-Final';
-      } else {
-        roundName = 'Round $roundNumber';
-      }
-
-      List<TeamModel> nextRound = [];
-      
-      for (int i = 0; i < currentRound.length; i += 2) {
-        if (i + 1 < currentRound.length) {
-          fixtures.add(TournamentFixture(
-            id: 'fixture_${fixtureId++}',
-            team1Id: currentRound[i].id,
-            team1Name: currentRound[i].name,
-            team2Id: currentRound[i + 1].id,
-            team2Name: currentRound[i + 1].name,
-            round: currentRound.length == 2 ? roundName : '$roundName ${(i ~/ 2) + 1}',
-            roundNumber: roundNumber,
-          ));
-          // Placeholder for winner - first team as placeholder
-          nextRound.add(currentRound[i]);
-        } else {
-          // Odd team gets bye
-          nextRound.add(currentRound[i]);
-        }
-      }
-      
-      currentRound = nextRound;
-      roundNumber++;
-      
-      // For preview, only show first round matches
-      if (roundNumber > 1 && currentRound.length > 1) break;
-    }
-
-    return fixtures;
-  }
-
-  List<TournamentFixture> _generateLeagueFixtures() {
-    List<TournamentFixture> fixtures = [];
-    int fixtureId = 0;
-    int roundNumber = 1;
-
-    // Round-robin: each team plays every other team once
-    for (int i = 0; i < _addedTeams.length; i++) {
-      for (int j = i + 1; j < _addedTeams.length; j++) {
-        fixtures.add(TournamentFixture(
-          id: 'fixture_${fixtureId++}',
-          team1Id: _addedTeams[i].id,
-          team1Name: _addedTeams[i].name,
-          team2Id: _addedTeams[j].id,
-          team2Name: _addedTeams[j].name,
-          round: 'Match ${fixtureId}',
-          roundNumber: roundNumber,
-        ));
-      }
-    }
-
-    return fixtures;
-  }
-
-  List<TournamentFixture> _generateGroupFixtures() {
-    List<TournamentFixture> fixtures = [];
-    int fixtureId = 0;
-
-    // Divide teams into groups (2 groups for 4+ teams)
-    int numGroups = (_addedTeams.length >= 4) ? 2 : 1;
-    int teamsPerGroup = (_addedTeams.length / numGroups).ceil();
-    
-    List<List<TeamModel>> groups = [];
-    for (int g = 0; g < numGroups; g++) {
-      int start = g * teamsPerGroup;
-      int end = (start + teamsPerGroup).clamp(0, _addedTeams.length);
-      if (start < _addedTeams.length) {
-        groups.add(_addedTeams.sublist(start, end));
-      }
-    }
-
-    // Generate group stage matches
-    for (int g = 0; g < groups.length; g++) {
-      String groupName = 'Group ${String.fromCharCode(65 + g)}'; // A, B, C...
-      List<TeamModel> groupTeams = groups[g];
-      
-      for (int i = 0; i < groupTeams.length; i++) {
-        for (int j = i + 1; j < groupTeams.length; j++) {
-          fixtures.add(TournamentFixture(
-            id: 'fixture_${fixtureId++}',
-            team1Id: groupTeams[i].id,
-            team1Name: groupTeams[i].name,
-            team2Id: groupTeams[j].id,
-            team2Name: groupTeams[j].name,
-            round: groupName,
-            roundNumber: 1,
-            groupName: groupName,
-          ));
-        }
-      }
-    }
-
-    // Add placeholder knockout matches (Semi-finals, Final)
-    if (numGroups >= 2) {
-      fixtures.add(TournamentFixture(
-        id: 'fixture_${fixtureId++}',
-        team1Id: 'TBD',
-        team1Name: 'Winner Group A',
-        team2Id: 'TBD',
-        team2Name: 'Runner-up Group B',
-        round: 'Semi-Final 1',
-        roundNumber: 2,
-      ));
-      fixtures.add(TournamentFixture(
-        id: 'fixture_${fixtureId++}',
-        team1Id: 'TBD',
-        team1Name: 'Winner Group B',
-        team2Id: 'TBD',
-        team2Name: 'Runner-up Group A',
-        round: 'Semi-Final 2',
-        roundNumber: 2,
-      ));
-      fixtures.add(TournamentFixture(
-        id: 'fixture_${fixtureId++}',
-        team1Id: 'TBD',
-        team1Name: 'Winner SF1',
-        team2Id: 'TBD',
-        team2Name: 'Winner SF2',
-        round: 'Final',
-        roundNumber: 3,
-      ));
-    }
-
-    return fixtures;
   }
 
   void _moveFixture(int oldIndex, int newIndex) {
@@ -780,6 +628,16 @@ class _CreateTournamentScreenState extends State<CreateTournamentScreen> {
                 ),
               ),
               SizedBox(width: 8.w),
+              if (_addedTeams.length >= 2)
+                TextButton.icon(
+                  onPressed: () => _generateFixtures(shuffle: false),
+                  icon: const Icon(Icons.account_tree_rounded, size: 18),
+                  label: const Text('Flowchart'),
+                  style: TextButton.styleFrom(
+                    foregroundColor: AppTheme.primaryOrange,
+                    padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 4.h),
+                  ),
+                ),
               Text(
                 'Max: ${_maxTeamsController.text}',
                 style: TextStyle(color: ThemeHelper.of(context).textSecondary),
@@ -907,13 +765,13 @@ class _CreateTournamentScreenState extends State<CreateTournamentScreen> {
                     ),
                     SizedBox(height: 32.h),
                      OutlinedButton.icon(
-                      onPressed: _generateFixtures,
-                      icon: Icon(Icons.auto_awesome),
-                      label: const Text('Auto-Generate Fixtures'),
+                      onPressed: () => _generateFixtures(),
+                      icon: Icon(Icons.account_tree_rounded),
+                      label: const Text('Generate Match Flowchart'),
                       style: OutlinedButton.styleFrom(
                         padding: EdgeInsets.symmetric(horizontal: 24.w, vertical: 12.h),
-                        side: BorderSide(color: Colors.blue),
-                        foregroundColor: Colors.blue,
+                        side: BorderSide(color: AppTheme.primaryOrange),
+                        foregroundColor: AppTheme.primaryOrange,
                       ),
                     ),
                   ],
@@ -924,15 +782,60 @@ class _CreateTournamentScreenState extends State<CreateTournamentScreen> {
         else ...[
           Padding(
             padding: EdgeInsets.symmetric(horizontal: 16.w),
-            child: Text(
-              'Drag to reorder matches',
-              style: TextStyle(color: ThemeHelper.of(context).textSecondary, fontSize: 12.sp),
+            child: Row(
+              children: [
+                SegmentedButton<bool>(
+                  showSelectedIcon: false,
+                  segments: const [
+                    ButtonSegment(
+                      value: true,
+                      icon: Icon(Icons.account_tree_rounded, size: 16),
+                      label: Text('Flowchart'),
+                    ),
+                    ButtonSegment(
+                      value: false,
+                      icon: Icon(Icons.view_list_rounded, size: 16),
+                      label: Text('List'),
+                    ),
+                  ],
+                  selected: {_showFlowchartPreview},
+                  onSelectionChanged: (sel) {
+                    setState(() => _showFlowchartPreview = sel.first);
+                  },
+                ),
+                const Spacer(),
+                TextButton.icon(
+                  onPressed: () => _generateFixtures(shuffle: true),
+                  icon: const Icon(Icons.shuffle_rounded, size: 16),
+                  label: const Text('Shuffle'),
+                ),
+              ],
             ),
           ),
-          SizedBox(height: 8.h),
+          SizedBox(height: 6.h),
+          if (!_showFlowchartPreview)
+            Padding(
+              padding: EdgeInsets.symmetric(horizontal: 16.w),
+              child: Text(
+                'Drag to reorder matches',
+                style: TextStyle(color: ThemeHelper.of(context).textSecondary, fontSize: 12.sp),
+              ),
+            ),
+          SizedBox(height: 6.h),
 
           Expanded(
-            child: ReorderableListView.builder(
+            child: _showFlowchartPreview
+                ? TournamentFlowchartView(
+                    tournamentName: _nameController.text.trim().isEmpty
+                        ? 'Tournament Flowchart'
+                        : _nameController.text.trim(),
+                    format: _format,
+                    teamsCount: _addedTeams.length,
+                    fixtures: _generatedFixtures,
+                    canManage: true,
+                    onRegenerateTap: () => _generateFixtures(shuffle: true),
+                  )
+                : ReorderableListView.builder(
               padding: EdgeInsets.symmetric(horizontal: 16.w),
               itemCount: _generatedFixtures.length,
               onReorder: _moveFixture,
@@ -1199,11 +1102,10 @@ class _CreateTournamentScreenState extends State<CreateTournamentScreen> {
 
   /// Generate initial points table for league/group tournaments
   List<TeamPoints> _generateInitialPointsTable() {
-    if (_format == 'knockout') return [];
-    
-    return _addedTeams.map((team) => TeamPoints(
-      teamId: team.id,
-      teamName: team.name,
-    )).toList();
+    return TournamentFixtureEngine.buildFixtures(
+      format: _format,
+      teams: _addedTeams,
+      startDate: _startDate,
+    ).pointsTable;
   }
 }

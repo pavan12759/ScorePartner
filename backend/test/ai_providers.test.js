@@ -1,7 +1,12 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { getGroqService, getOpenRouterService } = require('../services/ai/openAICompatService');
-const { getGeminiService, GeminiAIService } = require('../services/ai/geminiService');
+const {
+  getGeminiService,
+  GeminiAIService,
+  buildPerformerPosterPrompt,
+  stripBase64DataUrl,
+} = require('../services/ai/geminiService');
 const { routeRequest } = require('../services/ai/aiRouter');
 const { checkUsageLimit } = require('../services/ai/usageLimit');
 
@@ -291,5 +296,79 @@ test('newsService filters [Removed] entries, cleans content, and falls back to c
     } else {
       process.env.NEWS_API_KEY = originalKey;
     }
+  }
+});
+
+test('GeminiAIService.generatePerformerPoster strips data URL, retries on 404/429, and returns generated image', async () => {
+  const originalKey = process.env.GEMINI_API_KEY;
+  const originalImageModel = process.env.GEMINI_IMAGE_MODEL;
+  delete process.env.GEMINI_API_KEY;
+  delete process.env.GEMINI_IMAGE_MODEL;
+
+  try {
+    assert.equal(stripBase64DataUrl('data:image/jpeg;base64,ABC123 '), 'ABC123');
+    const prompt = buildPerformerPosterPrompt({
+      playerName: 'Virat Kohli',
+      teamName: 'Royal Challengers',
+      tournamentName: 'Champions Cup',
+      location: 'Bengaluru',
+      awardTitle: 'ORANGE CAP',
+      statText: '512 RUNS',
+      style: 'collectible_3d',
+      hasPhoto: true,
+    });
+    assert.match(prompt, /Virat Kohli/);
+    assert.match(prompt, /ORANGE CAP/);
+    assert.match(prompt, /512 RUNS/);
+
+    const attemptedModels = [];
+    let sentParts = null;
+    const service = new GeminiAIService();
+    service.client = {
+      models: {
+        generateContent: async ({ model, contents, config }) => {
+          attemptedModels.push(model);
+          sentParts = contents[0].parts;
+          assert.deepEqual(config.responseModalities, ['TEXT', 'IMAGE']);
+          if (model === 'gemini-2.5-flash-image') {
+            const err = new Error('429 RESOURCE_EXHAUSTED quota');
+            err.status = 429;
+            throw err;
+          }
+          return {
+            candidates: [{
+              content: {
+                parts: [
+                  { text: 'Poster ready' },
+                  { inlineData: { data: 'POSTER_PNG_BASE64', mimeType: 'image/png' } },
+                ],
+              },
+            }],
+          };
+        },
+      },
+    };
+
+    const result = await service.generatePerformerPoster({
+      playerName: 'Virat Kohli',
+      teamName: 'Royal Challengers',
+      tournamentName: 'Champions Cup',
+      awardTitle: 'ORANGE CAP',
+      statText: '512 RUNS',
+      style: 'collectible_3d',
+      imageBase64: 'data:image/png;base64,RAW_PHOTO_B64',
+      mimeType: 'image/png',
+    }, 'poster_test_user');
+
+    assert.deepEqual(attemptedModels, ['gemini-2.5-flash-image', 'gemini-3-pro-image-preview']);
+    assert.equal(sentParts[1].inlineData.data, 'RAW_PHOTO_B64');
+    assert.equal(result.imageBase64, 'POSTER_PNG_BASE64');
+    assert.equal(result.mimeType, 'image/png');
+    assert.equal(result.model, 'gemini-3-pro-image-preview');
+  } finally {
+    if (originalKey === undefined) delete process.env.GEMINI_API_KEY;
+    else process.env.GEMINI_API_KEY = originalKey;
+    if (originalImageModel === undefined) delete process.env.GEMINI_IMAGE_MODEL;
+    else process.env.GEMINI_IMAGE_MODEL = originalImageModel;
   }
 });

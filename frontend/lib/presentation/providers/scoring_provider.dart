@@ -8,6 +8,7 @@ import '../../data/services/commentary_service.dart';
 import '../../data/services/socket_service.dart';
 import '../../data/services/stats_service.dart';
 import '../../data/services/test_match_engine.dart';
+import '../../data/services/tournament_fixture_engine.dart';
 
 class ScoringProvider extends ChangeNotifier {
   late final FirebaseDataService _dataService = FirebaseDataService.instance;
@@ -2228,15 +2229,24 @@ class ScoringProvider extends ChangeNotifier {
         return;
       }
       
-      // 1. Update fixture status and scores
+      // 1. Update fixture status and scores, then advance knockout winners
       final isTestMatch = match.matchFormat == 'Test';
-      final updatedFixtures = tournament.fixtures.map((fixture) {
-        if (fixture.matchId == match.id) {
+      final rawUpdatedFixtures = tournament.fixtures.map((fixture) {
+        final directMatch = fixture.matchId == match.id;
+        final unlinkedPairMatch =
+            (fixture.matchId == null || fixture.matchId!.isEmpty) &&
+                fixture.status.toLowerCase() != 'completed' &&
+                ((fixture.team1Id == match.team1Id &&
+                        fixture.team2Id == match.team2Id) ||
+                    (fixture.team1Id == match.team2Id &&
+                        fixture.team2Id == match.team1Id));
+        if (directMatch || unlinkedPairMatch) {
           String formatScore(TeamScore score) {
             return '${score.runs}/${score.wickets} (${score.overs.toStringAsFixed(1)})';
           }
 
           return fixture.copyWith(
+            matchId: match.id,
             status: 'completed',
             winnerId: winnerTeamId,
             team1Score: isTestMatch
@@ -2249,6 +2259,12 @@ class ScoringProvider extends ChangeNotifier {
         }
         return fixture;
       }).toList();
+      final updatedFixtures =
+          TournamentFixtureEngine.resolveKnockoutProgression(
+        rawUpdatedFixtures,
+        liveMatchesById: {match.id: match},
+        pointsTable: tournament.pointsTable,
+      );
 
       // Prepare flattened per-match player aggregates (handles multi-innings Test matches cleanly)
       final Map<String, ({BatterStats stats, String teamId, String teamName})> aggregatedBatters = {};

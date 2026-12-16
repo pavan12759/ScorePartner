@@ -387,7 +387,102 @@ router.post('/:id/rollback-stats', auth, async (req, res) => {
     }
 });
 
+function upsertUmpireReviewList(existingReviews, review) {
+    const list = Array.isArray(existingReviews) ? [...existingReviews] : [];
+    const idx = list.findIndex(
+        (r) =>
+            r &&
+            ((r.id && r.id === review.id) ||
+                (r.umpireId === review.umpireId && r.reviewerId === review.reviewerId)),
+    );
+    if (idx !== -1) {
+        list[idx] = review;
+    } else {
+        list.unshift(review);
+    }
+    return list;
+}
+
 router.extractMatchPlayerStats = extractMatchPlayerStats;
+router.upsertUmpireReviewList = upsertUmpireReviewList;
+
+// @route   POST /api/matches/:id/umpire-review
+// @desc    Submit or update a player's 1-5 star review for a match umpire
+// @access  Private
+router.post(
+    '/:id/umpire-review',
+    auth,
+    [
+        body('umpireId').isString().trim().notEmpty(),
+        body('rating').isInt({ min: 1, max: 5 }),
+        body('comment').optional().isString().trim().isLength({ max: 300 }),
+    ],
+    validate,
+    async (req, res) => {
+        try {
+            const matchRef = db.collection('matches').doc(req.params.id);
+            const matchDoc = await matchRef.get();
+            if (!matchDoc.exists) {
+                return res.status(404).json({ error: 'Match not found' });
+            }
+
+            const matchData = matchDoc.data() || {};
+            const umpires = Array.isArray(matchData.umpires) ? matchData.umpires : [];
+            const umpireId = String(req.body.umpireId).trim();
+            const matchedUmpire = umpires.find(
+                (u) => u && (u.userId === umpireId || u.spPId === umpireId),
+            );
+            if (!matchedUmpire) {
+                return res.status(404).json({ error: 'Umpire not assigned to this match' });
+            }
+
+            const targetUmpireId = matchedUmpire.userId || umpireId;
+            if (targetUmpireId === req.user.uid) {
+                return res.status(400).json({ error: 'Umpires cannot review themselves' });
+            }
+
+            let reviewerName = req.user.name || '';
+            try {
+                const userDoc = await db.collection('users').doc(req.user.uid).get();
+                if (userDoc.exists && userDoc.data()?.name) {
+                    reviewerName = userDoc.data().name;
+                }
+            } catch (_) {}
+
+            const reviewId = `${targetUmpireId}__${req.user.uid}`;
+            const review = {
+                id: reviewId,
+                umpireId: targetUmpireId,
+                reviewerId: req.user.uid,
+                reviewerName: reviewerName || 'Player',
+                rating: Number(req.body.rating),
+                comment: String(req.body.comment || '').trim(),
+                createdAt: new Date().toISOString(),
+            };
+
+            const updatedReviews = upsertUmpireReviewList(matchData.umpireReviews, review);
+            const batch = db.batch();
+            batch.update(matchRef, {
+                umpireReviews: updatedReviews,
+                updatedAt: new Date(),
+            });
+            batch.set(
+                matchRef.collection('umpireReviews').doc(reviewId),
+                review,
+            );
+            await batch.commit();
+
+            res.json({
+                message: 'Umpire review saved',
+                review,
+                umpireReviews: updatedReviews,
+            });
+        } catch (error) {
+            console.error('Umpire review error:', error);
+            res.status(500).json({ error: 'Failed to save umpire review' });
+        }
+    },
+);
 
 // @route   DELETE /api/matches/:id
 // @desc    Delete match

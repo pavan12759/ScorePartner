@@ -34,9 +34,11 @@ class ApiService {
       return [_workingBaseUrl!];
     }
 
-    // On web, use the configured URL (defaults to localhost)
+    // On web, try the local host first when running locally, then prod fallback
     if (kIsWeb) {
-      return [_baseUrl];
+      return _baseUrl == AppConstants.prodApiBaseUrl
+          ? [_baseUrl]
+          : [_baseUrl, AppConstants.prodApiBaseUrl];
     }
 
     // On mobile devices, try localhost (adb reverse / iOS sim), LAN IP, and emulator
@@ -79,18 +81,18 @@ class ApiService {
       'Content-Type': 'application/json',
     };
 
-    final firebaseUser = FirebaseAuth.instance.currentUser;
-    if (firebaseUser != null) {
-      try {
+    try {
+      final firebaseUser = FirebaseAuth.instance.currentUser;
+      if (firebaseUser != null) {
         final idToken = await firebaseUser.getIdToken(forceRefresh);
         if (idToken != null && idToken.isNotEmpty) {
           _authToken = idToken;
           headers['Authorization'] = 'Bearer $idToken';
           return headers;
         }
-      } catch (e) {
-        debugPrint('⚠️ Failed to get Firebase ID token: $e');
       }
+    } catch (e) {
+      debugPrint('⚠️ Failed to get Firebase ID token: $e');
     }
 
     if (_authToken != null) {
@@ -139,7 +141,7 @@ class ApiService {
     final hadCachedUrl = _workingBaseUrl != null;
     var candidates = _candidateBaseUrls;
 
-    if (!hadCachedUrl && !kIsWeb && candidates.length > 1) {
+    if (!hadCachedUrl && candidates.length > 1) {
       final discovered = await _discoverWorkingBaseUrl(candidates);
       if (discovered == null) {
         if (!candidates.contains(AppConstants.prodApiBaseUrl)) {
@@ -625,6 +627,24 @@ class ApiService {
   Future<Map<String, dynamic>> lookupPlayer(String query) async {
     final encoded = Uri.encodeComponent(query);
     return get('/users/lookup?q=$encoded');
+  }
+
+  /// Submit or update a player's 1-5 star review for a match umpire
+  Future<Map<String, dynamic>> submitUmpireReview(
+    String matchId, {
+    required String umpireId,
+    required int rating,
+    String comment = '',
+  }) async {
+    return post(
+      '/matches/$matchId/umpire-review',
+      {
+        'umpireId': umpireId,
+        'rating': rating,
+        if (comment.trim().isNotEmpty) 'comment': comment.trim(),
+      },
+      retries: 0,
+    );
   }
 }
 

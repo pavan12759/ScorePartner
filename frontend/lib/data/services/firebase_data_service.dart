@@ -20,6 +20,7 @@ import 'api_service.dart';
 import 'notification_service.dart';
 import 'match_stats_calculator.dart';
 import 'test_match_engine.dart';
+import 'tournament_fixture_engine.dart';
 import '../../core/constants/app_constants.dart';
 import '../../core/utils/deep_link_parser.dart';
 import '../../core/utils/location_utils.dart';
@@ -1932,6 +1933,209 @@ class FirebaseDataService {
     }
   }
 
+  /// Assign or update umpires for a match
+  Future<bool> updateMatchUmpires(
+    String matchId,
+    List<MatchUmpire> umpires,
+  ) async {
+    return updateMatch(matchId, {
+      'needsUmpire': umpires.isNotEmpty,
+      'umpires': umpires.map((u) => u.toMap()).toList(),
+      'umpireIds': umpires
+          .map((u) => u.userId)
+          .where((id) => id.isNotEmpty)
+          .toSet()
+          .toList(),
+    });
+  }
+
+  /// Fetch matches officiated by an umpire (by UID or SP-P ID) with merged
+  /// subcollection star reviews.
+  Future<List<MatchModel>> getMatchesForUmpire({
+    required String userId,
+    String spPId = '',
+  }) async {
+    final Map<String, MatchModel> matchesById = {};
+
+    try {
+      if (userId.isNotEmpty) {
+        final indexedSnap = await _db
+            .collection(matchesCollection)
+            .where('umpireIds', arrayContains: userId)
+            .get();
+        for (final doc in indexedSnap.docs) {
+          matchesById[doc.id] = MatchModel.fromMap({...doc.data(), 'id': doc.id});
+        }
+      }
+    } catch (e) {
+      debugPrint('⚠️ Indexed umpire match query warning: $e');
+    }
+
+    try {
+      final fallbackSnap = await _db
+          .collection(matchesCollection)
+          .where('needsUmpire', isEqualTo: true)
+          .limit(100)
+          .get();
+      final upperSpp = spPId.trim().toUpperCase();
+      for (final doc in fallbackSnap.docs) {
+        if (matchesById.containsKey(doc.id)) continue;
+        final m = MatchModel.fromMap({...doc.data(), 'id': doc.id});
+        final matchesUmpire = m.umpires.any(
+          (u) =>
+              (userId.isNotEmpty && u.userId == userId) ||
+              (upperSpp.isNotEmpty && u.spPId.toUpperCase() == upperSpp),
+        );
+        if (matchesUmpire) {
+          matchesById[doc.id] = m;
+        }
+      }
+    } catch (e) {
+      debugPrint('⚠️ Fallback umpire match query warning: $e');
+    }
+
+    final list = matchesById.values.toList()
+      ..sort((a, b) => b.scheduledDate.compareTo(a.scheduledDate));
+
+    // Merge live subcollection reviews for recent matches in parallel
+    final enriched = await Future.wait(list.take(25).map((m) async {
+      try {
+        final revSnap = await _db
+            .collection(matchesCollection)
+            .doc(m.id)
+            .collection('umpireReviews')
+            .get();
+        if (revSnap.docs.isEmpty) return m;
+        final subReviews = revSnap.docs
+            .map((d) => MatchUmpireReview.fromMap({...d.data(), 'id': d.id}))
+            .toList();
+        return m.copyWith(
+          umpireReviews:
+              MatchModel.mergeUmpireReviews(m.umpireReviews, subReviews),
+        );
+      } catch (_) {
+        return m;
+      }
+    }));
+
+    if (list.length > 25) {
+      return [...enriched, ...list.skip(25)];
+    }
+    return enriched;
+  }
+
+  /// Stream real-time player reviews for a match's umpires
+  Stream<List<MatchUmpireReview>> streamMatchUmpireReviews(String matchId) {
+    return _db
+        .collection(matchesCollection)
+        .doc(matchId)
+        .collection('umpireReviews')
+        .snapshots()
+        .map((snap) {
+      final list = snap.docs
+          .map((doc) =>
+              MatchUmpireReview.fromMap({...doc.data(), 'id': doc.id}))
+          .toList();
+      list.sort((a, b) => b.createdAt.compareTo(a.createdAt));
+      return list;
+    });
+  }
+
+  /// Submit or update a player's star review (1-5) for an umpire on a match.
+  /// Tries the Admin-SDK backend route first (so any signed-in player can rate
+  /// an umpire reliably), and falls back to Firestore subcollection if offline.
+  Future<MatchUmpireReview> submitUmpireReview({
+    required String matchId,
+    required String umpireId,
+    required String reviewerId,
+    required String reviewerName,
+    required int rating,
+    String comment = '',
+  }) async {
+    if (umpireId == reviewerId) {
+      throw Exception('Umpires cannot review themselves');
+    }
+    final cleanRating = rating.clamp(1, 5);
+    final cleanComment = comment.trim();
+
+    try {
+      final response = await ApiService.instance.submitUmpireReview(
+        matchId,
+        umpireId: umpireId,
+        rating: cleanRating,
+        comment: cleanComment,
+      );
+      if (response['review'] is Map<String, dynamic>) {
+        return MatchUmpireReview.fromMap(
+          response['review'] as Map<String, dynamic>,
+        );
+      }
+    } on ApiException catch (e) {
+      final status = e.statusCode;
+      if (status != null && status >= 400 && status < 500 && status != 404) {
+        throw Exception(e.message);
+      }
+      debugPrint('⚠️ Backend umpire review unavailable, using Firestore fallback: $e');
+    } catch (e) {
+      debugPrint('⚠️ Backend umpire review fallback: $e');
+    }
+
+    final reviewId = '${umpireId}__$reviewerId';
+    final review = MatchUmpireReview(
+      id: reviewId,
+      umpireId: umpireId,
+      reviewerId: reviewerId,
+      reviewerName: reviewerName.trim().isNotEmpty ? reviewerName.trim() : 'Player',
+      rating: cleanRating,
+      comment: cleanComment,
+      createdAt: DateTime.now(),
+    );
+
+    final matchRef = _db.collection(matchesCollection).doc(matchId);
+    bool savedAnywhere = false;
+    Object? lastFallbackError;
+
+    try {
+      await matchRef
+          .collection('umpireReviews')
+          .doc(reviewId)
+          .set(review.toMap(), SetOptions(merge: true));
+      savedAnywhere = true;
+    } catch (e) {
+      lastFallbackError = e;
+    }
+
+    // Sync to match document array (works immediately for creators/admins/scorers
+    // even if subcollection rules are not yet deployed, and keeps match doc live).
+    try {
+      final doc = await matchRef.get();
+      if (doc.exists) {
+        final existing = (doc.data()?['umpireReviews'] as List<dynamic>?)
+                ?.map((e) =>
+                    MatchUmpireReview.fromMap(e as Map<String, dynamic>))
+                .toList() ??
+            <MatchUmpireReview>[];
+        final merged = MatchModel.mergeUmpireReviews(existing, [review]);
+        await matchRef.update({
+          'umpireReviews': merged.map((r) => r.toMap()).toList(),
+          'updatedAt': FieldValue.serverTimestamp(),
+        });
+        savedAnywhere = true;
+      }
+    } catch (e) {
+      lastFallbackError ??= e;
+    }
+
+    if (!savedAnywhere) {
+      throw Exception(
+        lastFallbackError ??
+            'Backend server is offline and Firestore rules blocked direct review write. Start backend or deploy firestore.rules.',
+      );
+    }
+
+    return review;
+  }
+
   /// Coordinates match deletion via the backend Admin SDK first (which atomically
   /// handles authorization, completed-match stats rollback, and document delete),
   /// then updates derived team/tournament stats and cleans up Storage assets.
@@ -2114,17 +2318,17 @@ class FirebaseDataService {
         bool isTeam1Winner = false;
         bool isTeam2Winner = false;
 
-        if (winnerName != null) {
-          final lowerWinner = winnerName.toLowerCase();
-          if (winnerName == match.team1Name || match.winnerTeamId == t1) {
-            isTeam1Winner = true;
-          } else if (winnerName == match.team2Name || match.winnerTeamId == t2) {
-            isTeam2Winner = true;
-          } else if (lowerWinner.contains('tie')) {
-            isTie = true;
-          } else if (lowerWinner.contains('draw')) {
-            isDraw = true;
-          }
+        final lowerWinner = winnerName?.toLowerCase();
+        if (match.winnerTeamId == t1 ||
+            (winnerName != null && winnerName == match.team1Name)) {
+          isTeam1Winner = true;
+        } else if (match.winnerTeamId == t2 ||
+            (winnerName != null && winnerName == match.team2Name)) {
+          isTeam2Winner = true;
+        } else if (lowerWinner != null && lowerWinner.contains('tie')) {
+          isTie = true;
+        } else if (lowerWinner != null && lowerWinner.contains('draw')) {
+          isDraw = true;
         }
 
         if (isTeam1Winner) {
@@ -2217,12 +2421,30 @@ class FirebaseDataService {
         teamStats[teamId] = team.copyWith(nrr: nrr);
       }
       
-      // 3. Update Tournament Document
-      final pointsTable = teamStats.values.map((tp) => tp.toMap()).toList();
-      
-      await _db.collection(tournamentsCollection).doc(tournamentId).update({
-        'pointsTable': pointsTable,
-      });
+      // 3. Update Tournament Document (standings + auto-advance qualifiers/winners)
+      final pointsEntries = teamStats.values.toList();
+      final pointsTable = pointsEntries.map((tp) => tp.toMap()).toList();
+      final updatePayload = <String, dynamic>{'pointsTable': pointsTable};
+
+      if (fixturesList.isNotEmpty) {
+        final parsedFixtures = fixturesList
+            .whereType<Map>()
+            .map((m) => TournamentFixture.fromMap(Map<String, dynamic>.from(m)))
+            .toList();
+        final resolvedFixtures =
+            TournamentFixtureEngine.resolveKnockoutProgression(
+          parsedFixtures,
+          liveMatchesById: {for (final m in completedMatches) m.id: m},
+          pointsTable: pointsEntries,
+        );
+        updatePayload['fixtures'] =
+            resolvedFixtures.map((f) => f.toMap()).toList();
+      }
+
+      await _db
+          .collection(tournamentsCollection)
+          .doc(tournamentId)
+          .update(updatePayload);
       
       debugPrint('✅ Tournament standings updated');
       
@@ -2654,45 +2876,32 @@ class FirebaseDataService {
     }
   }
 
-  /// Generate tournament fixtures based on format
+  /// Generate tournament fixtures based on format ('knockout', 'group', 'league')
   Future<List<TournamentFixture>> generateFixtures({
     required String tournamentId,
     required String format,
     required List<TeamModel> teams,
     DateTime? startDate,
+    bool shuffle = false,
   }) async {
     try {
-      debugPrint('🏏 Generating fixtures for tournament: $tournamentId, format: $format');
-      
-      List<TournamentFixture> fixtures = [];
-      final effectiveStartDate = startDate ?? DateTime.now();
-      int fixtureIndex = 0;
-      
-      if (format == 'knockout') {
-        // Knockout/Elimination format
-        fixtures = _generateKnockoutFixtures(teams, effectiveStartDate, fixtureIndex);
-      } else {
-        // League/Round-Robin format (default)
-        fixtures = _generateRoundRobinFixtures(teams, effectiveStartDate, fixtureIndex);
-      }
-      
-      // Initialize points table for league format
-      List<TeamPoints> pointsTable = [];
-      if (format != 'knockout') {
-        pointsTable = teams.map((team) => TeamPoints(
-          teamId: team.id,
-          teamName: team.name,
-        )).toList();
-      }
-      
+      debugPrint('🏏 Generating fixtures for tournament: $tournamentId, format: $format, shuffle: $shuffle');
+
+      final result = TournamentFixtureEngine.buildFixtures(
+        format: format,
+        teams: teams,
+        startDate: startDate ?? DateTime.now(),
+        shuffle: shuffle,
+      );
+
       // Save to Firestore
       await _db.collection(tournamentsCollection).doc(tournamentId).update({
-        'fixtures': fixtures.map((f) => f.toMap()).toList(),
-        'pointsTable': pointsTable.map((p) => p.toMap()).toList(),
+        'fixtures': result.fixtures.map((f) => f.toMap()).toList(),
+        'pointsTable': result.pointsTable.map((p) => p.toMap()).toList(),
       });
-      
-      debugPrint('✅ Generated ${fixtures.length} fixtures');
-      return fixtures;
+
+      debugPrint('✅ Generated ${result.fixtures.length} fixtures');
+      return result.fixtures;
     } catch (e) {
       debugPrint('❌ Error generating fixtures: $e');
       return [];
@@ -2764,113 +2973,6 @@ class FirebaseDataService {
     }
   }
 
-  /// Generate round-robin fixtures (each team plays every other team once)
-  List<TournamentFixture> _generateRoundRobinFixtures(
-    List<TeamModel> teams,
-    DateTime startDate,
-    int startIndex,
-  ) {
-    List<TournamentFixture> fixtures = [];
-    int fixtureIndex = startIndex;
-    int matchDay = 0;
-    
-    // Round-robin: each team plays every other team once
-    for (int i = 0; i < teams.length; i++) {
-      for (int j = i + 1; j < teams.length; j++) {
-        fixtures.add(TournamentFixture(
-          id: 'fixture_${fixtureIndex++}',
-          team1Id: teams[i].id,
-          team1Name: teams[i].name,
-          team2Id: teams[j].id,
-          team2Name: teams[j].name,
-          round: 'League Match ${fixtures.length + 1}',
-          roundNumber: 1,
-          scheduledDate: startDate.add(Duration(days: matchDay)),
-          status: 'scheduled',
-        ));
-        matchDay++; // One match per day
-      }
-    }
-    
-    return fixtures;
-  }
-
-  /// Generate knockout bracket fixtures
-  List<TournamentFixture> _generateKnockoutFixtures(
-    List<TeamModel> teams,
-    DateTime startDate,
-    int startIndex,
-  ) {
-    List<TournamentFixture> fixtures = [];
-    int fixtureIndex = startIndex;
-    
-    // Calculate bracket rounds
-    int numTeams = teams.length;
-    int round = 1;
-    String roundName = _getKnockoutRoundName(numTeams);
-    
-    // First round matches
-    for (int i = 0; i < numTeams; i += 2) {
-      if (i + 1 < numTeams) {
-        fixtures.add(TournamentFixture(
-          id: 'fixture_${fixtureIndex++}',
-          team1Id: teams[i].id,
-          team1Name: teams[i].name,
-          team2Id: teams[i + 1].id,
-          team2Name: teams[i + 1].name,
-          round: roundName,
-          roundNumber: round,
-          scheduledDate: startDate.add(Duration(days: round - 1)),
-          status: 'scheduled',
-        ));
-      }
-    }
-    
-    // Add placeholder fixtures for subsequent rounds
-    int remainingTeams = (numTeams / 2).ceil();
-    int dayOffset = 1;
-    
-    while (remainingTeams > 1) {
-      round++;
-      roundName = _getKnockoutRoundName(remainingTeams);
-      int matchesInRound = (remainingTeams / 2).ceil();
-      
-      for (int i = 0; i < matchesInRound; i++) {
-        fixtures.add(TournamentFixture(
-          id: 'fixture_${fixtureIndex++}',
-          team1Id: 'TBD',
-          team1Name: 'Winner Match ${(i * 2) + 1}',
-          team2Id: 'TBD',
-          team2Name: 'Winner Match ${(i * 2) + 2}',
-          round: roundName,
-          roundNumber: round,
-          scheduledDate: startDate.add(Duration(days: dayOffset)),
-          status: 'pending',
-        ));
-      }
-      
-      remainingTeams = matchesInRound;
-      dayOffset++;
-    }
-    
-    return fixtures;
-  }
-
-  String _getKnockoutRoundName(int teamsRemaining) {
-    switch (teamsRemaining) {
-      case 2:
-        return 'Final';
-      case 4:
-        return 'Semi-Final';
-      case 8:
-        return 'Quarter-Final';
-      default:
-        return 'Round of $teamsRemaining';
-    }
-  }
-
-
-
   /// Stream tournament updates
   Stream<TournamentModel?> streamTournament(String tournamentId) {
     return _db.collection(tournamentsCollection).doc(tournamentId).snapshots().map((doc) {
@@ -2879,6 +2981,115 @@ class FirebaseDataService {
       }
       return null;
     });
+  }
+
+  /// Upload and save a performer award poster onto the tournament document.
+  /// Prefers Firebase Storage to keep the Firestore document lightweight,
+  /// and falls back to a resized inline PNG data URL within safe size bounds.
+  Future<TournamentPerformerPoster> saveTournamentPerformerPoster(
+    String tournamentId,
+    TournamentPerformerPoster poster,
+    Uint8List posterBytes,
+  ) async {
+    String imageUrl = '';
+    try {
+      final ref = FirebaseStorage.instance
+          .ref()
+          .child('tournaments/$tournamentId/posters/${poster.id}.png');
+      await ref
+          .putData(
+            posterBytes,
+            SettableMetadata(contentType: 'image/png'),
+          )
+          .timeout(const Duration(seconds: 15));
+      imageUrl = await ref.getDownloadURL().timeout(const Duration(seconds: 10));
+    } catch (storageErr) {
+      debugPrint('⚠️ Poster Storage upload failed, using inline fallback: $storageErr');
+      Uint8List compactBytes = posterBytes;
+      for (final targetWidth in [400, 280]) {
+        try {
+          final codec = await ui.instantiateImageCodec(
+            posterBytes,
+            targetWidth: targetWidth,
+          );
+          final frame = await codec.getNextFrame();
+          final data = await frame.image.toByteData(format: ui.ImageByteFormat.png);
+          if (data != null) {
+            compactBytes = data.buffer.asUint8List();
+            if (compactBytes.length <= 260000) break;
+          }
+        } catch (_) {}
+      }
+      imageUrl = 'data:image/png;base64,${base64Encode(compactBytes)}';
+    }
+
+    final docRef = _db.collection(tournamentsCollection).doc(tournamentId);
+    final doc = await docRef.get();
+    final existing = doc.exists
+        ? ((doc.data()?['performerPosters'] as List<dynamic>?)
+                ?.map((e) => TournamentPerformerPoster.fromMap(
+                    e as Map<String, dynamic>))
+                .toList() ??
+            <TournamentPerformerPoster>[])
+        : <TournamentPerformerPoster>[];
+
+    final savedPoster = poster.copyWith(imageUrl: imageUrl);
+    final updated = [
+      savedPoster,
+      ...existing.where((p) => p.id != savedPoster.id),
+    ];
+
+    final serialized = updated.map((p) => p.toMap()).toList();
+    if (jsonEncode(serialized).length > 750000) {
+      throw Exception(
+        'Too many inline posters saved — delete an older poster first.',
+      );
+    }
+
+    await docRef.update({'performerPosters': serialized});
+    return savedPoster;
+  }
+
+  /// Remove a saved performer poster from a tournament (and Storage if hosted).
+  Future<bool> deleteTournamentPerformerPoster(
+    String tournamentId,
+    String posterId,
+  ) async {
+    try {
+      final docRef = _db.collection(tournamentsCollection).doc(tournamentId);
+      final doc = await docRef.get();
+      if (!doc.exists) return false;
+
+      final existing = (doc.data()?['performerPosters'] as List<dynamic>?)
+              ?.map((e) =>
+                  TournamentPerformerPoster.fromMap(e as Map<String, dynamic>))
+              .toList() ??
+          <TournamentPerformerPoster>[];
+
+      TournamentPerformerPoster? removed;
+      final remaining = <TournamentPerformerPoster>[];
+      for (final p in existing) {
+        if (p.id == posterId) {
+          removed = p;
+        } else {
+          remaining.add(p);
+        }
+      }
+
+      await docRef.update({
+        'performerPosters': remaining.map((p) => p.toMap()).toList(),
+      });
+
+      if (removed != null && removed.imageUrl.startsWith('https://')) {
+        try {
+          await FirebaseStorage.instance.refFromURL(removed.imageUrl).delete();
+        } catch (_) {}
+      }
+      return true;
+    } catch (e) {
+      debugPrint('❌ Error deleting performer poster: $e');
+      return false;
+    }
   }
 
   // ==================== FOLLOW SYSTEM ====================

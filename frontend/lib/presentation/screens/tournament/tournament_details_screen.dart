@@ -6,15 +6,13 @@ import '../../../core/constants/app_constants.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/deep_link_parser.dart';
 import '../../../data/models/team_model.dart';
-import '../../widgets/cinematic_poster_creator_dialog.dart';
-import '../../widgets/cinematic_poster_card.dart';
 import '../../widgets/tournament_banner_generator.dart';
+import '../../widgets/tournament/tournament_flowchart_view.dart';
+import '../../widgets/tournament/tournament_badges_posters_tab.dart';
 import '../../widgets/team_logo_widget.dart';
 import '../teams/team_details_screen.dart';
-import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:image_picker/image_picker.dart';
-import 'dart:io';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
@@ -24,6 +22,7 @@ import '../../../data/models/match_model.dart';
 import '../../../data/services/firebase_data_service.dart';
 import '../../../data/services/player_search_service.dart';
 import '../../../data/services/test_match_engine.dart';
+import '../../../data/services/tournament_fixture_engine.dart';
 import '../../providers/auth_provider.dart';
 import '../matches/live_scoring_screen.dart';
 import '../matches/match_detail_screen.dart';
@@ -57,10 +56,10 @@ class _TournamentDetailsScreenState extends State<TournamentDetailsScreen>
   bool _isLoadingTeams = true;
   late TournamentModel _tournament;
   
-  String _activeGalleryFilter = 'all';
   String _teamsSearchQuery = '';
   String _selectedGroupFilter = 'All';
   String? _expandedTeamPointsId;
+  bool _showFixturesFlowchart = false;
 
   @override
   void initState() {
@@ -108,7 +107,10 @@ class _TournamentDetailsScreenState extends State<TournamentDetailsScreen>
     }
   }
 
-  Future<void> _generateFixtures() async {
+  Future<void> _generateFixtures({
+    bool shuffle = false,
+    bool openFlowchart = true,
+  }) async {
     // Show loading dialog
     showDialog(
       context: context,
@@ -122,7 +124,7 @@ class _TournamentDetailsScreenState extends State<TournamentDetailsScreen>
               children: [
                 CircularProgressIndicator(color: AppTheme.primaryOrange),
                 SizedBox(height: 16.h),
-                Text('Generating fixtures...'),
+                const Text('Generating match flowchart...'),
               ],
             ),
           ),
@@ -131,19 +133,50 @@ class _TournamentDetailsScreenState extends State<TournamentDetailsScreen>
     );
     
     try {
-      // Get team models
-      final teams = _teamsMap.values.toList();
-      
+      // Refresh tournament + teams so recently added teams are always included
+      final latestTournament =
+          await FirebaseDataService.instance.getTournamentById(_tournament.id) ??
+              _tournament;
+      final teams = <TeamModel>[];
+      final refreshedTeamsMap = Map<String, TeamModel>.from(_teamsMap);
+      for (final teamId in latestTournament.registeredTeamIds) {
+        final existing = refreshedTeamsMap[teamId];
+        if (existing != null) {
+          teams.add(existing);
+        } else {
+          final fetched = await FirebaseDataService.instance.getTeamById(teamId);
+          if (fetched != null) {
+            refreshedTeamsMap[teamId] = fetched;
+            teams.add(fetched);
+          }
+        }
+      }
+
+      if (teams.length < 2) {
+        if (mounted) {
+          Navigator.pop(context);
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Add at least 2 teams before generating flowchart'),
+              backgroundColor: Colors.orange,
+            ),
+          );
+        }
+        return;
+      }
+
       // Generate fixtures
       final fixtures = await FirebaseDataService.instance.generateFixtures(
-        tournamentId: _tournament.id,
-        format: _tournament.format,
+        tournamentId: latestTournament.id,
+        format: latestTournament.format,
         teams: teams,
-        startDate: _tournament.startDate,
+        startDate: latestTournament.startDate,
+        shuffle: shuffle,
       );
       
       // Reload tournament data
-      final updatedTournament = await FirebaseDataService.instance.getTournament(_tournament.id);
+      final updatedTournament =
+          await FirebaseDataService.instance.getTournamentById(_tournament.id);
       
       if (mounted) {
         Navigator.pop(context); // Close loading dialog
@@ -151,11 +184,18 @@ class _TournamentDetailsScreenState extends State<TournamentDetailsScreen>
         if (updatedTournament != null) {
           setState(() {
             _tournament = updatedTournament;
+            _teamsMap = refreshedTeamsMap;
+            _showFixturesFlowchart = openFlowchart;
           });
+          if (openFlowchart && _tabController.index != 1) {
+            _tabController.animateTo(1);
+          }
           
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
-              content: Text('✅ Generated ${fixtures.length} fixtures'),
+              content: Text(
+                '✅ Generated ${fixtures.length} matches for ${updatedTournament.format.toUpperCase()} flowchart',
+              ),
               backgroundColor: Colors.green,
             ),
           );
@@ -172,6 +212,147 @@ class _TournamentDetailsScreenState extends State<TournamentDetailsScreen>
         );
       }
     }
+  }
+
+  void _showGenerateFlowchartSheet() {
+    final hasActiveMatches = _tournament.fixtures.any((f) {
+      final st = f.status.toLowerCase();
+      return st == 'live' || st == 'completed' || st == 'finished';
+    });
+
+    showModalBottomSheet(
+      context: context,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20.r)),
+      ),
+      builder: (sheetCtx) {
+        final th = ThemeHelper.of(sheetCtx);
+        return SafeArea(
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(20.w, 16.h, 20.w, 20.h),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Container(
+                      padding: EdgeInsets.all(8.w),
+                      decoration: BoxDecoration(
+                        color: AppTheme.primaryOrange.withValues(alpha: 0.14),
+                        borderRadius: BorderRadius.circular(10.r),
+                      ),
+                      child: const Icon(
+                        Icons.account_tree_rounded,
+                        color: AppTheme.primaryOrange,
+                      ),
+                    ),
+                    SizedBox(width: 12.w),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Generate Team Match Flowchart',
+                            style: TextStyle(
+                              fontSize: 16.sp,
+                              fontWeight: FontWeight.w800,
+                              color: th.textPrimary,
+                            ),
+                          ),
+                          Text(
+                            '${_tournament.registeredTeamIds.length} Teams • ${_tournament.format.toUpperCase()} format',
+                            style: TextStyle(
+                              fontSize: 12.sp,
+                              color: th.textSecondary,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                if (hasActiveMatches) ...[
+                  SizedBox(height: 12.h),
+                  Container(
+                    padding: EdgeInsets.all(10.w),
+                    decoration: BoxDecoration(
+                      color: Colors.amber.withValues(alpha: 0.14),
+                      borderRadius: BorderRadius.circular(10.r),
+                      border: Border.all(
+                        color: Colors.amber.withValues(alpha: 0.4),
+                      ),
+                    ),
+                    child: Row(
+                      children: [
+                        const Icon(
+                          Icons.warning_amber_rounded,
+                          color: Colors.amber,
+                          size: 18,
+                        ),
+                        SizedBox(width: 8.w),
+                        Expanded(
+                          child: Text(
+                            'Regenerating will replace existing tournament fixtures.',
+                            style: TextStyle(
+                              fontSize: 12.sp,
+                              color: th.isDark
+                                  ? Colors.amber[200]
+                                  : Colors.amber[900],
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+                SizedBox(height: 16.h),
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: () {
+                          Navigator.pop(sheetCtx);
+                          _generateFixtures(shuffle: false, openFlowchart: true);
+                        },
+                        icon: const Icon(Icons.format_list_numbered_rounded),
+                        label: const Text('Keep Order'),
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: th.textPrimary,
+                          padding: EdgeInsets.symmetric(vertical: 13.h),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12.r),
+                          ),
+                        ),
+                      ),
+                    ),
+                    SizedBox(width: 12.w),
+                    Expanded(
+                      child: ElevatedButton.icon(
+                        onPressed: () {
+                          Navigator.pop(sheetCtx);
+                          _generateFixtures(shuffle: true, openFlowchart: true);
+                        },
+                        icon: const Icon(Icons.shuffle_rounded),
+                        label: const Text('Shuffle Draw'),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: AppTheme.primaryOrange,
+                          foregroundColor: Colors.white,
+                          padding: EdgeInsets.symmetric(vertical: 13.h),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12.r),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
   }
 
   void _shareViaApps() {
@@ -198,110 +379,205 @@ ${AppConstants.tournamentUrl(t.id)}
     final descriptionController = TextEditingController(text: _tournament.description);
     final entryFeeController = TextEditingController(text: _tournament.entryFee.toStringAsFixed(0));
     final prizePoolController = TextEditingController(text: _tournament.prizePool.toStringAsFixed(0));
+    DateTime startDate = _tournament.startDate;
+    DateTime endDate = _tournament.endDate;
 
     showDialog(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Edit Tournament'),
-        content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: nameController,
-                decoration: const InputDecoration(
-                  labelText: 'Tournament Name',
-                  prefixIcon: Icon(Icons.emoji_events, color: AppTheme.primaryOrange),
-                  border: OutlineInputBorder(),
-                ),
+      builder: (dialogCtx) => StatefulBuilder(
+        builder: (dialogCtx, setDialogState) {
+          final th = ThemeHelper.of(dialogCtx);
+          return AlertDialog(
+            title: const Text('Edit Tournament'),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextField(
+                    controller: nameController,
+                    decoration: const InputDecoration(
+                      labelText: 'Tournament Name',
+                      prefixIcon: Icon(Icons.emoji_events, color: AppTheme.primaryOrange),
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                  SizedBox(height: 12.h),
+                  TextField(
+                    controller: locationController,
+                    decoration: const InputDecoration(
+                      labelText: 'Location',
+                      prefixIcon: Icon(Icons.location_on, color: AppTheme.primaryOrange),
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                  SizedBox(height: 12.h),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(8.r),
+                          onTap: () async {
+                            final picked = await showDatePicker(
+                              context: dialogCtx,
+                              initialDate: startDate,
+                              firstDate: DateTime(2020),
+                              lastDate: DateTime(2100),
+                            );
+                            if (picked != null) {
+                              setDialogState(() {
+                                startDate = picked;
+                                if (endDate.isBefore(startDate)) {
+                                  endDate = startDate;
+                                }
+                              });
+                            }
+                          },
+                          child: InputDecorator(
+                            decoration: const InputDecoration(
+                              labelText: 'Start Date',
+                              prefixIcon: Icon(Icons.calendar_today, size: 18, color: AppTheme.primaryOrange),
+                              border: OutlineInputBorder(),
+                              contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 12),
+                            ),
+                            child: Text(
+                              DateFormat('dd MMM yyyy').format(startDate),
+                              style: TextStyle(fontSize: 13.sp, color: th.textPrimary),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ),
+                      ),
+                      SizedBox(width: 10.w),
+                      Expanded(
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(8.r),
+                          onTap: () async {
+                            final picked = await showDatePicker(
+                              context: dialogCtx,
+                              initialDate: endDate.isBefore(startDate) ? startDate : endDate,
+                              firstDate: startDate,
+                              lastDate: DateTime(2100),
+                            );
+                            if (picked != null) {
+                              setDialogState(() => endDate = picked);
+                            }
+                          },
+                          child: InputDecorator(
+                            decoration: const InputDecoration(
+                              labelText: 'End Date',
+                              prefixIcon: Icon(Icons.event, size: 18, color: AppTheme.primaryOrange),
+                              border: OutlineInputBorder(),
+                              contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 12),
+                            ),
+                            child: Text(
+                              DateFormat('dd MMM yyyy').format(endDate),
+                              style: TextStyle(fontSize: 13.sp, color: th.textPrimary),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  SizedBox(height: 12.h),
+                  TextField(
+                    controller: descriptionController,
+                    decoration: const InputDecoration(
+                      labelText: 'Description',
+                      prefixIcon: Icon(Icons.description, color: AppTheme.primaryOrange),
+                      border: OutlineInputBorder(),
+                    ),
+                    maxLines: 3,
+                  ),
+                  SizedBox(height: 12.h),
+                  TextField(
+                    controller: entryFeeController,
+                    decoration: const InputDecoration(
+                      labelText: 'Entry Fee (₹)',
+                      prefixIcon: Icon(Icons.payments, color: AppTheme.primaryOrange),
+                      border: OutlineInputBorder(),
+                    ),
+                    keyboardType: TextInputType.number,
+                  ),
+                  SizedBox(height: 12.h),
+                  TextField(
+                    controller: prizePoolController,
+                    decoration: const InputDecoration(
+                      labelText: 'Prize Pool (₹)',
+                      prefixIcon: Icon(Icons.emoji_events, color: AppTheme.primaryOrange),
+                      border: OutlineInputBorder(),
+                    ),
+                    keyboardType: TextInputType.number,
+                  ),
+                ],
               ),
-              SizedBox(height: 12.h),
-              TextField(
-                controller: locationController,
-                decoration: const InputDecoration(
-                  labelText: 'Location',
-                  prefixIcon: Icon(Icons.location_on, color: AppTheme.primaryOrange),
-                  border: OutlineInputBorder(),
-                ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogCtx),
+                child: const Text('Cancel'),
               ),
-              SizedBox(height: 12.h),
-              TextField(
-                controller: descriptionController,
-                decoration: const InputDecoration(
-                  labelText: 'Description',
-                  prefixIcon: Icon(Icons.description, color: AppTheme.primaryOrange),
-                  border: OutlineInputBorder(),
-                ),
-                maxLines: 3,
-              ),
-              SizedBox(height: 12.h),
-              TextField(
-                controller: entryFeeController,
-                decoration: const InputDecoration(
-                  labelText: 'Entry Fee (₹)',
-                  prefixIcon: Icon(Icons.payments, color: AppTheme.primaryOrange),
-                  border: OutlineInputBorder(),
-                ),
-                keyboardType: TextInputType.number,
-              ),
-              SizedBox(height: 12.h),
-              TextField(
-                controller: prizePoolController,
-                decoration: const InputDecoration(
-                  labelText: 'Prize Pool (₹)',
-                  prefixIcon: Icon(Icons.emoji_events, color: AppTheme.primaryOrange),
-                  border: OutlineInputBorder(),
-                ),
-                keyboardType: TextInputType.number,
-              ),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Cancel'),
-          ),
-          ElevatedButton(
-            onPressed: () async {
-              Navigator.pop(context);
-              try {
-                await FirebaseDataService.instance.updateTournament(
-                  _tournament.id,
-                  {
+              ElevatedButton(
+                onPressed: () async {
+                  Navigator.pop(dialogCtx);
+                  final updates = {
                     'name': nameController.text.trim(),
                     'location': locationController.text.trim(),
                     'description': descriptionController.text.trim(),
+                    'startDate': startDate.toIso8601String(),
+                    'endDate': endDate.toIso8601String(),
                     'entryFee': double.tryParse(entryFeeController.text) ?? 0,
                     'prizePool': double.tryParse(prizePoolController.text) ?? 0,
-                  },
-                );
-                if (mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                      content: Text('✅ Tournament updated successfully'),
-                      backgroundColor: Colors.green,
-                    ),
-                  );
-                }
-              } catch (e) {
-                if (mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      content: Text('❌ Error: $e'),
-                      backgroundColor: Colors.red,
-                    ),
-                  );
-                }
-              }
-            },
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppTheme.primaryOrange,
-              foregroundColor: Colors.white,
-            ),
-            child: const Text('Save'),
-          ),
-        ],
+                  };
+                  try {
+                    final ok = await FirebaseDataService.instance.updateTournament(
+                      _tournament.id,
+                      updates,
+                    );
+                    if (!mounted) return;
+                    if (ok) {
+                      setState(() {
+                        _tournament = _tournament.copyWith(
+                          name: updates['name'] as String,
+                          location: updates['location'] as String,
+                          description: updates['description'] as String,
+                          startDate: startDate,
+                          endDate: endDate,
+                          entryFee: updates['entryFee'] as double,
+                          prizePool: updates['prizePool'] as double,
+                        );
+                      });
+                    }
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text(ok
+                            ? '✅ Tournament updated successfully'
+                            : '❌ Failed to update tournament'),
+                        backgroundColor: ok ? Colors.green : Colors.red,
+                      ),
+                    );
+                  } catch (e) {
+                    if (mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text('❌ Error: $e'),
+                          backgroundColor: Colors.red,
+                        ),
+                      );
+                    }
+                  }
+                },
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppTheme.primaryOrange,
+                  foregroundColor: Colors.white,
+                ),
+                child: const Text('Save'),
+              ),
+            ],
+          );
+        },
       ),
     );
   }
@@ -1184,10 +1460,26 @@ ${AppConstants.tournamentUrl(t.id)}
                 _buildPointsTable(),
                 _buildStatsTab(),
                 _buildMVPTab(),
-                _buildGalleryTab(),
+                _buildBadgesAndPostersTab(),
               ],
             ),
           ),
+        );
+      },
+    );
+  }
+
+  Widget _buildBadgesAndPostersTab() {
+    return Consumer<AuthProvider>(
+      builder: (context, auth, _) {
+        final userId = auth.user?.uid;
+        final canManage = userId != null &&
+            (userId == _tournament.organizerId ||
+                _tournament.adminIds.contains(userId));
+        return TournamentBadgesPostersTab(
+          tournament: _tournament,
+          teamsMap: _teamsMap,
+          canManage: canManage,
         );
       },
     );
@@ -1200,7 +1492,7 @@ ${AppConstants.tournamentUrl(t.id)}
     {'icon': Icons.table_chart_rounded, 'label': 'Table', 'tabIndex': 3},
     {'icon': Icons.bar_chart_rounded, 'label': 'Stats', 'tabIndex': 4},
     {'icon': Icons.star_rounded, 'label': 'MVPs', 'tabIndex': 5},
-    {'icon': Icons.photo_library_rounded, 'label': 'Gallery', 'tabIndex': 6},
+    {'icon': Icons.workspace_premium_rounded, 'label': 'Badges & Posters', 'tabIndex': 6},
   ];
 
   Widget _buildNavigationPills() {
@@ -1456,17 +1748,27 @@ ${AppConstants.tournamentUrl(t.id)}
                   ),
                   SizedBox(height: 10.h),
 
-                  _buildTwoColumnRow(
-                    left: _buildGridDetailItem(
-                      Icons.calendar_today_rounded,
-                      'Start Date',
-                      _formatDate(t.startDate),
-                    ),
-                    right: _buildGridDetailItem(
-                      Icons.event_available_rounded,
-                      'End Date',
-                      _formatDate(t.endDate),
-                    ),
+                  Consumer<AuthProvider>(
+                    builder: (context, auth, _) {
+                      final uid = auth.user?.uid;
+                      final canEditDates = uid == t.organizerId || t.adminIds.contains(uid);
+                      return InkWell(
+                        borderRadius: BorderRadius.circular(14.r),
+                        onTap: canEditDates ? _showEditTournamentDialog : null,
+                        child: _buildTwoColumnRow(
+                          left: _buildGridDetailItem(
+                            Icons.calendar_today_rounded,
+                            canEditDates ? 'Start Date (Edit)' : 'Start Date',
+                            _formatDate(t.startDate),
+                          ),
+                          right: _buildGridDetailItem(
+                            Icons.event_available_rounded,
+                            canEditDates ? 'End Date (Edit)' : 'End Date',
+                            _formatDate(t.endDate),
+                          ),
+                        ),
+                      );
+                    },
                   ),
                   SizedBox(height: 10.h),
 
@@ -1976,13 +2278,13 @@ ${AppConstants.tournamentUrl(t.id)}
               children: [
                 if (_tournament.registeredTeamIds.length >= 2)
                   ElevatedButton.icon(
-                    onPressed: _generateFixtures,
-                    icon: Icon(Icons.auto_fix_high),
-                    label: const Text('Generate Fixtures'),
+                    onPressed: _showGenerateFlowchartSheet,
+                    icon: const Icon(Icons.account_tree_rounded),
+                    label: const Text('Generate Flowchart'),
                     style: ElevatedButton.styleFrom(
                       backgroundColor: AppTheme.primaryOrange,
                       foregroundColor: Colors.white,
-                      padding: EdgeInsets.symmetric(horizontal: 24.w, vertical: 12.h),
+                      padding: EdgeInsets.symmetric(horizontal: 20.w, vertical: 12.h),
                     ),
                   ),
                 SizedBox(width: 12.w),
@@ -2038,14 +2340,78 @@ ${AppConstants.tournamentUrl(t.id)}
           for (var m in matches) m.id: m,
         };
 
+        // Resolve completed winners / group & league qualifiers live for both List and Flowchart
+        final resolvedFixtures =
+            TournamentFixtureEngine.resolveKnockoutProgression(
+          fixtures,
+          liveMatchesById: matchById,
+          pointsTable: _tournament.pointsTable,
+        );
+
         // Group fixtures by round
         final Map<String, List<TournamentFixture>> fixturesByRound = {};
-        for (final fixture in fixtures) {
+        for (final fixture in resolvedFixtures) {
           final round = fixture.groupName ?? fixture.round;
           fixturesByRound.putIfAbsent(round, () => []).add(fixture);
         }
 
-        return Stack(
+        final authUserId = Provider.of<AuthProvider>(context, listen: false).user?.uid;
+        final canManageFlow = authUserId == _tournament.organizerId ||
+            _tournament.adminIds.contains(authUserId);
+
+        return Column(
+          children: [
+            Padding(
+              padding: EdgeInsets.fromLTRB(16.w, 12.h, 16.w, 6.h),
+              child: Row(
+                children: [
+                  SegmentedButton<bool>(
+                    showSelectedIcon: false,
+                    segments: const [
+                      ButtonSegment<bool>(
+                        value: false,
+                        icon: Icon(Icons.view_agenda_rounded, size: 16),
+                        label: Text('List'),
+                      ),
+                      ButtonSegment<bool>(
+                        value: true,
+                        icon: Icon(Icons.account_tree_rounded, size: 16),
+                        label: Text('Flowchart'),
+                      ),
+                    ],
+                    selected: {_showFixturesFlowchart},
+                    onSelectionChanged: (sel) {
+                      setState(() => _showFixturesFlowchart = sel.first);
+                    },
+                  ),
+                  const Spacer(),
+                  if (canManageFlow && _tournament.registeredTeamIds.length >= 2)
+                    TextButton.icon(
+                      onPressed: _showGenerateFlowchartSheet,
+                      icon: const Icon(Icons.auto_awesome_rounded, size: 16),
+                      label: const Text('Redraw'),
+                      style: TextButton.styleFrom(
+                        foregroundColor: AppTheme.primaryOrange,
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            Expanded(
+              child: _showFixturesFlowchart
+                  ? TournamentFlowchartView(
+                      tournamentName: _tournament.name,
+                      format: _tournament.format,
+                      teamsCount: _tournament.registeredTeamIds.length,
+                      fixtures: fixtures,
+                      matchesById: matchById,
+                      pointsTable: _tournament.pointsTable,
+                      canManage: canManageFlow,
+                      onFixtureTap: (fixture, match) =>
+                          _onFixtureTap(fixture, match: match),
+                      onRegenerateTap: _showGenerateFlowchartSheet,
+                    )
+                  : Stack(
           children: [
             ListView.builder(
               padding: EdgeInsets.all(16.w),
@@ -2138,6 +2504,9 @@ ${AppConstants.tournamentUrl(t.id)}
                   );
                 },
               ),
+            ),
+          ],
+        ),
             ),
           ],
         );
@@ -2931,6 +3300,19 @@ ${AppConstants.tournamentUrl(t.id)}
     debugPrint('Admin Access Check: UserID=$userId, OrganizerID=${_tournament.organizerId}, IsAdmin=$isAdmin');
     final canManageMatches = isOrganizer || isAdmin;
 
+    if (fixture.id.startsWith('__preview_')) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            canManageMatches
+                ? 'Projected playoff match — tap Redraw to save full playoff tree'
+                : 'Playoff round will unlock after stage matches complete',
+          ),
+        ),
+      );
+      return;
+    }
+
     if (!canManageMatches) {
       // For non-admins, just view match details if available
       if (effectiveMatchId != null && effectiveMatchId.isNotEmpty && (isLive || isCompleted)) {
@@ -2968,6 +3350,14 @@ ${AppConstants.tournamentUrl(t.id)}
               title: Text(isLive ? 'Resume Match' : 'Start Match'),
               onTap: () {
                 Navigator.pop(context);
+                if (fixture.team1Id == 'TBD' || fixture.team2Id == 'TBD') {
+                  ScaffoldMessenger.of(this.context).showSnackBar(
+                    const SnackBar(
+                      content: Text('Waiting for earlier match winner to advance to this slot'),
+                    ),
+                  );
+                  return;
+                }
                 _startOrResumeMatch(fixture, existingMatch: match);
               },
             ),
@@ -2985,11 +3375,11 @@ ${AppConstants.tournamentUrl(t.id)}
             ),
           if (!isLive && !isCompleted)
              ListTile(
-               leading: const Icon(Icons.edit, color: Colors.orange),
-               title: const Text('Edit Fixture'),
+               leading: const Icon(Icons.edit_calendar_rounded, color: Colors.orange),
+               title: const Text('Edit Date & Schedule'),
                onTap: () {
                  Navigator.pop(context);
-                 ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Edit Fixture coming soon')));
+                 _showEditFixtureDialog(fixture);
                },
              ),
           const Divider(),
@@ -3004,6 +3394,214 @@ ${AppConstants.tournamentUrl(t.id)}
             ],
           ),
         ),
+      ),
+    );
+  }
+
+  void _showEditFixtureDialog(TournamentFixture fixture) {
+    DateTime? selectedDate = fixture.scheduledDate;
+    TimeOfDay? selectedTime = fixture.scheduledTime;
+    final venueController = TextEditingController(
+      text: fixture.venue?.trim().isNotEmpty == true
+          ? fixture.venue!.trim()
+          : _tournament.location,
+    );
+
+    showDialog(
+      context: context,
+      builder: (dialogCtx) => StatefulBuilder(
+        builder: (dialogCtx, setDialogState) {
+          final th = ThemeHelper.of(dialogCtx);
+          return AlertDialog(
+            title: Text(
+              'Edit Match Schedule',
+              style: TextStyle(fontSize: 17.sp, fontWeight: FontWeight.bold),
+            ),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '${fixture.team1Name} vs ${fixture.team2Name}',
+                    style: TextStyle(
+                      fontSize: 13.5.sp,
+                      fontWeight: FontWeight.w700,
+                      color: th.textPrimary,
+                    ),
+                  ),
+                  Text(
+                    fixture.round,
+                    style: TextStyle(fontSize: 11.5.sp, color: AppTheme.primaryOrange),
+                  ),
+                  SizedBox(height: 14.h),
+                  InkWell(
+                    borderRadius: BorderRadius.circular(10.r),
+                    onTap: () async {
+                      final picked = await showDatePicker(
+                        context: dialogCtx,
+                        initialDate: selectedDate ?? _tournament.startDate,
+                        firstDate: DateTime(2020),
+                        lastDate: DateTime(2100),
+                      );
+                      if (picked != null) {
+                        setDialogState(() => selectedDate = picked);
+                      }
+                    },
+                    child: InputDecorator(
+                      decoration: InputDecoration(
+                        labelText: 'Match Date',
+                        prefixIcon: const Icon(Icons.calendar_today, color: AppTheme.primaryOrange),
+                        suffixIcon: selectedDate != null
+                            ? IconButton(
+                                icon: const Icon(Icons.clear, size: 18),
+                                onPressed: () => setDialogState(() => selectedDate = null),
+                              )
+                            : null,
+                        border: const OutlineInputBorder(),
+                      ),
+                      child: Text(
+                        selectedDate != null
+                            ? DateFormat('EEE, dd MMM yyyy').format(selectedDate!)
+                            : 'Select match date',
+                        style: TextStyle(
+                          fontSize: 13.sp,
+                          color: selectedDate != null ? th.textPrimary : th.textSecondary,
+                        ),
+                      ),
+                    ),
+                  ),
+                  SizedBox(height: 12.h),
+                  InkWell(
+                    borderRadius: BorderRadius.circular(10.r),
+                    onTap: () async {
+                      final picked = await showTimePicker(
+                        context: dialogCtx,
+                        initialTime: selectedTime ?? const TimeOfDay(hour: 9, minute: 0),
+                      );
+                      if (picked != null) {
+                        setDialogState(() => selectedTime = picked);
+                      }
+                    },
+                    child: InputDecorator(
+                      decoration: InputDecoration(
+                        labelText: 'Match Time (Optional)',
+                        prefixIcon: const Icon(Icons.access_time, color: AppTheme.primaryOrange),
+                        suffixIcon: selectedTime != null
+                            ? IconButton(
+                                icon: const Icon(Icons.clear, size: 18),
+                                onPressed: () => setDialogState(() => selectedTime = null),
+                              )
+                            : null,
+                        border: const OutlineInputBorder(),
+                      ),
+                      child: Text(
+                        selectedTime != null
+                            ? selectedTime!.format(dialogCtx)
+                            : 'Select match time',
+                        style: TextStyle(
+                          fontSize: 13.sp,
+                          color: selectedTime != null ? th.textPrimary : th.textSecondary,
+                        ),
+                      ),
+                    ),
+                  ),
+                  SizedBox(height: 12.h),
+                  TextField(
+                    controller: venueController,
+                    decoration: const InputDecoration(
+                      labelText: 'Venue / Ground',
+                      prefixIcon: Icon(Icons.location_on, color: AppTheme.primaryOrange),
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogCtx),
+                child: const Text('Cancel'),
+              ),
+              ElevatedButton(
+                onPressed: () async {
+                  Navigator.pop(dialogCtx);
+                  final cleanVenue = venueController.text.trim();
+                  final updatedFixture = TournamentFixture(
+                    id: fixture.id,
+                    matchId: fixture.matchId,
+                    team1Id: fixture.team1Id,
+                    team1Name: fixture.team1Name,
+                    team2Id: fixture.team2Id,
+                    team2Name: fixture.team2Name,
+                    round: fixture.round,
+                    roundNumber: fixture.roundNumber,
+                    groupName: fixture.groupName,
+                    scheduledDate: selectedDate,
+                    scheduledTime: selectedTime,
+                    venue: cleanVenue.isEmpty ? null : cleanVenue,
+                    status: fixture.status,
+                    winnerId: fixture.winnerId,
+                    overs: fixture.overs,
+                    team1Score: fixture.team1Score,
+                    team2Score: fixture.team2Score,
+                  );
+
+                  final updatedFixtures = _tournament.fixtures
+                      .map((f) => f.id == fixture.id ? updatedFixture : f)
+                      .toList();
+
+                  try {
+                    final ok = await FirebaseDataService.instance.updateTournament(
+                      _tournament.id,
+                      {'fixtures': updatedFixtures.map((f) => f.toMap()).toList()},
+                    );
+                    if (ok &&
+                        fixture.matchId != null &&
+                        fixture.matchId!.isNotEmpty) {
+                      await FirebaseDataService.instance.updateMatch(
+                        fixture.matchId!,
+                        {
+                          if (selectedDate != null)
+                            'scheduledDate': selectedDate!.toIso8601String(),
+                          if (cleanVenue.isNotEmpty) 'ground': cleanVenue,
+                        },
+                      );
+                    }
+                    if (!mounted) return;
+                    if (ok) {
+                      setState(() {
+                        _tournament = _tournament.copyWith(fixtures: updatedFixtures);
+                      });
+                    }
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text(ok
+                            ? '✅ Match schedule updated'
+                            : '❌ Failed to update match schedule'),
+                        backgroundColor: ok ? Colors.green : Colors.red,
+                      ),
+                    );
+                  } catch (e) {
+                    if (mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text('❌ Error: $e'),
+                          backgroundColor: Colors.red,
+                        ),
+                      );
+                    }
+                  }
+                },
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppTheme.primaryOrange,
+                  foregroundColor: Colors.white,
+                ),
+                child: const Text('Save'),
+              ),
+            ],
+          );
+        },
       ),
     );
   }
@@ -3106,6 +3704,9 @@ ${AppConstants.tournamentUrl(t.id)}
     final matchVenue = matchConfig['venue'] as String? ?? fixture.venue ?? _tournament.location;
     final matchLatitude = matchConfig['latitude'] as double?;
     final matchLongitude = matchConfig['longitude'] as double?;
+    final needsUmpire = (matchConfig['needsUmpire'] as bool?) ?? false;
+    final matchUmpires =
+        (matchConfig['umpires'] as List<MatchUmpire>?) ?? const <MatchUmpire>[];
 
     // Step 2: Toss Selection
     final tossResult = await showDialog<Map<String, dynamic>>(
@@ -3151,11 +3752,23 @@ ${AppConstants.tournamentUrl(t.id)}
       }
     }
 
+    // Combine scheduledDate + optional scheduledTime cleanly
+    final DateTime effectiveScheduledDate = fixture.scheduledDate != null
+        ? DateTime(
+            fixture.scheduledDate!.year,
+            fixture.scheduledDate!.month,
+            fixture.scheduledDate!.day,
+            fixture.scheduledTime?.hour ?? 0,
+            fixture.scheduledTime?.minute ?? 0,
+          )
+        : DateTime.now();
+
     // Create Match with configured overs and venue
     final match = MatchModel(
       id: '', 
       matchName: '${_tournament.name} - ${fixture.round}',
       tournamentId: _tournament.id,
+      tournamentName: _tournament.name,
       team1Id: fixture.team1Id,
       team1Name: fixture.team1Name,
       team2Id: fixture.team2Id,
@@ -3196,13 +3809,15 @@ ${AppConstants.tournamentUrl(t.id)}
       createdBy: _tournament.organizerId,
       createdAt: DateTime.now(),
       updatedAt: DateTime.now(),
-      scheduledDate: fixture.scheduledDate ?? DateTime.now(),
+      scheduledDate: effectiveScheduledDate,
       team1Score: TeamScore(runs: 0, wickets: 0, overs: 0, batters: [], bowlers: []),
       team2Score: TeamScore(runs: 0, wickets: 0, overs: 0, batters: [], bowlers: []),
       ballByBall: [],
       tossWinnerId: tossWinnerId,
       tossDecision: decision,
       playerIds: [],
+      needsUmpire: needsUmpire,
+      umpires: matchUmpires,
     );
 
     // Show loading
@@ -3243,6 +3858,15 @@ ${AppConstants.tournamentUrl(t.id)}
       final success = await FirebaseDataService.instance.updateTournament(_tournament.id, updateData);
 
       if (success) {
+        setState(() {
+          _tournament = _tournament.copyWith(
+            fixtures: updatedFixtures,
+            status: (_tournament.status == 'upcoming' ||
+                    _tournament.status == 'registration')
+                ? 'ongoing'
+                : _tournament.status,
+          );
+        });
         // Navigate to Live Scoring
         if (mounted) {
            Navigator.push(
@@ -3397,6 +4021,123 @@ ${AppConstants.tournamentUrl(t.id)}
                     ),
 
                     SizedBox(height: 10.h),
+
+                    // Match Flowchart CTA once at least 2 teams are added
+                    if (allRegisteredIds.length >= 2)
+                      Consumer<AuthProvider>(
+                        builder: (context, auth, _) {
+                          final uid = auth.user?.uid;
+                          final canManageTeams = uid == _tournament.organizerId ||
+                              _tournament.adminIds.contains(uid);
+                          final hasFixtures = _tournament.fixtures.isNotEmpty;
+                          if (!canManageTeams && !hasFixtures) {
+                            return const SizedBox.shrink();
+                          }
+
+                          return Padding(
+                            padding: EdgeInsets.only(bottom: 10.h),
+                            child: Container(
+                              padding: EdgeInsets.symmetric(
+                                horizontal: 12.w,
+                                vertical: 10.h,
+                              ),
+                              decoration: BoxDecoration(
+                                gradient: LinearGradient(
+                                  colors: [
+                                    AppTheme.primaryOrange.withValues(alpha: 0.14),
+                                    AppTheme.primaryOrange.withValues(alpha: 0.05),
+                                  ],
+                                ),
+                                borderRadius: BorderRadius.circular(14.r),
+                                border: Border.all(
+                                  color: AppTheme.primaryOrange.withValues(alpha: 0.28),
+                                ),
+                              ),
+                              child: Row(
+                                children: [
+                                  const Icon(
+                                    Icons.account_tree_rounded,
+                                    color: AppTheme.primaryOrange,
+                                    size: 20,
+                                  ),
+                                  SizedBox(width: 10.w),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          hasFixtures
+                                              ? 'Team Match Flowchart Ready'
+                                              : 'All teams ready for matches?',
+                                          style: TextStyle(
+                                            fontSize: 12.5.sp,
+                                            fontWeight: FontWeight.w800,
+                                            color: th.textPrimary,
+                                          ),
+                                        ),
+                                        Text(
+                                          '${allRegisteredIds.length} teams • ${_tournament.format.toUpperCase()} schedule tree',
+                                          style: TextStyle(
+                                            fontSize: 11.sp,
+                                            color: th.textSecondary,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  if (hasFixtures) ...[
+                                    TextButton(
+                                      onPressed: () {
+                                        setState(() => _showFixturesFlowchart = true);
+                                        _tabController.animateTo(1);
+                                      },
+                                      style: TextButton.styleFrom(
+                                        foregroundColor: AppTheme.primaryOrange,
+                                        visualDensity: VisualDensity.compact,
+                                      ),
+                                      child: const Text('View'),
+                                    ),
+                                    if (canManageTeams)
+                                      ElevatedButton(
+                                        onPressed: _showGenerateFlowchartSheet,
+                                        style: ElevatedButton.styleFrom(
+                                          backgroundColor: AppTheme.primaryOrange,
+                                          foregroundColor: Colors.white,
+                                          visualDensity: VisualDensity.compact,
+                                          padding: EdgeInsets.symmetric(
+                                            horizontal: 10.w,
+                                            vertical: 6.h,
+                                          ),
+                                          shape: RoundedRectangleBorder(
+                                            borderRadius: BorderRadius.circular(10.r),
+                                          ),
+                                        ),
+                                        child: const Text('Redraw'),
+                                      ),
+                                  ] else
+                                    ElevatedButton.icon(
+                                      onPressed: _showGenerateFlowchartSheet,
+                                      icon: const Icon(Icons.auto_awesome_rounded, size: 15),
+                                      label: const Text('Generate'),
+                                      style: ElevatedButton.styleFrom(
+                                        backgroundColor: AppTheme.primaryOrange,
+                                        foregroundColor: Colors.white,
+                                        visualDensity: VisualDensity.compact,
+                                        padding: EdgeInsets.symmetric(
+                                          horizontal: 12.w,
+                                          vertical: 8.h,
+                                        ),
+                                        shape: RoundedRectangleBorder(
+                                          borderRadius: BorderRadius.circular(10.r),
+                                        ),
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            ),
+                          );
+                        },
+                      ),
 
                     // Search input
                     Container(
@@ -4661,7 +5402,8 @@ ${AppConstants.tournamentUrl(t.id)}
                             ScaffoldMessenger.of(context).showSnackBar(
                               SnackBar(content: Text('Team ${foundTeam!.name} added to tournament!')),
                             );
-                            _loadTeams(); // Reload teams
+                            await _runMigrationAndReload();
+                            await _loadTeams(); // Reload all registered teams including newly added
                           } else {
                             ScaffoldMessenger.of(context).showSnackBar(
                               const SnackBar(content: Text('Failed to add team'), backgroundColor: Colors.red),
@@ -6660,562 +7402,6 @@ void _navigateToOrganizerProfile(String organizerId) async {
       default:
         return category.toUpperCase();
     }
-  }
-
-  // ==================== GALLERY TAB ====================
-  Widget _buildGalleryTab() {
-    final t = _tournament;
-    final currentUser = Provider.of<AuthProvider>(context, listen: false).user;
-    final isOrganizer = currentUser?.uid == t.organizerId;
-    final isAdmin = t.adminIds.contains(currentUser?.uid);
-    final canManage = isOrganizer || isAdmin;
-
-    // Filtered gallery items
-    final filteredItems = t.gallery.where((item) {
-      if (_activeGalleryFilter == 'all') return true;
-      return item.category.toLowerCase() == _activeGalleryFilter.toLowerCase();
-    }).toList();
-
-    final filters = [
-      {'key': 'all', 'label': 'All Rhythms 📸'},
-      {'key': 'poster', 'label': 'Cinematic Posters 💥'},
-      {'key': 'celebration', 'label': 'Celebrations 🥳'},
-      {'key': 'trophy', 'label': 'Trophy Lift 👑'},
-      {'key': 'match_winning', 'label': 'Match Victory ⚔️'},
-      {'key': 'action', 'label': 'Action Shots ⚡'},
-      {'key': 'mvp', 'label': 'MVPs 👑'},
-      {'key': 'six', 'label': 'Sixes 💥'},
-      {'key': 'wicket', 'label': 'Wickets 🎯'},
-      {'key': 'century', 'label': 'Centuries 💯'},
-    ];
-
-    return Scaffold(
-      backgroundColor: ThemeHelper.of(context).scaffoldBg,
-      body: Column(
-        children: [
-          // 1. Horizontal Scroll Filter Bar
-          Container(
-            height: 54.h,
-            color: ThemeHelper.of(context).containerColor,
-            child: ListView.builder(
-              scrollDirection: Axis.horizontal,
-              padding: EdgeInsets.symmetric(horizontal: 14.w, vertical: 10.h),
-              itemCount: filters.length,
-              itemBuilder: (context, index) {
-                final f = filters[index];
-                final isSelected = _activeGalleryFilter == f['key'];
-                return Padding(
-                  padding: EdgeInsets.only(right: 8.0.w),
-                  child: InkWell(
-                    onTap: () {
-                      setState(() {
-                        _activeGalleryFilter = f['key']!;
-                      });
-                    },
-                    borderRadius: BorderRadius.circular(20.r),
-                    child: Container(
-                      padding: EdgeInsets.symmetric(horizontal: 14.w, vertical: 6.h),
-                      decoration: BoxDecoration(
-                        color: isSelected
-                            ? AppTheme.primaryOrange
-                            : ThemeHelper.of(context).cardBg,
-                        borderRadius: BorderRadius.circular(20.r),
-                        border: Border.all(
-                          color: isSelected ? AppTheme.primaryOrange : ThemeHelper.of(context).dividerColor!,
-                        ),
-                        boxShadow: isSelected ? [
-                          BoxShadow(color: AppTheme.primaryOrange.withOpacity(0.3), blurRadius: 6, offset: Offset(0, 2))
-                        ] : [],
-                      ),
-                      child: Text(
-                        f['label']!,
-                        style: TextStyle(
-                          color: isSelected ? Colors.white : ThemeHelper.of(context).textPrimary,
-                          fontWeight: FontWeight.bold,
-                          fontSize: 12.sp,
-                        ),
-                      ),
-                    ),
-                  ),
-                );
-              },
-            ),
-          ),
-
-          // 2. Admin Action Bar
-          if (canManage)
-            Padding(
-              padding: EdgeInsets.symmetric(horizontal: 16.w, vertical: 8.h),
-              child: Container(
-                padding: EdgeInsets.all(16.w),
-                decoration: BoxDecoration(
-                  gradient: const LinearGradient(
-                    colors: [Color(0xFF1E1E2C), Color(0xFF2D2D44)], // Sleek dark AI theme
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                  ),
-                  borderRadius: BorderRadius.circular(20.r),
-                  border: Border.all(color: ThemeHelper.of(context).cardBg.withOpacity(0.1), width: 1),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withOpacity(0.2),
-                      blurRadius: 15,
-                      offset: const Offset(0, 8),
-                    ),
-                  ],
-                ),
-                child: Row(
-                  children: [
-                    Container(
-                      padding: EdgeInsets.all(12.w),
-                      decoration: BoxDecoration(
-                        color: ThemeHelper.of(context).cardBg.withOpacity(0.05),
-                        shape: BoxShape.circle,
-                        border: Border.all(color: Colors.cyanAccent.withOpacity(0.3)),
-                      ),
-                      child: Icon(Icons.auto_awesome, color: Colors.cyanAccent, size: 24.sp),
-                    ),
-                    SizedBox(width: 16.w),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'AI Posters',
-                            style: TextStyle(
-                              color: ThemeHelper.of(context).cardBg,
-                              fontWeight: FontWeight.w900,
-                              fontSize: 16.sp,
-                              letterSpacing: 0.5,
-                            ),
-                          ),
-                          SizedBox(height: 4.h),
-                          Text(
-                            'Generate premium player moments',
-                            style: TextStyle(color: ThemeHelper.of(context).textSecondary, fontSize: 11.sp),
-                          ),
-                        ],
-                      ),
-                    ),
-                    SizedBox(width: 12.w),
-                    ElevatedButton(
-                      onPressed: () {
-                        showDialog(
-                          context: context,
-                          builder: (context) => CinematicPosterCreatorDialog(
-                            tournament: t,
-                            onPosterSaved: (item) {
-                              setState(() {});
-                            },
-                          ),
-                        );
-                      },
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: Colors.cyanAccent.withOpacity(0.15),
-                        foregroundColor: Colors.cyanAccent,
-                        elevation: 0,
-                        padding: EdgeInsets.symmetric(horizontal: 16.w, vertical: 10.h),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(14.r),
-                          side: BorderSide(color: Colors.cyanAccent.withOpacity(0.5)),
-                        ),
-                      ),
-                      child: Text('CREATE', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12.sp, letterSpacing: 1)),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-
-          // 3. Grid of photos
-          Expanded(
-            child: filteredItems.isEmpty
-                ? Center(
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Icon(Icons.photo_library_outlined, size: 64.sp, color: ThemeHelper.of(context).dividerColor!),
-                        SizedBox(height: 12.h),
-                        Text(
-                          'No Moments in this category.',
-                          style: TextStyle(color: ThemeHelper.of(context).textSecondary, fontWeight: FontWeight.bold),
-                        ),
-                        if (canManage) ...[
-                          SizedBox(height: 8.h),
-                          Text(
-                            'Tap "Generate" to add your first cinematic sports moment!',
-                            style: TextStyle(color: ThemeHelper.of(context).textSecondary, fontSize: 12.sp),
-                          ),
-                        ]
-                      ],
-                    ),
-                  )
-                : GridView.builder(
-                    padding: EdgeInsets.all(16.w),
-                    gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                      crossAxisCount: 2,
-                      crossAxisSpacing: 14,
-                      mainAxisSpacing: 14,
-                      childAspectRatio: 0.72,
-                    ),
-                    itemCount: filteredItems.length,
-                    itemBuilder: (context, index) {
-                      final item = filteredItems[index];
-                      return _buildGalleryCard(item);
-                    },
-                  ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildGalleryCard(TournamentGalleryItem item) {
-    ImageProvider? imageProvider;
-    if (item.imageUrl.trim().startsWith('data:')) {
-      try {
-        final base64Str = item.imageUrl.split(',').last;
-        final bytes = base64Decode(base64Str);
-        imageProvider = MemoryImage(bytes);
-      } catch (_) {}
-    } else {
-      imageProvider = NetworkImage(item.imageUrl);
-    }
-
-
-
-    final Color badgeColor = item.badgeType == 'batsman'
-        ? Colors.orangeAccent
-        : (item.badgeType == 'bowler' ? Colors.cyanAccent : Colors.amberAccent);
-
-    return InkWell(
-      onTap: () => _showFullImagePreview(item),
-      borderRadius: BorderRadius.circular(16.r),
-      child: Container(
-        decoration: BoxDecoration(
-          color: ThemeHelper.of(context).cardBg,
-          borderRadius: BorderRadius.circular(16.r),
-          boxShadow: [
-            BoxShadow(
-              color: ThemeHelper.of(context).isDark ? Colors.transparent : Colors.black.withOpacity(0.06),
-              blurRadius: 10,
-              offset: Offset(0, 4),
-            ),
-          ],
-        ),
-        clipBehavior: Clip.antiAlias,
-        child: Stack(
-          children: [
-            // Base Photo
-            if (imageProvider != null)
-              Positioned.fill(
-                child: Image(
-                  image: imageProvider,
-                  fit: BoxFit.cover,
-                ),
-              )
-            else
-              Positioned.fill(child: Icon(Icons.photo, color: ThemeHelper.of(context).textSecondary)),
-
-            // Gradient Tint
-            Positioned.fill(
-              child: Container(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    colors: [Colors.transparent, Colors.black.withOpacity(0.85)],
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                  ),
-                ),
-              ),
-            ),
-
-            // Premium Glassmorphic Badge type indicator top left
-            if (item.badgeName != null && item.badgeName!.isNotEmpty)
-              Positioned(
-                top: 10.h,
-                left: 10.w,
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(12.r),
-                  child: BackdropFilter(
-                    filter: ui.ImageFilter.blur(sigmaX: 8, sigmaY: 8),
-                    child: Container(
-                      padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 6.h),
-                      decoration: BoxDecoration(
-                        color: ThemeHelper.of(context).cardBg.withOpacity(0.15),
-                        borderRadius: BorderRadius.circular(12.r),
-                        border: Border.all(color: ThemeHelper.of(context).cardBg.withOpacity(0.3), width: 1.w),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            item.badgeType == 'batsman'
-                                ? Icons.flash_on
-                                : (item.badgeType == 'bowler' ? Icons.local_fire_department : Icons.emoji_events),
-                            color: badgeColor,
-                            size: 12.sp,
-                          ),
-                          SizedBox(width: 4.w),
-                          Text(
-                            item.badgeName!.toUpperCase(),
-                            style: TextStyle(
-                              color: ThemeHelper.of(context).cardBg,
-                              fontSize: 9.sp,
-                              fontWeight: FontWeight.w900,
-                              letterSpacing: 0.5,
-                              shadows: const [Shadow(color: Colors.black45, blurRadius: 4)],
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-
-            // Text content bottom
-            Positioned(
-              left: 10.w,
-              right: 10.w,
-              bottom: 10.h,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (item.playerName != null && item.playerName!.isNotEmpty)
-                    Text(
-                      item.playerName!.toUpperCase(),
-                      style: TextStyle(color: ThemeHelper.of(context).cardBg, fontWeight: FontWeight.bold, fontSize: 12.sp),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  SizedBox(height: 2.h),
-                  Text(
-                    item.title.toUpperCase(),
-                    style: TextStyle(color: AppTheme.primaryOrange, fontWeight: FontWeight.w900, fontSize: 8.sp, letterSpacing: 0.5),
-                  ),
-                  SizedBox(height: 2.h),
-                  Text(
-                    item.description,
-                    style: TextStyle(color: ThemeHelper.of(context).cardBg.withOpacity(0.75), fontSize: 9.sp),
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  void _showFullImagePreview(TournamentGalleryItem item) {
-    ImageProvider? imageProvider;
-    if (item.imageUrl.trim().startsWith('data:')) {
-      try {
-        final base64Str = item.imageUrl.split(',').last;
-        final bytes = base64Decode(base64Str);
-        imageProvider = MemoryImage(bytes);
-      } catch (_) {}
-    } else {
-      imageProvider = NetworkImage(item.imageUrl);
-    }
-
-    final Color badgeColor = item.badgeType == 'batsman'
-        ? Colors.orangeAccent
-        : (item.badgeType == 'bowler' ? Colors.cyanAccent : Colors.amberAccent);
-
-    showDialog(
-      context: context,
-      builder: (context) => Dialog(
-        backgroundColor: Colors.transparent,
-        insetPadding: EdgeInsets.symmetric(horizontal: 14.w, vertical: 24.h),
-        child: ConstrainedBox(
-          constraints: BoxConstraints(maxWidth: 360.w),
-          child: Container(
-            decoration: BoxDecoration(
-              color: ThemeHelper.of(context).cardBg,
-              borderRadius: BorderRadius.circular(24.r),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withOpacity(0.2),
-                  blurRadius: 20,
-                  offset: Offset(0, 8),
-                ),
-              ],
-            ),
-            clipBehavior: Clip.antiAlias,
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  // Large Photo
-                  Stack(
-                    children: [
-                      Container(
-                        height: 420.h < MediaQuery.of(context).size.height * 0.45
-                            ? 420.h
-                            : MediaQuery.of(context).size.height * 0.45,
-                        width: double.infinity,
-                    decoration: BoxDecoration(
-                      image: imageProvider != null
-                          ? DecorationImage(image: imageProvider, fit: BoxFit.cover)
-                          : null,
-                      color: ThemeHelper.of(context).textPrimary,
-                    ),
-                  ),
-                  Positioned(
-                    top: 12.h,
-                    right: 12.w,
-                    child: IconButton(
-                      icon: Icon(Icons.close, color: ThemeHelper.of(context).cardBg, size: 24.sp),
-                      style: IconButton.styleFrom(backgroundColor: ThemeHelper.of(context).textSecondary),
-                      onPressed: () => Navigator.pop(context),
-                    ),
-                  ),
-                  // Premium Glassmorphic Badge tag
-                  if (item.badgeName != null && item.badgeName!.isNotEmpty)
-                    Positioned(
-                      top: 16.h,
-                      left: 16.w,
-                      child: ClipRRect(
-                        borderRadius: BorderRadius.circular(16.r),
-                        child: BackdropFilter(
-                          filter: ui.ImageFilter.blur(sigmaX: 12, sigmaY: 12),
-                          child: Container(
-                            padding: EdgeInsets.symmetric(horizontal: 14.w, vertical: 8.h),
-                            decoration: BoxDecoration(
-                              color: ThemeHelper.of(context).cardBg.withOpacity(0.15),
-                              borderRadius: BorderRadius.circular(16.r),
-                              border: Border.all(color: ThemeHelper.of(context).cardBg.withOpacity(0.3), width: 1.5.w),
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(
-                                  item.badgeType == 'batsman'
-                                      ? Icons.flash_on
-                                      : (item.badgeType == 'bowler' ? Icons.local_fire_department : Icons.emoji_events),
-                                  color: badgeColor,
-                                  size: 16.sp,
-                                ),
-                                SizedBox(width: 8.w),
-                                Text(
-                                  item.badgeName!.toUpperCase(),
-                                  style: TextStyle(
-                                    color: ThemeHelper.of(context).cardBg,
-                                    fontSize: 12.sp,
-                                    fontWeight: FontWeight.w900,
-                                    letterSpacing: 1.0,
-                                    shadows: const [Shadow(color: Colors.black45, blurRadius: 4)],
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-
-              // Bottom details card (premium design)
-              Padding(
-                padding: EdgeInsets.all(20.w),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Expanded(
-                          child: Text(
-                            item.title.toUpperCase(),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              color: AppTheme.primaryOrange,
-                              fontWeight: FontWeight.w900,
-                              fontSize: 10.sp,
-                              letterSpacing: 1.0,
-                            ),
-                          ),
-                        ),
-                        SizedBox(width: 8.w),
-                        Text(
-                          DateFormat('dd MMM yyyy').format(item.createdAt),
-                          style: TextStyle(color: ThemeHelper.of(context).textSecondary, fontSize: 10.sp, fontWeight: FontWeight.bold),
-                        ),
-                      ],
-                    ),
-                    SizedBox(height: 6.h),
-                    if (item.playerName != null && item.playerName!.isNotEmpty) ...[
-                      Text(
-                        item.playerName!.toUpperCase(),
-                        style: TextStyle(color: ThemeHelper.of(context).textPrimary, fontWeight: FontWeight.w900, fontSize: 20.sp, letterSpacing: 0.5),
-                      ),
-                      SizedBox(height: 4.h),
-                    ],
-                    Text(
-                      item.description,
-                      style: TextStyle(color: ThemeHelper.of(context).textSecondary, fontSize: 13.sp, height: 1.4, fontWeight: FontWeight.w500),
-                    ),
-                    SizedBox(height: 20.h),
-
-                    // Actions: Share & Close
-                    Row(
-                      children: [
-                        Expanded(
-                          child: ElevatedButton.icon(
-                            onPressed: () async {
-                              // Share image file dynamically
-                              if (item.imageUrl.startsWith('data:')) {
-                                try {
-                                  final base64Str = item.imageUrl.split(',').last;
-                                  final bytes = base64Decode(base64Str);
-                                  
-                                  final shareText = 'Check out this epic moment from the ${widget.tournament.name}! 🏏🏆';
-                                  if (kIsWeb) {
-                                    final xFile = XFile.fromData(bytes, name: '${item.id}.png', mimeType: 'image/png');
-                                    await Share.shareXFiles([xFile], text: shareText);
-                                  } else {
-                                    final tempDir = await getTemporaryDirectory();
-                                    final file = await File('${tempDir.path}/${item.id}.png').create();
-                                    await file.writeAsBytes(bytes);
-                                    
-                                    await Share.shareXFiles([XFile(file.path)], text: shareText);
-                                  }
-                                } catch (e) {
-                                  debugPrint('Error sharing photo: $e');
-                                }
-                              } else {
-                                Share.share('Epic moment in the ${widget.tournament.name}!: ${item.description}\n\nView here: ${item.imageUrl}');
-                              }
-                            },
-                            icon: Icon(Icons.share_rounded),
-                            label: const Text('SHARE MOMENT'),
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: AppTheme.primaryOrange,
-                              foregroundColor: Colors.white,
-                              padding: EdgeInsets.symmetric(vertical: 14.h),
-                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12.r)),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-            ],
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
   }
 }
 

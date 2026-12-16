@@ -1,12 +1,14 @@
 import 'dart:async' show unawaited;
 import 'package:scorepatner/core/theme/app_theme.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:provider/provider.dart';
 import '../../../data/services/api_service.dart';
 import '../../../data/services/stats_service.dart';
 import '../../../core/utils/instagram_utils.dart';
 import 'followers_list_screen.dart';
+import 'umpire_profile_screen.dart';
 import 'package:firebase_auth/firebase_auth.dart' show FirebaseAuth;
 import '../../../data/models/user_model.dart';
 import '../../../data/models/achievement_model.dart';
@@ -211,7 +213,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
         return Scaffold(
           key: _scaffoldKey,
           backgroundColor: ThemeHelper.of(context).scaffoldBg,
-          endDrawer: _buildProfileDrawer(context),
+          endDrawer: _buildProfileDrawer(context, user),
           body: CustomScrollView(
             slivers: [
               // Profile Header
@@ -664,11 +666,31 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       Container(width: 1.w, height: 30.h, color: ThemeHelper.of(context).dividerColor!),
                       // Cricket ID
                       Expanded(
-                        child: _buildSocialLinkItem(
-                          icon: Icons.sports_cricket,
-                          color: AppTheme.stadiumOrange,
-                          label: 'SCOREPARTNER ID',
-                          value: (user.spPId.isNotEmpty) ? user.spPId : 'SPP${user.uid.length >= 8 ? user.uid.substring(0, 8).toUpperCase() : user.uid.toUpperCase()}',
+                        child: Builder(
+                          builder: (context) {
+                            final sppId = (user.spPId.isNotEmpty)
+                                ? user.spPId
+                                : 'SPP${user.uid.length >= 8 ? user.uid.substring(0, 8).toUpperCase() : user.uid.toUpperCase()}';
+                            return _buildSocialLinkItem(
+                              icon: Icons.sports_cricket,
+                              color: AppTheme.stadiumOrange,
+                              label: 'SCOREPARTNER ID',
+                              value: sppId,
+                              showCopyIcon: true,
+                              onTap: () async {
+                                await Clipboard.setData(
+                                    ClipboardData(text: sppId));
+                                if (!context.mounted) return;
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(
+                                    content:
+                                        Text('ScorePartner ID copied: $sppId'),
+                                    duration: const Duration(seconds: 2),
+                                  ),
+                                );
+                              },
+                            );
+                          },
                         ),
                       ),
                     ],
@@ -792,6 +814,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     required Color color,
     required String label,
     required String value,
+    bool showCopyIcon = false,
     VoidCallback? onTap,
   }) {
     return GestureDetector(
@@ -810,14 +833,27 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 color: ThemeHelper.of(context).textSecondary,
               ),
             ),
-            Text(
-              value,
-              style: TextStyle(
-                fontSize: 11.sp,
-                fontWeight: FontWeight.w600,
-                color: onTap != null ? color : ThemeHelper.of(context).textSecondary,
-              ),
-              overflow: TextOverflow.ellipsis,
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Flexible(
+                  child: Text(
+                    value,
+                    style: TextStyle(
+                      fontSize: 11.sp,
+                      fontWeight: FontWeight.w600,
+                      color: onTap != null ? color : ThemeHelper.of(context).textSecondary,
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                if (showCopyIcon) ...[
+                  SizedBox(width: 4.w),
+                  Icon(Icons.copy_rounded, size: 12.sp, color: color),
+                ],
+              ],
             ),
           ],
         ),
@@ -934,8 +970,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
     );
   }
 
-  /// Build profile drawer with Tournaments, Matches, Teams
-  Widget _buildProfileDrawer(BuildContext context) {
+  /// Build profile drawer with Tournaments, Matches, Teams, Umpire Profile
+  Widget _buildProfileDrawer(BuildContext context, UserModel user) {
     return Drawer(
       child: SafeArea(
         child: Column(
@@ -977,72 +1013,108 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 ],
               ),
             ),
-            
+
             SizedBox(height: 8.h),
-            
+
             // Drawer Items
-            ListTile(
-              leading: Container(
-                padding: EdgeInsets.all(8.w),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFFF6B35).withValues(alpha: 0.1),
-                  borderRadius: BorderRadius.circular(8.r),
-                ),
-                child: Icon(Icons.emoji_events, color: Color(0xFFFF6B35)),
-              ),
-              title: const Text('Tournaments', style: TextStyle(fontWeight: FontWeight.w600)),
-              subtitle: const Text('View & create tournaments'),
-              trailing: Icon(Icons.chevron_right),
-              onTap: () {
-                Navigator.pop(context);
-                Navigator.push(context, MaterialPageRoute(builder: (_) => const MyTournamentsScreen()));
-              },
-            ),
-            
-            const Divider(indent: 72, endIndent: 16),
-            
-            ListTile(
-              leading: Container(
-                padding: EdgeInsets.all(8.w),
-                decoration: BoxDecoration(
-                  color: AppTheme.primaryOrange.withValues(alpha: 0.1),
-                  borderRadius: BorderRadius.circular(8.r),
-                ),
-                child: Icon(Icons.sports_cricket, color: AppTheme.primaryOrange),
-              ),
-              title: const Text('Matches', style: TextStyle(fontWeight: FontWeight.w600)),
-              subtitle: const Text('View & enter scores'),
-              trailing: Icon(Icons.chevron_right),
-              onTap: () {
-                Navigator.pop(context);
-                Navigator.push(context, MaterialPageRoute(builder: (_) => const ManageMatchesScreen()));
-              },
-            ),
-            
+            Expanded(
+              child: ListView(
+                padding: EdgeInsets.zero,
+                children: [
+                  ListTile(
+                    leading: Container(
+                      padding: EdgeInsets.all(8.w),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFFF6B35).withValues(alpha: 0.1),
+                        borderRadius: BorderRadius.circular(8.r),
+                      ),
+                      child: const Icon(Icons.emoji_events, color: Color(0xFFFF6B35)),
+                    ),
+                    title: const Text('Tournaments', style: TextStyle(fontWeight: FontWeight.w600)),
+                    subtitle: const Text('View & create tournaments'),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () {
+                      Navigator.pop(context);
+                      Navigator.push(context, MaterialPageRoute(builder: (_) => const MyTournamentsScreen()));
+                    },
+                  ),
 
+                  const Divider(indent: 72, endIndent: 16),
 
-            const Divider(indent: 72, endIndent: 16),
-            
-            ListTile(
-              leading: Container(
-                padding: EdgeInsets.all(8.w),
-                decoration: BoxDecoration(
-                  color: const Color(0xFF3B82F6).withValues(alpha: 0.1),
-                  borderRadius: BorderRadius.circular(8.r),
-                ),
-                child: Icon(Icons.groups, color: Color(0xFF3B82F6)),
+                  ListTile(
+                    leading: Container(
+                      padding: EdgeInsets.all(8.w),
+                      decoration: BoxDecoration(
+                        color: AppTheme.primaryOrange.withValues(alpha: 0.1),
+                        borderRadius: BorderRadius.circular(8.r),
+                      ),
+                      child: const Icon(Icons.sports_cricket, color: AppTheme.primaryOrange),
+                    ),
+                    title: const Text('Matches', style: TextStyle(fontWeight: FontWeight.w600)),
+                    subtitle: const Text('View & enter scores'),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () {
+                      Navigator.pop(context);
+                      Navigator.push(context, MaterialPageRoute(builder: (_) => const ManageMatchesScreen()));
+                    },
+                  ),
+
+                  const Divider(indent: 72, endIndent: 16),
+
+                  ListTile(
+                    leading: Container(
+                      padding: EdgeInsets.all(8.w),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF3B82F6).withValues(alpha: 0.1),
+                        borderRadius: BorderRadius.circular(8.r),
+                      ),
+                      child: const Icon(Icons.groups, color: Color(0xFF3B82F6)),
+                    ),
+                    title: const Text('Teams', style: TextStyle(fontWeight: FontWeight.w600)),
+                    subtitle: const Text('Manage your teams'),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () {
+                      Navigator.pop(context);
+                      Navigator.push(context, MaterialPageRoute(builder: (_) => const MyTeamsScreen()));
+                    },
+                  ),
+
+                  const Divider(indent: 72, endIndent: 16),
+
+                  ListTile(
+                    leading: Container(
+                      padding: EdgeInsets.all(8.w),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFF59E0B).withValues(alpha: 0.14),
+                        borderRadius: BorderRadius.circular(8.r),
+                      ),
+                      child: const Icon(Icons.gavel_rounded, color: Color(0xFFF59E0B)),
+                    ),
+                    title: const Text('Umpire Profile', style: TextStyle(fontWeight: FontWeight.w600)),
+                    subtitle: const Text('Matches umpired & star reviews'),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () {
+                      Navigator.pop(context);
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => UmpireProfileScreen(
+                            umpire: MatchUmpire(
+                              userId: user.uid,
+                              name: user.name,
+                              spPId: user.spPId,
+                              profileImageUrl: user.profileImageUrl,
+                            ),
+                            initialUser: user,
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ],
               ),
-              title: const Text('Teams', style: TextStyle(fontWeight: FontWeight.w600)),
-              subtitle: const Text('Manage your teams'),
-              trailing: Icon(Icons.chevron_right),
-              onTap: () {
-                Navigator.pop(context);
-                Navigator.push(context, MaterialPageRoute(builder: (_) => const MyTeamsScreen()));
-              },
             ),
-            
-            Spacer(),
-            
+
             // Footer
             Padding(
               padding: EdgeInsets.all(16.w),

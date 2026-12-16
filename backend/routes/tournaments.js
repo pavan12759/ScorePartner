@@ -111,7 +111,7 @@ router.put('/:id', auth, async (req, res) => {
             'name', 'description', 'matchType', 'format', 'oversPerMatch',
             'maxTeams', 'startDate', 'endDate', 'location', 'status',
             'teams', 'fixtures', 'pointsTable', 'prize', 'rules',
-            'registeredTeamIds', 'logoUrl', 'bannerUrl', 'updatedAt'
+            'registeredTeamIds', 'logoUrl', 'bannerUrl', 'performerPosters', 'updatedAt'
         ];
         const filteredUpdates = {};
         Object.keys(req.body).forEach(key => {

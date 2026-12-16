@@ -27,8 +27,8 @@ function makeDoc(id, data) {
   assert.deepStrictEqual(doc.achievements, []);
   assert.deepStrictEqual(doc.tournamentIds, []);
   assert.strictEqual(doc.stars, 0);
-  assert.strictEqual(doc.rankTitle, 'Bal Yoddha');
-  assert.deepStrictEqual(doc.unlockedTitles, ['Bal Yoddha']);
+  assert.strictEqual(doc.rankTitle, 'Gully Player');
+  assert.deepStrictEqual(doc.unlockedTitles, ['Gully Player']);
 }
 
 // 2. pickBestUserDoc prefers completed profile, then verified, then first

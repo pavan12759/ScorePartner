@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:scorepatner/core/theme/app_theme.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:firebase_auth/firebase_auth.dart' show FirebaseAuth;
@@ -20,6 +21,7 @@ import '../tournament/tournament_details_screen.dart';
 import '../../../data/models/team_model.dart';
 import '../../widgets/match/profile_match_card.dart';
 import 'followers_list_screen.dart';
+import 'umpire_profile_screen.dart';
 import '../../widgets/state/scorepartner_skeleton.dart';
 import '../../widgets/state/scorepartner_empty_state.dart';
 import '../../widgets/state/scorepartner_error_state.dart';
@@ -177,6 +179,39 @@ class _PlayerProfileScreenState extends State<PlayerProfileScreen> {
                 foregroundColor: ThemeHelper.of(context).textPrimary,
                 elevation: 0,
                 title: Text(player.name, style: TextStyle(fontWeight: FontWeight.bold), maxLines: 1, overflow: TextOverflow.ellipsis),
+                actions: [
+                  TextButton.icon(
+                    onPressed: () {
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => UmpireProfileScreen(
+                            umpire: MatchUmpire(
+                              userId: player.uid,
+                              name: player.name,
+                              spPId: player.spPId,
+                              profileImageUrl: player.profileImageUrl,
+                            ),
+                            initialUser: player,
+                          ),
+                        ),
+                      );
+                    },
+                    icon: const Icon(
+                      Icons.gavel_rounded,
+                      size: 16,
+                      color: AppTheme.primaryOrange,
+                    ),
+                    label: const Text(
+                      'Umpire Profile',
+                      style: TextStyle(
+                        color: AppTheme.primaryOrange,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                ],
               ),
               
               // Profile Header
@@ -597,34 +632,78 @@ class _PlayerProfileScreenState extends State<PlayerProfileScreen> {
                     
                     // SPP ID section
                     Expanded(
-                      child: Column(
-                        children: [
-                          Icon(
-                            Icons.sports_cricket,
-                            size: 20.sp,
-                            color: AppTheme.stadiumOrange,
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(8.r),
+                        onTap: player.spPId.isEmpty
+                            ? null
+                            : () async {
+                                final messenger = ScaffoldMessenger.of(context);
+                                await Clipboard.setData(
+                                  ClipboardData(text: player.spPId),
+                                );
+                                messenger.showSnackBar(
+                                  SnackBar(
+                                    content: Text(
+                                      'ScorePartner ID copied: ${player.spPId}',
+                                    ),
+                                    duration: const Duration(seconds: 2),
+                                  ),
+                                );
+                              },
+                        child: Padding(
+                          padding: EdgeInsets.symmetric(
+                            vertical: 4.h,
+                            horizontal: 4.w,
                           ),
-                          SizedBox(height: 4.h),
-                          Text(
-                            'SCOREPARTNER ID',
-                            style: TextStyle(
-                              fontSize: 10.sp,
-                              fontWeight: FontWeight.w600,
-                              color: ThemeHelper.of(context).textSecondary,
-                              letterSpacing: 0.5,
-                            ),
+                          child: Column(
+                            children: [
+                              Icon(
+                                Icons.sports_cricket,
+                                size: 20.sp,
+                                color: AppTheme.stadiumOrange,
+                              ),
+                              SizedBox(height: 4.h),
+                              Text(
+                                'SCOREPARTNER ID',
+                                style: TextStyle(
+                                  fontSize: 10.sp,
+                                  fontWeight: FontWeight.w600,
+                                  color: ThemeHelper.of(context).textSecondary,
+                                  letterSpacing: 0.5,
+                                ),
+                              ),
+                              SizedBox(height: 2.h),
+                              Row(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Flexible(
+                                    child: Text(
+                                      player.spPId.isNotEmpty
+                                          ? player.spPId
+                                          : 'N/A',
+                                      style: TextStyle(
+                                        fontSize: 12.sp,
+                                        fontWeight: FontWeight.bold,
+                                        color: AppTheme.stadiumOrange,
+                                      ),
+                                      textAlign: TextAlign.center,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                  if (player.spPId.isNotEmpty) ...[
+                                    SizedBox(width: 4.w),
+                                    Icon(
+                                      Icons.copy_rounded,
+                                      size: 12.sp,
+                                      color: AppTheme.stadiumOrange,
+                                    ),
+                                  ],
+                                ],
+                              ),
+                            ],
                           ),
-                          SizedBox(height: 2.h),
-                          Text(
-                            player.spPId.isNotEmpty ? player.spPId : 'N/A',
-                            style: TextStyle(
-                              fontSize: 12.sp,
-                              fontWeight: FontWeight.bold,
-                              color: AppTheme.stadiumOrange,
-                            ),
-                            textAlign: TextAlign.center,
-                          ),
-                        ],
+                        ),
                       ),
                     ),
                   ],

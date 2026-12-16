@@ -11,6 +11,7 @@ import '../../providers/auth_provider.dart';
 import '../matches/live_scoring_screen.dart';
 import '../../widgets/qr_scanner_screen.dart';
 import '../../widgets/places_autocomplete_field.dart';
+import '../../widgets/match/umpire_picker_section.dart';
 
 class CreateMatchScreen extends StatefulWidget {
   final TournamentModel? tournament;
@@ -69,6 +70,10 @@ class _CreateMatchScreenState extends State<CreateMatchScreen> {
 
   // Match Stage Selection
   String _selectedStage = 'League Match';
+
+  // Match Umpires
+  bool _needsUmpire = false;
+  List<MatchUmpire> _selectedUmpires = [];
   final List<String> _stages = [
     'League Match',
     'Group Stage',
@@ -416,6 +421,8 @@ class _CreateMatchScreenState extends State<CreateMatchScreen> {
             ...team1Batters.map((p) => p.playerId),
             ...team2Batters.map((p) => p.playerId),
           }.toList(),
+          needsUmpire: _needsUmpire,
+          umpires: _needsUmpire ? _selectedUmpires : const [],
         );
 
         // Save to Firebase
@@ -671,7 +678,20 @@ class _CreateMatchScreenState extends State<CreateMatchScreen> {
                 ),
               ],
 
-              SizedBox(height: 48.h),
+              // Match Umpires (Optional)
+              SizedBox(height: 20.h),
+              UmpirePickerSection(
+                needsUmpire: _needsUmpire,
+                onNeedsUmpireChanged: (val) => setState(() {
+                  _needsUmpire = val;
+                  if (!val) _selectedUmpires = [];
+                }),
+                umpires: _selectedUmpires,
+                onUmpiresChanged: (list) =>
+                    setState(() => _selectedUmpires = list),
+              ),
+
+              SizedBox(height: 32.h),
               SizedBox(
                 width: double.infinity,
                 child: ElevatedButton(

@@ -84,8 +84,8 @@ class ProfileMatchCard extends StatelessWidget {
     final isTeam2Winner = isCompleted &&
         (match.winnerTeamId == match.team2Id || match.winnerTeam == match.team2Name);
 
-    final bool hasTournament =
-        match.tournamentName != null && match.tournamentName!.trim().isNotEmpty;
+    final String? tournamentLabel = match.resolvedTournamentName;
+    final bool hasTournament = tournamentLabel != null;
     final bool hasCustomName = match.matchName.isNotEmpty &&
         match.matchName.toLowerCase() !=
             '${match.team1Name} vs ${match.team2Name}'.toLowerCase() &&
@@ -182,41 +182,42 @@ class ProfileMatchCard extends StatelessWidget {
 
                     SizedBox(width: 6.w),
 
-                    // Tournament Badge if present
+                    // Tournament Badge or Match Name — takes middle space
                     if (hasTournament)
                       Expanded(
-                        flex: 2,
-                        child: Container(
-                          padding: EdgeInsets.symmetric(horizontal: 7.w, vertical: 3.h),
-                          decoration: BoxDecoration(
-                            color: Colors.amber.withValues(alpha: 0.12),
-                            borderRadius: BorderRadius.circular(100.r),
-                            border: Border.all(color: Colors.amber.withValues(alpha: 0.3), width: 0.8),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(Icons.emoji_events, size: 11.sp, color: Colors.amber[800]),
-                              SizedBox(width: 3.w),
-                              Flexible(
-                                child: Text(
-                                  match.tournamentName!.trim(),
-                                  style: TextStyle(
-                                    fontSize: 9.5.sp,
-                                    fontWeight: FontWeight.w700,
-                                    color: th.isDark ? Colors.amber[300] : const Color(0xFFD97706),
+                        child: Align(
+                          alignment: Alignment.centerLeft,
+                          child: Container(
+                            padding: EdgeInsets.symmetric(horizontal: 7.w, vertical: 3.h),
+                            decoration: BoxDecoration(
+                              color: Colors.amber.withValues(alpha: 0.12),
+                              borderRadius: BorderRadius.circular(100.r),
+                              border: Border.all(color: Colors.amber.withValues(alpha: 0.3), width: 0.8),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(Icons.emoji_events, size: 11.sp, color: Colors.amber[800]),
+                                SizedBox(width: 3.w),
+                                Flexible(
+                                  child: Text(
+                                    tournamentLabel,
+                                    style: TextStyle(
+                                      fontSize: 9.5.sp,
+                                      fontWeight: FontWeight.w700,
+                                      color: th.isDark ? Colors.amber[300] : const Color(0xFFD97706),
+                                    ),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
                                   ),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
                                 ),
-                              ),
-                            ],
+                              ],
+                            ),
                           ),
                         ),
                       )
                     else if (hasCustomName)
                       Expanded(
-                        flex: 2,
                         child: Text(
                           match.matchName,
                           style: TextStyle(
@@ -233,8 +234,9 @@ class ProfileMatchCard extends StatelessWidget {
 
                     SizedBox(width: 6.w),
 
-                    // Format Badge (e.g. T20 • 20 Ov)
-                    Flexible(
+                    // Format Badge (e.g. T20 • 20 Ov) — flush right
+                    ConstrainedBox(
+                      constraints: BoxConstraints(maxWidth: 130.w),
                       child: FittedBox(
                         fit: BoxFit.scaleDown,
                         alignment: Alignment.centerRight,
@@ -330,7 +332,6 @@ class ProfileMatchCard extends StatelessWidget {
                 Row(
                   children: [
                     Expanded(
-                      flex: 3,
                       child: Row(
                         children: [
                           Icon(Icons.location_on_outlined, size: 12.sp, color: th.textSecondary),
@@ -356,8 +357,8 @@ class ProfileMatchCard extends StatelessWidget {
                       ),
                     ),
                     SizedBox(width: 8.w),
-                    Flexible(
-                      flex: 2,
+                    ConstrainedBox(
+                      constraints: BoxConstraints(maxWidth: 120.w),
                       child: FittedBox(
                         fit: BoxFit.scaleDown,
                         alignment: Alignment.centerRight,
@@ -429,79 +430,93 @@ class ProfileMatchCard extends StatelessWidget {
           }
         }
 
-        return Row(
-          children: [
-            // Team Logo / Profile Picture
-            GestureDetector(
-              onTap: hasProfile ? navigateToTeamProfile : null,
-              child: TeamLogoWidget(
-                teamName: teamName,
-                logoUrl: logoUrl,
-                size: 26.sp,
-              ),
-            ),
-            SizedBox(width: 8.w),
+        return LayoutBuilder(
+          builder: (context, rowConstraints) {
+            final availWidth =
+                (rowConstraints.maxWidth - 26.sp - 16.w).clamp(60.0, double.infinity);
+            final scoreMaxWidth =
+                (availWidth * (isTest ? 0.52 : 0.45)).clamp(40.0, isTest ? 165.w : 125.w);
 
-            // Team Name & Status Badges
-            Expanded(
-              flex: 3,
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: hasProfile ? navigateToTeamProfile : null,
-                child: Row(
-                  children: [
-                    Flexible(
-                      child: Text(
-                        teamName,
-                        style: TextStyle(
-                          fontSize: 13.sp,
-                          fontWeight: isWinner || isBatting ? FontWeight.w800 : FontWeight.w600,
-                          color: isWinner
-                              ? (th.isDark ? Colors.amberAccent : AppTheme.primaryOrange)
-                              : th.textPrimary,
+            return Row(
+              children: [
+                // Team Logo / Profile Picture
+                GestureDetector(
+                  onTap: hasProfile ? navigateToTeamProfile : null,
+                  child: TeamLogoWidget(
+                    teamName: teamName,
+                    logoUrl: logoUrl,
+                    size: 26.sp,
+                  ),
+                ),
+                SizedBox(width: 8.w),
+
+                // Team Name & Status Badges
+                Expanded(
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: hasProfile ? navigateToTeamProfile : null,
+                    child: Row(
+                      children: [
+                        Flexible(
+                          flex: 3,
+                          child: Text(
+                            teamName,
+                            style: TextStyle(
+                              fontSize: 13.sp,
+                              fontWeight: isWinner || isBatting ? FontWeight.w800 : FontWeight.w600,
+                              color: isWinner
+                                  ? (th.isDark ? Colors.amberAccent : AppTheme.primaryOrange)
+                                  : th.textPrimary,
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
                         ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                    if (isWinner) ...[
-                      SizedBox(width: 4.w),
-                      Icon(Icons.emoji_events, size: 12.sp, color: Colors.amber),
-                    ],
-                    if (isBatting) ...[
-                      SizedBox(width: 5.w),
-                      Container(
-                        padding: EdgeInsets.symmetric(horizontal: 5.w, vertical: 1.5.h),
-                        decoration: BoxDecoration(
-                          color: AppTheme.primaryOrange.withValues(alpha: 0.12),
-                          borderRadius: BorderRadius.circular(4.r),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(Icons.sports_cricket, size: 9.sp, color: AppTheme.primaryOrange),
-                            SizedBox(width: 2.w),
-                            Text(
-                              'Batting',
-                              style: TextStyle(
-                                fontSize: 8.sp,
-                                fontWeight: FontWeight.w700,
-                                color: AppTheme.primaryOrange,
+                        if (isWinner) ...[
+                          SizedBox(width: 4.w),
+                          Icon(Icons.emoji_events, size: 12.sp, color: Colors.amber),
+                        ],
+                        if (isBatting) ...[
+                          SizedBox(width: 5.w),
+                          Flexible(
+                            flex: 2,
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              alignment: Alignment.centerLeft,
+                              child: Container(
+                                padding: EdgeInsets.symmetric(horizontal: 5.w, vertical: 1.5.h),
+                                decoration: BoxDecoration(
+                                  color: AppTheme.primaryOrange.withValues(alpha: 0.12),
+                                  borderRadius: BorderRadius.circular(4.r),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(Icons.sports_cricket, size: 9.sp, color: AppTheme.primaryOrange),
+                                    SizedBox(width: 2.w),
+                                    Text(
+                                      'Batting',
+                                      style: TextStyle(
+                                        fontSize: 8.sp,
+                                        fontWeight: FontWeight.w700,
+                                        color: AppTheme.primaryOrange,
+                                      ),
+                                    ),
+                                  ],
+                                ),
                               ),
                             ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ],
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
                 ),
-              ),
-            ),
-            SizedBox(width: 6.w),
+                SizedBox(width: 8.w),
 
-            // Score Display
-            Flexible(
-              flex: 2,
+                // Score Display — flush right
+                ConstrainedBox(
+                  constraints: BoxConstraints(maxWidth: scoreMaxWidth),
               child: FittedBox(
                 fit: BoxFit.scaleDown,
                 alignment: Alignment.centerRight,
@@ -582,6 +597,8 @@ class ProfileMatchCard extends StatelessWidget {
               ),
             ),
           ],
+        );
+          },
         );
       },
     );

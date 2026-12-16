@@ -438,16 +438,19 @@ class TournamentInvitationBody extends StatelessWidget {
                               : Icons.group_add_rounded,
                       size: 22,
                     ),
-                    label: Text(
-                      isFull
-                          ? 'Tournament Full'
-                          : isLoggedIn
-                              ? 'Select Team to Register'
-                              : 'Login to Register',
-                      style: const TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: 0.2,
+                    label: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        isFull
+                            ? 'Tournament Full'
+                            : isLoggedIn
+                                ? 'Select Team to Register'
+                                : 'Login to Register',
+                        style: const TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: 0.2,
+                        ),
                       ),
                     ),
                     style: ElevatedButton.styleFrom(
@@ -544,20 +547,33 @@ class TournamentInvitationBody extends StatelessWidget {
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                _buildHeroBadge(
-                  icon: Icons.mail_outline_rounded,
-                  label: 'OFFICIAL INVITE',
-                  bgColor: Colors.black.withValues(alpha: 0.55),
-                  fgColor: Colors.white,
+                Flexible(
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: _buildHeroBadge(
+                      icon: Icons.mail_outline_rounded,
+                      label: 'OFFICIAL INVITE',
+                      bgColor: Colors.black.withValues(alpha: 0.55),
+                      fgColor: Colors.white,
+                    ),
+                  ),
                 ),
-                _buildHeroBadge(
-                  icon: isFull ? Icons.lock_outline_rounded : Icons.verified_rounded,
-                  label: isFull
-                      ? 'FULL'
-                      : '$spotsLeft ${spotsLeft == 1 ? 'SPOT' : 'SPOTS'} LEFT',
-                  bgColor: (isFull ? Colors.red[600]! : const Color(0xFF16A34A))
-                      .withValues(alpha: 0.90),
-                  fgColor: Colors.white,
+                const SizedBox(width: 8),
+                Flexible(
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerRight,
+                    child: _buildHeroBadge(
+                      icon: isFull ? Icons.lock_outline_rounded : Icons.verified_rounded,
+                      label: isFull
+                          ? 'FULL'
+                          : '$spotsLeft ${spotsLeft == 1 ? 'SPOT' : 'SPOTS'} LEFT',
+                      bgColor: (isFull ? Colors.red[600]! : const Color(0xFF16A34A))
+                          .withValues(alpha: 0.90),
+                      fgColor: Colors.white,
+                    ),
+                  ),
                 ),
               ],
             ),

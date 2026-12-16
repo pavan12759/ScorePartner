@@ -16,6 +16,7 @@ import 'package:scorepatner/presentation/screens/matches/tabs/commentary_tab.dar
 import 'package:scorepatner/presentation/screens/matches/tabs/overs_tab.dart';
 import 'package:scorepatner/presentation/screens/matches/tabs/news_tab.dart';
 import 'package:scorepatner/presentation/screens/matches/tabs/squads_tab.dart';
+import 'package:scorepatner/presentation/screens/matches/tabs/umpires_tab.dart';
 import 'package:scorepatner/presentation/screens/matches/ball_history_edit_screen.dart';
 import 'package:scorepatner/presentation/screens/matches/match_scorecard_screen.dart';
 import 'package:scorepatner/presentation/widgets/mvp_calculator_widget.dart';
@@ -65,6 +66,7 @@ class _MatchDetailScreenState extends State<MatchDetailScreen>
     'Stars',
     'Key Moments',
     'News',
+    'Umpires',
   ];
 
   @override
@@ -345,6 +347,7 @@ class _MatchDetailScreenState extends State<MatchDetailScreen>
                       child: KeyMomentsCard(match: match),
                     ),
                     NewsTab(match: match),
+                    UmpiresTab(match: match, isAdmin: isAdmin),
                   ],
                 ),
               ),
@@ -363,6 +366,7 @@ class _MatchDetailScreenState extends State<MatchDetailScreen>
     {'icon': Icons.scoreboard_outlined, 'label': 'Score', 'tabIndex': 2},
     {'icon': Icons.sports_cricket, 'label': 'Overs', 'tabIndex': 5},
     {'icon': Icons.group_outlined, 'label': 'Squads', 'tabIndex': 4},
+    {'icon': Icons.gavel_rounded, 'label': 'Umpires', 'tabIndex': 9},
     {'icon': Icons.star_rounded, 'label': 'Stars', 'tabIndex': 6},
     {'icon': Icons.flash_on_rounded, 'label': 'Key Moments', 'tabIndex': 7},
   ];
@@ -516,32 +520,30 @@ class _MatchDetailScreenState extends State<MatchDetailScreen>
         mainAxisSize: MainAxisSize.min,
         children: [
                   // Tournament name (if tournament match)
-                  if (match.tournamentId != null &&
-                      match.tournamentName != null &&
-                      match.tournamentName!.isNotEmpty)
-                    Padding(
-                      padding: EdgeInsets.only(bottom: 8.h),
-                      child: GestureDetector(
-                        onTap: () => _navigateToTournament(match.tournamentId!),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(Icons.emoji_events_rounded, size: 14.sp, color: AppTheme.primaryOrange),
-                            SizedBox(width: 6.w),
-                            Flexible(
-                              child: Text(
-                                match.tournamentName!,
-                                style: TextStyle(
-                                  color: th.textPrimary,
-                                  fontSize: 12.sp,
-                                  fontWeight: FontWeight.bold,
-                                ),
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
+                  if (match.tournamentId != null && match.tournamentId!.isNotEmpty)
+                    Builder(
+                      builder: (context) {
+                        final fallbackName = match.resolvedTournamentName;
+                        if (fallbackName != null && fallbackName.isNotEmpty) {
+                          return _buildTournamentBannerLink(
+                            context,
+                            tournamentId: match.tournamentId!,
+                            title: fallbackName,
+                          );
+                        }
+                        return FutureBuilder<TournamentModel?>(
+                          future: _dataService.getTournamentById(match.tournamentId!),
+                          builder: (context, tSnap) {
+                            final fetchedName = tSnap.data?.name.trim() ?? '';
+                            if (fetchedName.isEmpty) return const SizedBox.shrink();
+                            return _buildTournamentBannerLink(
+                              context,
+                              tournamentId: match.tournamentId!,
+                              title: fetchedName,
+                            );
+                          },
+                        );
+                      },
                     ),
 
                   // Main score card
@@ -1415,6 +1417,39 @@ class _MatchDetailScreenState extends State<MatchDetailScreen>
         SnackBar(content: Text('Error: $e'), backgroundColor: Colors.red),
       );
     }
+  }
+
+  Widget _buildTournamentBannerLink(
+    BuildContext context, {
+    required String tournamentId,
+    required String title,
+  }) {
+    final th = ThemeHelper.of(context);
+    return Padding(
+      padding: EdgeInsets.only(bottom: 8.h),
+      child: GestureDetector(
+        onTap: () => _navigateToTournament(tournamentId),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.emoji_events_rounded,
+                size: 14.sp, color: AppTheme.primaryOrange),
+            SizedBox(width: 6.w),
+            Flexible(
+              child: Text(
+                title,
+                style: TextStyle(
+                  color: th.textPrimary,
+                  fontSize: 12.sp,
+                  fontWeight: FontWeight.bold,
+                ),
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   /// Dynamic score section with glassmorphism and animated scores
