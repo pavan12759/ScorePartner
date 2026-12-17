@@ -70,7 +70,7 @@ class AIQuickPrompts extends StatelessWidget {
               ),
               SizedBox(height: 6.h),
               Text(
-                'Your cricket & ScorePartner assistant',
+                'Your all-in-one AI & cricket assistant',
                 style: TextStyle(
                   fontSize: 13.sp,
                   color: Colors.grey.shade500,

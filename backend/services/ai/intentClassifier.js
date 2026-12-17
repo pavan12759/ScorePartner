@@ -22,8 +22,11 @@ function classifyIntent(message) {
     return 'LOCAL_GREETING';
   }
 
-  // 2. News
-  if (msg.includes('news') || msg.includes('latest cricket') || msg.includes('icc news') || msg.includes('ipl news')) {
+  // 2. News (cricket/sports news only; general prompts mentioning "news" go to full AI)
+  if (
+    /\b(cricket|ipl|icc|bcci|t20|odi|test)\s+news\b/.test(msg) ||
+    /^(?:show\s+|get\s+|give\s+me\s+)?(?:the\s+)?(?:latest\s+)?(?:cricket\s+)?news(?:\s+headlines)?$/.test(msg)
+  ) {
     return 'NEWS';
   }
 
@@ -59,38 +62,24 @@ function classifyIntent(message) {
     return 'APP_DATA_RECENT_MATCHES';
   }
 
-  // Search entities with a specific name
-  if (/find player (.+)/.test(msg) || /search player (.+)/.test(msg)) return 'APP_DATA_SEARCH_PLAYER';
-  if (/find team (.+)/.test(msg) || /search team (.+)/.test(msg)) return 'APP_DATA_SEARCH_TEAM';
-  if (/find tournament (.+)/.test(msg) || /search tournament (.+)/.test(msg)) return 'APP_DATA_SEARCH_TOURNAMENT';
-  
-  // General find with an actual name (e.g. "Find Pavan", "Search for Virat")
-  // Filter out generic articles/pronouns that aren't real search terms
-  if (/(?:find|search(?: for)?)\s+(.+)/i.test(msg)) {
-    const captured = RegExp.$1.trim();
-    const genericWords = ['a', 'an', 'the', 'some', 'any', 'me', 'my', 'it', 'this', 'that'];
-    if (!genericWords.includes(captured) && !msg.includes('analyze') && !msg.includes('compare') && !msg.includes('report') && !msg.includes('explain')) {
-      return 'APP_DATA_SEARCH_GENERAL';
-    }
-  }
+  // Search entities with explicit ScorePartner entity keyword
+  if (/^(?:find|search(?:\s+for)?)\s+player\s+(.+)/.test(msg)) return 'APP_DATA_SEARCH_PLAYER';
+  if (/^(?:find|search(?:\s+for)?)\s+team\s+(.+)/.test(msg)) return 'APP_DATA_SEARCH_TEAM';
+  if (/^(?:find|search(?:\s+for)?)\s+tournament\s+(.+)/.test(msg)) return 'APP_DATA_SEARCH_TOURNAMENT';
 
-  // General show (e.g. "Show Team A", "Show Rahul's profile")
-  if (/show (.+)/.test(msg)) {
-    if (!msg.includes('analyze') && !msg.includes('compare') && !msg.includes('report') && !msg.includes('explain')) {
-      return 'APP_DATA_SEARCH_GENERAL';
-    }
-  }
-
-  // 4. ScorePartner RAG Knowledge
+  // 4. ScorePartner RAG Knowledge (only when ScorePartner / cricket-scoring terms appear)
+  const appDomainRegex = /\b(scorepartner|match|matches|team|teams|tournament|tournaments|league|scoring|live scoring|broadcast|points table)\b/;
   const ragPatterns = [
     /how to (create|add|start|use)/,
     /how does (scoring|live scoring|live broadcast) work/,
     /how do i/
   ];
 
-  for (const pattern of ragPatterns) {
-    if (pattern.test(msg)) {
-      return 'RAG_KNOWLEDGE';
+  if (appDomainRegex.test(msg)) {
+    for (const pattern of ragPatterns) {
+      if (pattern.test(msg)) {
+        return 'RAG_KNOWLEDGE';
+      }
     }
   }
 

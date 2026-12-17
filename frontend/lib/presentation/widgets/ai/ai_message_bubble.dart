@@ -103,9 +103,9 @@ class AIMessageBubble extends StatelessWidget {
                     color: isDark ? Colors.white10 : Colors.grey.shade200,
                   ),
                 ),
-                child: Text(
+                child: _buildFormattedText(
                   message.content,
-                  style: TextStyle(
+                  TextStyle(
                     color: isDark ? Colors.white : Colors.black87,
                     fontSize: 14.sp,
                     height: 1.5,
@@ -231,6 +231,56 @@ class AIMessageBubble extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+
+  /// Renders simple Markdown (**bold**, `code`, bullet/heading markers) cleanly.
+  Widget _buildFormattedText(String rawText, TextStyle baseStyle) {
+    final normalizedLines = rawText.split('\n').map((line) {
+      final headingMatch = RegExp(r'^\s{0,3}#{1,4}\s+(.+)$').firstMatch(line);
+      if (headingMatch != null) {
+        return '**${headingMatch.group(1)!.trim()}**';
+      }
+      final bulletMatch = RegExp(r'^\s*[-*]\s+(.+)$').firstMatch(line);
+      if (bulletMatch != null) {
+        return '• ${bulletMatch.group(1)!}';
+      }
+      return line;
+    }).join('\n');
+
+    final spans = <InlineSpan>[];
+    final tokenRegex = RegExp(r'(\*\*[^*]+\*\*|`[^`]+`)');
+    int index = 0;
+
+    for (final match in tokenRegex.allMatches(normalizedLines)) {
+      if (match.start > index) {
+        spans.add(TextSpan(text: normalizedLines.substring(index, match.start)));
+      }
+      final token = match.group(0)!;
+      if (token.startsWith('**') && token.endsWith('**') && token.length > 4) {
+        spans.add(TextSpan(
+          text: token.substring(2, token.length - 2),
+          style: baseStyle.copyWith(fontWeight: FontWeight.w700),
+        ));
+      } else if (token.startsWith('`') && token.endsWith('`') && token.length > 2) {
+        spans.add(TextSpan(
+          text: token.substring(1, token.length - 1),
+          style: baseStyle.copyWith(
+            fontFamily: 'monospace',
+            fontWeight: FontWeight.w600,
+          ),
+        ));
+      } else {
+        spans.add(TextSpan(text: token));
+      }
+      index = match.end;
+    }
+    if (index < normalizedLines.length) {
+      spans.add(TextSpan(text: normalizedLines.substring(index)));
+    }
+
+    return Text.rich(
+      TextSpan(style: baseStyle, children: spans),
     );
   }
 }

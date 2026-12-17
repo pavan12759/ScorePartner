@@ -485,11 +485,20 @@ async function executeTool(toolName, args, userId) {
 
       const snapshot = await db.collection('tournaments')
         .where('organizerId', '==', userId)
-        .orderBy('startDate', 'desc')
-        .limit(limit)
         .get();
 
-      const tournaments = snapshot.docs.map(doc => sanitizeTournament({ id: doc.id, ...doc.data() }));
+      const getStartMs = (val) => {
+        if (!val) return 0;
+        if (typeof val === 'object' && val._seconds) return val._seconds * 1000;
+        const ms = new Date(val).getTime();
+        return Number.isNaN(ms) ? 0 : ms;
+      };
+
+      const tournaments = snapshot.docs
+        .map(doc => ({ id: doc.id, ...doc.data() }))
+        .sort((a, b) => getStartMs(b.startDate) - getStartMs(a.startDate))
+        .slice(0, limit)
+        .map(sanitizeTournament);
       return { found: tournaments.length, tournaments };
     }
 

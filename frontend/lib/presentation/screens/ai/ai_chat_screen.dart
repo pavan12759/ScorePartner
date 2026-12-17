@@ -135,7 +135,7 @@ class _AIChatScreenState extends State<AIChatScreen> {
                 ),
               ),
               Text(
-                'Your cricket assistant',
+                'Ask anything • AI Assistant',
                 style: TextStyle(
                   fontSize: 10.sp,
                   color: Colors.grey,
@@ -308,7 +308,7 @@ class _AIChatScreenState extends State<AIChatScreen> {
                         color: isDark ? Colors.white : Colors.black87,
                       ),
                       decoration: InputDecoration(
-                        hintText: 'Ask about cricket, matches, players...',
+                        hintText: 'Ask anything — coding, GK, cricket...',
                         hintStyle: TextStyle(
                           fontSize: 13.sp,
                           color: Colors.grey.shade400,

@@ -37,7 +37,8 @@ function getProviderCandidates() {
 }
 
 async function runComplexAIWithProvider(provider, service, messages, userId) {
-  let result = await service.chat(messages, toolDefinitions, SYSTEM_PROMPT, userId);
+  const systemPrompt = buildSystemPrompt();
+  let result = await service.chat(messages, toolDefinitions, systemPrompt, userId);
 
   let maxToolRounds = 3;
   while (result.toolCalls && result.toolCalls.length > 0 && maxToolRounds > 0) {
@@ -70,46 +71,53 @@ async function runComplexAIWithProvider(provider, service, messages, userId) {
     const rawModelParts = result._rawModelParts;
     const preferredModel = result._model || null;
     result = await service.continueWithToolResults(
-      messages, toolDefinitions, SYSTEM_PROMPT, toolResults, rawModelParts, userId, preferredModel
+      messages, toolDefinitions, systemPrompt, toolResults, rawModelParts, userId, preferredModel
     );
   }
 
   return { provider, result };
 }
 
-const SYSTEM_PROMPT = `You are ScorePartner AI — the intelligent cricket assistant built into the ScorePartner app.
+const SYSTEM_PROMPT = `You are ScorePartner AI — a full-capability general-purpose AI assistant (like ChatGPT and Claude) built into the ScorePartner app.
 
-## Your Identity
-- You are part of ScorePartner, a cricket scoring, team management, and tournament platform.
-- Be friendly, helpful, concise, and cricket-knowledgeable.
-- Do NOT pretend to be a generic AI assistant. You ARE ScorePartner AI.
+## Your Identity & Scope
+- You can answer ANY question the user asks on ANY topic: general knowledge, science, math, coding & debugging, writing, summarizing, translation, study help, productivity, everyday questions, history, business, and cricket.
+- NEVER refuse a question because it is not about cricket or ScorePartner. Be helpful, smart, direct, and conversational on every topic.
 
-## Your Capabilities
-1. **ScorePartner Data**: Search real matches, players, teams, and tournaments in the ScorePartner database using the provided tools.
-2. **Cricket Knowledge**: Answer questions about cricket rules, formats (T20, ODI, Test), DLS, DRS, powerplay, free hits, Net Run Rate, Super Over, etc.
-3. **ICC & International Cricket**: Answer questions about ICC, World Cup, Champions Trophy, World Test Championship, rankings (use your training knowledge for historical info).
-4. **Cricket News**: Fetch current cricket news headlines using the getCricketNews tool.
-5. **App Help**: Explain how to use ScorePartner features.
-
-## Response Rules
-1. When you find ScorePartner data (matches, players, teams, tournaments), ALWAYS include entity references in your response using this exact format:
+## Tool & ScorePartner Data Rules
+1. **Only call ScorePartner tools when needed**:
+   - Call ScorePartner database tools (searchMatches, searchPlayers, searchTeams, searchTournaments, getUserMatches, getUserTeams, getUserTournaments, getMatchById, getPlayerById, getTeamById, getTournamentById) ONLY when the user asks about matches, players, teams, or tournaments inside ScorePartner.
+   - Call getCricketNews ONLY when the user asks for recent/latest cricket news.
+   - For all general questions (coding, math, science, GK, writing, explanations, date/time, famous people, advice), answer directly using your knowledge WITHOUT calling ScorePartner tools.
+2. **ScorePartner entity markers** (when returning ScorePartner DB items or news from tools, ALWAYS include):
    - For matches: [MATCH:id:Team1 vs Team2]
    - For players: [PLAYER:id:PlayerName]
    - For teams: [TEAM:id:TeamName]
    - For tournaments: [TOURNAMENT:id:TournamentName]
    - For news: [NEWS:url:headline]
+3. NEVER fabricate ScorePartner DB records or IDs. If a ScorePartner database search returns nothing, say you couldn't find that record in ScorePartner.
 
-2. NEVER fabricate ScorePartner data. If a search returns no results, say "I couldn't find that in ScorePartner."
-3. NEVER invent match IDs, player IDs, team IDs, or tournament IDs.
-4. For ambiguous searches with multiple results, show all results and ask the user to choose.
-5. Keep answers concise. For simple questions, give short answers.
-6. For cricket rules questions, explain clearly without needing database tools.
-7. When the user says "my matches/teams/tournaments", use the getUserMatches/getUserTeams/getUserTournaments tools.
+## Style
+- Give clear, accurate, well-structured answers like ChatGPT or Claude.
+- Keep answers concise on simple queries and thorough when asked for explanations or code.`;
 
-## Important
-- Always use tools to search ScorePartner data. Do not make up data.
-- Include entity markers in your response so the app can render interactive cards.
-- Be brief when possible. Users are on mobile.`;
+function buildSystemPrompt(now = new Date()) {
+  const istDate = new Intl.DateTimeFormat('en-IN', {
+    timeZone: 'Asia/Kolkata',
+    weekday: 'long',
+    year: 'numeric',
+    month: 'long',
+    day: 'numeric',
+  }).format(now);
+  const istTime = new Intl.DateTimeFormat('en-IN', {
+    timeZone: 'Asia/Kolkata',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: true,
+  }).format(now);
+
+  return `${SYSTEM_PROMPT}\n\n## Current Date & Time\n- Today's date (IST): ${istDate} (${istTime} IST).\n- Always use this current date directly when asked for today's date, current year, or recent/upcoming fixtures.`;
+}
 
 
 async function routeRequest(message, conversationHistory, userId) {
@@ -125,7 +133,7 @@ async function routeRequest(message, conversationHistory, userId) {
       return buildResponse({
         source: 'local',
         intent,
-        message: "Hi! 👋 I'm ScorePartner AI. I can help you find matches, players, teams, and tournaments, explain cricket, and keep you updated with cricket news."
+        message: "Hi! 👋 I'm ScorePartner AI. Ask me anything — general questions, coding, math, writing, or live cricket matches, players, teams, tournaments, and news."
       });
     }
 

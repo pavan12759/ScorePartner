@@ -250,14 +250,16 @@ test('aiRouter routes to NVIDIA NIM and falls back to Groq on upstream error', a
   }
 });
 
-test('aiRouter routes to Zhipu when configured as AI_PROVIDER', async () => {
+test('aiRouter routes to Zhipu when configured as AI_PROVIDER and includes current date in prompt', async () => {
   const originalEnv = { ...process.env };
   const originalFetch = global.fetch;
 
+  let systemMessageContent = '';
   global.fetch = async (url, options) => {
     assert.match(String(url), /api\.z\.ai\/api\/paas\/v4\/chat\/completions/);
     const body = JSON.parse(options.body);
     assert.equal(body.model, 'glm-4.7-flash');
+    systemMessageContent = body.messages.find(m => m.role === 'system')?.content || '';
     return {
       ok: true,
       status: 200,
@@ -279,6 +281,8 @@ test('aiRouter routes to Zhipu when configured as AI_PROVIDER', async () => {
     assert.equal(res.success, true);
     assert.equal(res.source, 'zhipu');
     assert.match(res.message, /Zhipu GLM/i);
+    assert.match(systemMessageContent, /Today's date \(IST\):/i);
+    assert.match(systemMessageContent, new RegExp(String(new Date().getFullYear())));
   } finally {
     global.fetch = originalFetch;
     process.env = originalEnv;
@@ -511,4 +515,22 @@ test('GeminiAIService.generatePerformerPoster strips data URL, retries on 404/42
     if (originalImageModel === undefined) delete process.env.GEMINI_IMAGE_MODEL;
     else process.env.GEMINI_IMAGE_MODEL = originalImageModel;
   }
+});
+
+test('classifyIntent sends general non-cricket questions to COMPLEX_AI without DB/RAG hijacking', () => {
+  const { classifyIntent } = require('../services/ai/intentClassifier');
+
+  // General ChatGPT/Claude-style prompts must reach the full LLM
+  assert.equal(classifyIntent('find the area of a circle'), 'COMPLEX_AI');
+  assert.equal(classifyIntent('show me how binary search works in Python'), 'COMPLEX_AI');
+  assert.equal(classifyIntent('how do i write a professional email'), 'COMPLEX_AI');
+  assert.equal(classifyIntent('how to add two numbers in javascript'), 'COMPLEX_AI');
+  assert.equal(classifyIntent('write a news headline for a science discovery'), 'COMPLEX_AI');
+  assert.equal(classifyIntent('what is date of today'), 'COMPLEX_AI');
+
+  // Explicit ScorePartner intents stay fast and accurate
+  assert.equal(classifyIntent('show my tournaments'), 'APP_DATA_USER_TOURNAMENTS');
+  assert.equal(classifyIntent('find player Virat'), 'APP_DATA_SEARCH_PLAYER');
+  assert.equal(classifyIntent('how do i create a tournament?'), 'RAG_KNOWLEDGE');
+  assert.equal(classifyIntent('latest cricket news'), 'NEWS');
 });
