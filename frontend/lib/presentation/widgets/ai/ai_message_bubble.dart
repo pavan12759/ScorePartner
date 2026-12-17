@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../data/models/ai_models.dart';
 
-/// Chat message bubble for AI conversations
+/// Next-gen AI chat message bubble supporting Markdown formatting, code blocks,
+/// and one-tap copy.
 class AIMessageBubble extends StatelessWidget {
   final AIMessage message;
 
@@ -25,32 +27,39 @@ class AIMessageBubble extends StatelessWidget {
   Widget _buildUserBubble(BuildContext context) {
     return Align(
       alignment: Alignment.centerRight,
-      child: Container(
-        constraints: BoxConstraints(maxWidth: 280.w),
-        margin: EdgeInsets.only(bottom: 12.h, left: 48.w),
-        padding: EdgeInsets.symmetric(horizontal: 16.w, vertical: 12.h),
-        decoration: BoxDecoration(
-          color: AppTheme.primaryOrange,
-          borderRadius: BorderRadius.only(
-            topLeft: Radius.circular(18.r),
-            topRight: Radius.circular(18.r),
-            bottomLeft: Radius.circular(18.r),
-            bottomRight: Radius.circular(4.r),
-          ),
-          boxShadow: [
-            BoxShadow(
-              color: AppTheme.primaryOrange.withOpacity(0.3),
-              blurRadius: 8,
-              offset: const Offset(0, 2),
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxWidth: 285.w),
+        child: Container(
+          margin: EdgeInsets.only(bottom: 14.h, left: 44.w),
+          padding: EdgeInsets.symmetric(horizontal: 16.w, vertical: 12.h),
+          decoration: BoxDecoration(
+            gradient: const LinearGradient(
+              colors: [Color(0xFFFF7A1A), Color(0xFFFF4D00)],
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
             ),
-          ],
-        ),
-        child: Text(
-          message.content,
-          style: TextStyle(
-            color: Colors.white,
-            fontSize: 14.sp,
-            height: 1.4,
+            borderRadius: BorderRadius.only(
+              topLeft: Radius.circular(20.r),
+              topRight: Radius.circular(20.r),
+              bottomLeft: Radius.circular(20.r),
+              bottomRight: Radius.circular(6.r),
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: AppTheme.primaryOrange.withValues(alpha: 0.28),
+                blurRadius: 14,
+                offset: const Offset(0, 4),
+              ),
+            ],
+          ),
+          child: Text(
+            message.content,
+            style: TextStyle(
+              color: Colors.white,
+              fontSize: 14.sp,
+              fontWeight: FontWeight.w500,
+              height: 1.42,
+            ),
           ),
         ),
       ),
@@ -59,126 +68,160 @@ class AIMessageBubble extends StatelessWidget {
 
   Widget _buildAssistantBubble(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final surfaceColor =
+        isDark ? const Color(0xFF15192B) : Colors.white;
+    final borderColor = isDark
+        ? const Color(0xFF2B3252)
+        : const Color(0xFFE6E9F2);
+    final baseStyle = TextStyle(
+      color: isDark ? const Color(0xFFF3F5FC) : const Color(0xFF171A26),
+      fontSize: 14.sp,
+      height: 1.52,
+    );
+
     return Align(
       alignment: Alignment.centerLeft,
       child: Container(
-        constraints: BoxConstraints(maxWidth: 300.w),
-        margin: EdgeInsets.only(bottom: 12.h, right: 32.w),
+        constraints: BoxConstraints(maxWidth: 520.w),
+        margin: EdgeInsets.only(bottom: 14.h, right: 20.w),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // AI Avatar
-            Container(
-              width: 28.w,
-              height: 28.w,
-              margin: EdgeInsets.only(top: 4.h, right: 8.w),
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  colors: [
-                    AppTheme.primaryOrange,
-                    AppTheme.primaryOrange.withOpacity(0.7),
-                  ],
-                ),
-                borderRadius: BorderRadius.circular(8.r),
-              ),
-              child: Icon(
-                Icons.sports_cricket,
-                color: Colors.white,
-                size: 16.sp,
-              ),
-            ),
-            // Message
+            _buildCoreAvatar(),
+            SizedBox(width: 9.w),
             Flexible(
               child: Container(
-                padding: EdgeInsets.symmetric(horizontal: 14.w, vertical: 12.h),
+                padding: EdgeInsets.fromLTRB(14.w, 12.h, 14.w, 9.h),
                 decoration: BoxDecoration(
-                  color: isDark ? const Color(0xFF1E1E2E) : Colors.grey.shade50,
+                  color: surfaceColor,
                   borderRadius: BorderRadius.only(
-                    topLeft: Radius.circular(4.r),
-                    topRight: Radius.circular(18.r),
-                    bottomLeft: Radius.circular(18.r),
-                    bottomRight: Radius.circular(18.r),
+                    topLeft: Radius.circular(6.r),
+                    topRight: Radius.circular(20.r),
+                    bottomLeft: Radius.circular(20.r),
+                    bottomRight: Radius.circular(20.r),
                   ),
-                  border: Border.all(
-                    color: isDark ? Colors.white10 : Colors.grey.shade200,
-                  ),
+                  border: Border.all(color: borderColor, width: 1),
+                  boxShadow: [
+                    BoxShadow(
+                      color: isDark
+                          ? Colors.black.withValues(alpha: 0.25)
+                          : const Color(0xFF1C2541).withValues(alpha: 0.06),
+                      blurRadius: 14,
+                      offset: const Offset(0, 4),
+                    ),
+                  ],
                 ),
-                child: _buildFormattedText(
-                  message.content,
-                  TextStyle(
-                    color: isDark ? Colors.white : Colors.black87,
-                    fontSize: 14.sp,
-                    height: 1.5,
-                  ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    _buildRichBody(message.content, baseStyle, isDark),
+                    if (message.content.trim().isNotEmpty) ...[
+                      SizedBox(height: 8.h),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Container(
+                                width: 6.w,
+                                height: 6.w,
+                                decoration: const BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  color: Color(0xFF10B981),
+                                ),
+                              ),
+                              SizedBox(width: 5.w),
+                              Text(
+                                'SP AI',
+                                style: TextStyle(
+                                  fontSize: 9.5.sp,
+                                  fontWeight: FontWeight.w700,
+                                  letterSpacing: 0.7,
+                                  color: isDark
+                                      ? Colors.white38
+                                      : Colors.black38,
+                                ),
+                              ),
+                            ],
+                          ),
+                          _CopyAnswerButton(
+                            textToCopy: message.content,
+                            isDark: isDark,
+                          ),
+                        ],
+                      ),
+                    ],
+                  ],
                 ),
               ),
             ),
           ],
         ),
+      ),
+    );
+  }
+
+  Widget _buildCoreAvatar() {
+    return Container(
+      width: 30.w,
+      height: 30.w,
+      margin: EdgeInsets.only(top: 2.h),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          colors: [Color(0xFFFF6B00), Color(0xFF7C3AED)],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+        borderRadius: BorderRadius.circular(10.r),
+        boxShadow: [
+          BoxShadow(
+            color: const Color(0xFF7C3AED).withValues(alpha: 0.25),
+            blurRadius: 8,
+            offset: const Offset(0, 2),
+          ),
+        ],
+      ),
+      child: Icon(
+        Icons.auto_awesome_rounded,
+        color: Colors.white,
+        size: 16.sp,
       ),
     );
   }
 
   Widget _buildLoadingBubble(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Align(
       alignment: Alignment.centerLeft,
       child: Container(
-        margin: EdgeInsets.only(bottom: 12.h, right: 32.w),
+        margin: EdgeInsets.only(bottom: 14.h, right: 32.w),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           children: [
+            _buildCoreAvatar(),
+            SizedBox(width: 9.w),
             Container(
-              width: 28.w,
-              height: 28.w,
-              margin: EdgeInsets.only(top: 4.h, right: 8.w),
+              padding: EdgeInsets.symmetric(horizontal: 15.w, vertical: 12.h),
               decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  colors: [
-                    AppTheme.primaryOrange,
-                    AppTheme.primaryOrange.withOpacity(0.7),
-                  ],
-                ),
-                borderRadius: BorderRadius.circular(8.r),
-              ),
-              child: Icon(
-                Icons.sports_cricket,
-                color: Colors.white,
-                size: 16.sp,
-              ),
-            ),
-            Container(
-              padding: EdgeInsets.symmetric(horizontal: 16.w, vertical: 14.h),
-              decoration: BoxDecoration(
-                color: Theme.of(context).brightness == Brightness.dark
-                    ? const Color(0xFF1E1E2E)
-                    : Colors.grey.shade50,
-                borderRadius: BorderRadius.circular(16.r),
+                color: isDark ? const Color(0xFF15192B) : Colors.white,
+                borderRadius: BorderRadius.circular(18.r),
                 border: Border.all(
-                  color: Theme.of(context).brightness == Brightness.dark
-                      ? Colors.white10
-                      : Colors.grey.shade200,
+                  color: isDark
+                      ? const Color(0xFF2B3252)
+                      : const Color(0xFFE6E9F2),
                 ),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  _buildDot(0),
-                  SizedBox(width: 4.w),
-                  _buildDot(1),
-                  SizedBox(width: 4.w),
-                  _buildDot(2),
-                  SizedBox(width: 10.w),
-                  Text(
-                    'Thinking...',
-                    style: TextStyle(
-                      color: Colors.grey.shade500,
-                      fontSize: 12.sp,
-                      fontStyle: FontStyle.italic,
-                    ),
+                boxShadow: [
+                  BoxShadow(
+                    color: const Color(0xFF7C3AED).withValues(alpha: 0.10),
+                    blurRadius: 12,
+                    offset: const Offset(0, 4),
                   ),
                 ],
               ),
+              child: const _ThinkingPulseRow(),
             ),
           ],
         ),
@@ -186,44 +229,34 @@ class AIMessageBubble extends StatelessWidget {
     );
   }
 
-  Widget _buildDot(int index) {
-    return TweenAnimationBuilder<double>(
-      tween: Tween(begin: 0.0, end: 1.0),
-      duration: Duration(milliseconds: 600 + (index * 200)),
-      builder: (context, value, child) {
-        return Container(
-          width: 6.w,
-          height: 6.w,
-          decoration: BoxDecoration(
-            color: AppTheme.primaryOrange.withOpacity(0.4 + (value * 0.6)),
-            shape: BoxShape.circle,
-          ),
-        );
-      },
-    );
-  }
-
   Widget _buildErrorBubble(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Align(
       alignment: Alignment.centerLeft,
       child: Container(
-        constraints: BoxConstraints(maxWidth: 300.w),
+        constraints: BoxConstraints(maxWidth: 310.w),
         margin: EdgeInsets.only(bottom: 12.h, right: 32.w),
         padding: EdgeInsets.symmetric(horizontal: 14.w, vertical: 12.h),
         decoration: BoxDecoration(
-          color: Colors.red.shade50,
+          color: isDark
+              ? const Color(0xFF2A1419)
+              : Colors.red.shade50,
           borderRadius: BorderRadius.circular(16.r),
-          border: Border.all(color: Colors.red.shade200),
+          border: Border.all(
+            color: isDark
+                ? Colors.redAccent.withValues(alpha: 0.4)
+                : Colors.red.shade200,
+          ),
         ),
         child: Row(
           children: [
-            Icon(Icons.error_outline, color: Colors.red.shade400, size: 18.sp),
+            Icon(Icons.bolt_rounded, color: Colors.redAccent, size: 18.sp),
             SizedBox(width: 8.w),
             Expanded(
               child: Text(
                 message.error ?? 'Something went wrong',
                 style: TextStyle(
-                  color: Colors.red.shade700,
+                  color: isDark ? Colors.red.shade200 : Colors.red.shade700,
                   fontSize: 13.sp,
                 ),
               ),
@@ -234,8 +267,68 @@ class AIMessageBubble extends StatelessWidget {
     );
   }
 
-  /// Renders simple Markdown (**bold**, `code`, bullet/heading markers) cleanly.
-  Widget _buildFormattedText(String rawText, TextStyle baseStyle) {
+  /// Splits optional fenced ```code``` blocks from normal prose and formats each.
+  Widget _buildRichBody(String rawText, TextStyle baseStyle, bool isDark) {
+    final codeBlockRegex = RegExp(r'```(?:[a-zA-Z0-9_+-]*)\n?([\s\S]*?)```');
+    final matches = codeBlockRegex.allMatches(rawText).toList();
+    if (matches.isEmpty) {
+      return _buildFormattedText(rawText, baseStyle, isDark);
+    }
+
+    final children = <Widget>[];
+    int cursor = 0;
+    for (final m in matches) {
+      final before = rawText.substring(cursor, m.start).trim();
+      if (before.isNotEmpty) {
+        children.add(_buildFormattedText(before, baseStyle, isDark));
+        children.add(SizedBox(height: 8.h));
+      }
+      final codeText = (m.group(1) ?? '').trimRight();
+      children.add(
+        Container(
+          width: double.infinity,
+          margin: EdgeInsets.only(bottom: 8.h),
+          padding: EdgeInsets.all(11.w),
+          decoration: BoxDecoration(
+            color: isDark ? const Color(0xFF0A0D18) : const Color(0xFF111827),
+            borderRadius: BorderRadius.circular(12.r),
+            border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
+          ),
+          child: SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Text(
+              codeText,
+              style: TextStyle(
+                fontFamily: 'monospace',
+                fontSize: 12.sp,
+                height: 1.45,
+                color: const Color(0xFFE2E8F0),
+              ),
+            ),
+          ),
+        ),
+      );
+      cursor = m.end;
+    }
+
+    final tail = rawText.substring(cursor).trim();
+    if (tail.isNotEmpty) {
+      children.add(_buildFormattedText(tail, baseStyle, isDark));
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: children,
+    );
+  }
+
+  /// Renders Markdown (**bold**, headings, bullets, `inline code`) cleanly.
+  Widget _buildFormattedText(
+    String rawText,
+    TextStyle baseStyle,
+    bool isDark,
+  ) {
     final normalizedLines = rawText.split('\n').map((line) {
       final headingMatch = RegExp(r'^\s{0,3}#{1,4}\s+(.+)$').firstMatch(line);
       if (headingMatch != null) {
@@ -268,6 +361,7 @@ class AIMessageBubble extends StatelessWidget {
           style: baseStyle.copyWith(
             fontFamily: 'monospace',
             fontWeight: FontWeight.w600,
+            color: isDark ? const Color(0xFF7DD3FC) : const Color(0xFF4F46E5),
           ),
         ));
       } else {
@@ -281,6 +375,141 @@ class AIMessageBubble extends StatelessWidget {
 
     return Text.rich(
       TextSpan(style: baseStyle, children: spans),
+    );
+  }
+}
+
+class _CopyAnswerButton extends StatefulWidget {
+  final String textToCopy;
+  final bool isDark;
+
+  const _CopyAnswerButton({required this.textToCopy, required this.isDark});
+
+  @override
+  State<_CopyAnswerButton> createState() => _CopyAnswerButtonState();
+}
+
+class _CopyAnswerButtonState extends State<_CopyAnswerButton> {
+  bool _copied = false;
+
+  Future<void> _copy() async {
+    await Clipboard.setData(ClipboardData(text: widget.textToCopy));
+    if (!mounted) return;
+    setState(() => _copied = true);
+    Future.delayed(const Duration(seconds: 2), () {
+      if (mounted) setState(() => _copied = false);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final color = _copied
+        ? const Color(0xFF10B981)
+        : (widget.isDark ? Colors.white54 : Colors.black45);
+    return InkWell(
+      onTap: _copy,
+      borderRadius: BorderRadius.circular(8.r),
+      child: Padding(
+        padding: EdgeInsets.symmetric(horizontal: 6.w, vertical: 2.h),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              _copied ? Icons.check_rounded : Icons.copy_rounded,
+              size: 12.sp,
+              color: color,
+            ),
+            SizedBox(width: 4.w),
+            Text(
+              _copied ? 'Copied' : 'Copy',
+              style: TextStyle(
+                fontSize: 10.sp,
+                fontWeight: FontWeight.w600,
+                color: color,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ThinkingPulseRow extends StatefulWidget {
+  const _ThinkingPulseRow();
+
+  @override
+  State<_ThinkingPulseRow> createState() => _ThinkingPulseRowState();
+}
+
+class _ThinkingPulseRowState extends State<_ThinkingPulseRow>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1100),
+    )..repeat();
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return AnimatedBuilder(
+      animation: _controller,
+      builder: (context, _) {
+        return Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (int i = 0; i < 3; i++) ...[
+              Builder(
+                builder: (_) {
+                  final phase = ((_controller.value * 3 - i) % 3 + 3) % 3;
+                  final active = phase < 1.2;
+                  return AnimatedContainer(
+                    duration: const Duration(milliseconds: 180),
+                    width: active ? 7.w : 5.w,
+                    height: active ? 14.h : 7.h,
+                    margin: EdgeInsets.only(right: 3.5.w),
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(10.r),
+                      gradient: LinearGradient(
+                        colors: active
+                            ? const [Color(0xFFFF6B00), Color(0xFF7C3AED)]
+                            : [
+                                (isDark ? Colors.white24 : Colors.black26),
+                                (isDark ? Colors.white24 : Colors.black26),
+                              ],
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ],
+            SizedBox(width: 6.w),
+            Text(
+              'Thinking...',
+              style: TextStyle(
+                color: isDark ? Colors.white70 : Colors.black54,
+                fontSize: 12.sp,
+                fontWeight: FontWeight.w600,
+                letterSpacing: 0.2,
+              ),
+            ),
+          ],
+        );
+      },
     );
   }
 }
