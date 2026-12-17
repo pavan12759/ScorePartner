@@ -6,6 +6,7 @@ import 'package:scorepatner/data/models/ai_models.dart';
 import 'package:scorepatner/presentation/screens/ai/ai_chat_screen.dart';
 import 'package:scorepatner/presentation/widgets/ai/ai_message_bubble.dart';
 import 'package:scorepatner/presentation/widgets/ai/ai_quick_prompts.dart';
+import 'package:scorepatner/presentation/widgets/ai/scorepartner_ai_logo.dart';
 
 void main() {
   testWidgets('AIMessageBubble renders markdown bold, bullets, headings, code blocks, and copy action',
@@ -38,6 +39,7 @@ void main() {
     expect(rendered.contains('###'), isFalse);
     expect(find.textContaining('print("hi")'), findsOneWidget);
     expect(find.text('Copy'), findsOneWidget);
+    expect(find.byType(ScorePartnerAiLogo), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -69,6 +71,7 @@ void main() {
 
       await tester.pump();
       expect(find.byType(AIQuickPrompts), findsOneWidget);
+      expect(find.byType(ScorePartnerAiLogo), findsWidgets);
       expect(find.text('Ask ScorePartner AI'), findsOneWidget);
       expect(tester.takeException(), isNull);
     }

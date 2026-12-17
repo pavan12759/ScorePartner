@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
-import '../../../core/theme/app_theme.dart';
+import 'scorepartner_ai_logo.dart';
 
 /// Next-gen Bento starter screen for ScorePartner AI chat.
 class AIQuickPrompts extends StatelessWidget {
@@ -57,10 +57,8 @@ class AIQuickPrompts extends StatelessWidget {
         children: [
           SizedBox(height: 10.h),
 
-          // Glowing Neural AI Core Orb
+          // Glowing ScorePartner AI Core Orb
           Container(
-            width: 78.w,
-            height: 78.w,
             padding: EdgeInsets.all(4.w),
             decoration: BoxDecoration(
               shape: BoxShape.circle,
@@ -73,37 +71,10 @@ class AIQuickPrompts extends StatelessWidget {
                 begin: Alignment.topLeft,
                 end: Alignment.bottomRight,
               ),
-              boxShadow: [
-                BoxShadow(
-                  color: const Color(0xFF7C3AED).withValues(alpha: 0.25),
-                  blurRadius: 26,
-                  spreadRadius: 2,
-                ),
-                BoxShadow(
-                  color: AppTheme.primaryOrange.withValues(alpha: 0.22),
-                  blurRadius: 22,
-                  offset: const Offset(0, 6),
-                ),
-              ],
             ),
-            child: Container(
-              decoration: const BoxDecoration(
-                shape: BoxShape.circle,
-                gradient: LinearGradient(
-                  colors: [
-                    Color(0xFFFF6B00),
-                    Color(0xFFE11D48),
-                    Color(0xFF7C3AED),
-                  ],
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                ),
-              ),
-              child: Icon(
-                Icons.auto_awesome_rounded,
-                color: Colors.white,
-                size: 34.sp,
-              ),
+            child: ScorePartnerAiLogo(
+              size: 72.w,
+              circular: true,
             ),
           ),
 

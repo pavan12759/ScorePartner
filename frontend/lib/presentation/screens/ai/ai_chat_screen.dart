@@ -7,6 +7,7 @@ import '../../../data/models/ai_models.dart';
 import '../../providers/ai_provider.dart';
 import '../../widgets/ai/ai_message_bubble.dart';
 import '../../widgets/ai/ai_quick_prompts.dart';
+import '../../widgets/ai/scorepartner_ai_logo.dart';
 import '../../widgets/ai/ai_match_card.dart';
 import '../../widgets/ai/ai_player_card.dart';
 import '../../widgets/ai/ai_team_card.dart';
@@ -184,29 +185,10 @@ class _AIChatScreenState extends State<AIChatScreen> {
       title: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Container(
-            width: 34.w,
-            height: 34.w,
-            decoration: BoxDecoration(
-              gradient: const LinearGradient(
-                colors: [Color(0xFFFF6B00), Color(0xFF7C3AED)],
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-              ),
-              borderRadius: BorderRadius.circular(11.r),
-              boxShadow: [
-                BoxShadow(
-                  color: const Color(0xFF7C3AED).withValues(alpha: 0.25),
-                  blurRadius: 10,
-                  offset: const Offset(0, 2),
-                ),
-              ],
-            ),
-            child: Icon(
-              Icons.auto_awesome_rounded,
-              color: Colors.white,
-              size: 18.sp,
-            ),
+          ScorePartnerAiLogo(
+            size: 34.w,
+            circular: false,
+            borderRadius: 11.r,
           ),
           SizedBox(width: 10.w),
           Flexible(

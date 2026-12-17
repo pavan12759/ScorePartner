@@ -22,6 +22,7 @@ import '../../widgets/state/scorepartner_skeleton.dart';
 import '../../widgets/state/scorepartner_empty_state.dart';
 import '../../widgets/state/scorepartner_error_state.dart';
 import '../ai/ai_chat_screen.dart';
+import '../../widgets/ai/scorepartner_ai_logo.dart';
 import 'news_detail_screen.dart';
 import '../../../core/utils/app_responsive.dart';
 import '../../../data/models/ai_models.dart';
@@ -1088,31 +1089,9 @@ class _HomeScreenState extends State<HomeScreen> {
               children: [
                 Row(
                   children: [
-                    Container(
-                      padding: EdgeInsets.all(10.w),
-                      decoration: BoxDecoration(
-                        gradient: LinearGradient(
-                          colors: [
-                            AppTheme.primaryOrange,
-                            AppTheme.primaryOrange.withOpacity(0.8),
-                          ],
-                          begin: Alignment.topLeft,
-                          end: Alignment.bottomRight,
-                        ),
-                        shape: BoxShape.circle,
-                        boxShadow: [
-                          BoxShadow(
-                            color: AppTheme.primaryOrange.withOpacity(0.4),
-                            blurRadius: 10,
-                            spreadRadius: 1,
-                          ),
-                        ],
-                      ),
-                      child: Icon(
-                        Icons.auto_awesome,
-                        color: Colors.white,
-                        size: 20.sp,
-                      ),
+                    ScorePartnerAiLogo(
+                      size: 40.w,
+                      circular: true,
                     ),
                     SizedBox(width: 12.w),
                     Expanded(
