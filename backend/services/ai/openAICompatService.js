@@ -2,6 +2,10 @@
  * Unified OpenAI-Compatible AI Service — powers Groq and OpenRouter via native fetch.
  */
 
+try {
+  require('dotenv').config();
+} catch (_) {}
+
 const { checkUsageLimit } = require('./usageLimit');
 
 function buildOpenAIMessages(messages, systemPrompt) {
@@ -222,30 +226,43 @@ const OPENROUTER_CONFIG = {
   },
 };
 
-let _groqInstance = null;
-function getGroqService() {
-  try {
-    require('dotenv').config();
-  } catch (_) {}
-  if (!_groqInstance) {
-    _groqInstance = new OpenAICompatService(GROQ_CONFIG);
+const NVIDIA_CONFIG = {
+  name: 'NVIDIA',
+  apiKeyEnv: 'NVIDIA_API_KEY',
+  baseUrlEnv: 'NVIDIA_BASE_URL',
+  modelEnv: 'NVIDIA_MODEL',
+  defaultBaseUrl: 'https://integrate.api.nvidia.com/v1',
+  defaultModel: 'nvidia/nemotron-3.5-lightning-30b-a3b',
+  placeholders: ['your_nvidia_api_key', 'your_nvidia_api_key_here'],
+};
+
+const ZHIPU_CONFIG = {
+  name: 'Zhipu',
+  apiKeyEnv: 'ZHIPU_API_KEY',
+  baseUrlEnv: 'ZHIPU_BASE_URL',
+  modelEnv: 'ZHIPU_MODEL',
+  defaultBaseUrl: 'https://api.z.ai/api/paas/v4',
+  defaultModel: 'glm-4.7-flash',
+  placeholders: ['your_zhipu_api_key', 'your_zhipu_api_key_here'],
+};
+
+const _instances = {};
+function _getServiceInstance(key, config) {
+  if (!_instances[key]) {
+    _instances[key] = new OpenAICompatService(config);
   }
-  return _groqInstance;
+  return _instances[key];
 }
 
-let _openRouterInstance = null;
-function getOpenRouterService() {
-  try {
-    require('dotenv').config();
-  } catch (_) {}
-  if (!_openRouterInstance) {
-    _openRouterInstance = new OpenAICompatService(OPENROUTER_CONFIG);
-  }
-  return _openRouterInstance;
-}
+const getGroqService = () => _getServiceInstance('groq', GROQ_CONFIG);
+const getOpenRouterService = () => _getServiceInstance('openrouter', OPENROUTER_CONFIG);
+const getNvidiaService = () => _getServiceInstance('nvidia', NVIDIA_CONFIG);
+const getZhipuService = () => _getServiceInstance('zhipu', ZHIPU_CONFIG);
 
 module.exports = {
   OpenAICompatService,
   getGroqService,
   getOpenRouterService,
+  getNvidiaService,
+  getZhipuService,
 };

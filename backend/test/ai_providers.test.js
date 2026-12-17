@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { getGroqService, getOpenRouterService } = require('../services/ai/openAICompatService');
+const { getGroqService, getOpenRouterService, getNvidiaService, getZhipuService } = require('../services/ai/openAICompatService');
 const {
   getGeminiService,
   GeminiAIService,
@@ -131,6 +131,8 @@ test('aiRouter routes to groq and falls back to openrouter when groq fails upstr
     process.env.AI_PROVIDER = 'groq';
     process.env.GROQ_API_KEY = 'gsk_test_key';
     process.env.OPENROUTER_API_KEY = 'sk-or-test-key';
+    delete process.env.NVIDIA_API_KEY;
+    delete process.env.ZHIPU_API_KEY;
     delete process.env.GEMINI_API_KEY;
     process.env.AI_FREE_DAILY_LIMIT = '50';
 
@@ -139,6 +141,144 @@ test('aiRouter routes to groq and falls back to openrouter when groq fails upstr
     assert.equal(res.source, 'openrouter');
     assert.equal(res.intent, 'COMPLEX_AI');
     assert.match(res.message, /OpenRouter fallback/i);
+  } finally {
+    global.fetch = originalFetch;
+    process.env = originalEnv;
+  }
+});
+
+test('aiRouter disconnects Gemini from AI chat even when AI_PROVIDER=gemini', async () => {
+  const originalEnv = { ...process.env };
+  const originalFetch = global.fetch;
+
+  const calledUrls = [];
+  global.fetch = async (url) => {
+    calledUrls.push(String(url));
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({
+        choices: [{
+          message: {
+            role: 'assistant',
+            content: 'Answered by Groq without Gemini.',
+          },
+        }],
+      }),
+    };
+  };
+
+  try {
+    process.env.AI_PROVIDER = 'gemini';
+    process.env.GEMINI_API_KEY = 'test-gemini-key';
+    process.env.GROQ_API_KEY = 'gsk_test_key';
+    delete process.env.NVIDIA_API_KEY;
+    delete process.env.ZHIPU_API_KEY;
+    process.env.AI_FREE_DAILY_LIMIT = '50';
+
+    const res = await routeRequest('Analyze how spin bowlers adapt in dew conditions', [], 'test_user_no_gemini_chat');
+    assert.equal(res.success, true);
+    assert.equal(res.source, 'groq');
+    assert.equal(res.intent, 'COMPLEX_AI');
+    assert.match(res.message, /Groq without Gemini/i);
+    assert.ok(calledUrls.some(u => u.includes('api.groq.com')));
+  } finally {
+    global.fetch = originalFetch;
+    process.env = originalEnv;
+  }
+});
+
+test('aiRouter routes to NVIDIA NIM and falls back to Groq on upstream error', async () => {
+  const originalEnv = { ...process.env };
+  const originalFetch = global.fetch;
+
+  const calledUrls = [];
+  global.fetch = async (url, options) => {
+    const u = String(url);
+    calledUrls.push(u);
+    if (u.includes('integrate.api.nvidia.com')) {
+      const body = JSON.parse(options.body);
+      assert.equal(body.model, 'nvidia/nemotron-3.5-lightning-30b-a3b');
+      if (calledUrls.length === 1) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            choices: [{ message: { role: 'assistant', content: 'Answered by NVIDIA NIM.' } }],
+          }),
+        };
+      }
+      return {
+        ok: false,
+        status: 503,
+        statusText: 'Service Unavailable',
+        json: async () => ({ error: { message: 'overloaded' } }),
+      };
+    }
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({
+        choices: [{ message: { role: 'assistant', content: 'Recovered by Groq fallback.' } }],
+      }),
+    };
+  };
+
+  try {
+    process.env.AI_PROVIDER = 'nvidia';
+    process.env.NVIDIA_API_KEY = 'nvapi_test_key';
+    process.env.NVIDIA_BASE_URL = 'https://integrate.api.nvidia.com/v1';
+    process.env.NVIDIA_MODEL = 'nvidia/nemotron-3.5-lightning-30b-a3b';
+    process.env.GROQ_API_KEY = 'gsk_test_key';
+    process.env.AI_FREE_DAILY_LIMIT = '50';
+
+    const nvidiaService = getNvidiaService();
+    assert.equal(nvidiaService.hasApiKey, true);
+
+    const first = await routeRequest('Suggest powerplay bowling plans', [], 'test_user_nvidia_1');
+    assert.equal(first.success, true);
+    assert.equal(first.source, 'nvidia');
+    assert.match(first.message, /NVIDIA NIM/i);
+
+    const fallback = await routeRequest('Suggest death overs field placements', [], 'test_user_nvidia_2');
+    assert.equal(fallback.success, true);
+    assert.equal(fallback.source, 'groq');
+    assert.match(fallback.message, /Groq fallback/i);
+  } finally {
+    global.fetch = originalFetch;
+    process.env = originalEnv;
+  }
+});
+
+test('aiRouter routes to Zhipu when configured as AI_PROVIDER', async () => {
+  const originalEnv = { ...process.env };
+  const originalFetch = global.fetch;
+
+  global.fetch = async (url, options) => {
+    assert.match(String(url), /api\.z\.ai\/api\/paas\/v4\/chat\/completions/);
+    const body = JSON.parse(options.body);
+    assert.equal(body.model, 'glm-4.7-flash');
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({
+        choices: [{ message: { role: 'assistant', content: 'Answered by Zhipu GLM.' } }],
+      }),
+    };
+  };
+
+  try {
+    process.env.AI_PROVIDER = 'zhipu';
+    process.env.ZHIPU_API_KEY = 'zhipu_test_key';
+    process.env.ZHIPU_BASE_URL = 'https://api.z.ai/api/paas/v4';
+    process.env.ZHIPU_MODEL = 'glm-4.7-flash';
+    process.env.AI_FREE_DAILY_LIMIT = '50';
+
+    assert.equal(getZhipuService().hasApiKey, true);
+    const res = await routeRequest('Suggest field setting for death bowling', [], 'test_user_zhipu_1');
+    assert.equal(res.success, true);
+    assert.equal(res.source, 'zhipu');
+    assert.match(res.message, /Zhipu GLM/i);
   } finally {
     global.fetch = originalFetch;
     process.env = originalEnv;

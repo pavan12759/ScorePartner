@@ -8,22 +8,23 @@ const { retrieveAnswer } = require('./ragService');
 const { getNews } = require('./newsService');
 const { buildResponse, buildErrorResponse } = require('./responseBuilder');
 const { executeTool, toolDefinitions } = require('./aiTools');
-const { getGeminiService } = require('./geminiService');
-const { getGroqService, getOpenRouterService } = require('./openAICompatService');
+const { getGroqService, getOpenRouterService, getNvidiaService, getZhipuService } = require('./openAICompatService');
 
-const PROVIDER_ORDER = ['groq', 'openrouter', 'gemini'];
+const PROVIDER_ORDER = ['nvidia', 'groq', 'zhipu', 'openrouter'];
 
 function getServiceForProvider(name) {
   switch (name) {
-    case 'groq': return getGroqService();
+    case 'nvidia': return getNvidiaService();
+    case 'zhipu': return getZhipuService();
     case 'openrouter': return getOpenRouterService();
-    default: return getGeminiService();
+    case 'groq':
+    default: return getGroqService();
   }
 }
 
 function getProviderCandidates() {
-  const preferred = (process.env.AI_PROVIDER || 'groq').toLowerCase().trim();
-  const primaryName = PROVIDER_ORDER.includes(preferred) ? preferred : 'groq';
+  const preferred = (process.env.AI_PROVIDER || 'nvidia').toLowerCase().trim();
+  const primaryName = PROVIDER_ORDER.includes(preferred) ? preferred : 'nvidia';
   const orderedNames = [primaryName, ...PROVIDER_ORDER.filter(p => p !== primaryName)];
 
   const entries = orderedNames.map(name => ({
@@ -114,7 +115,7 @@ const SYSTEM_PROMPT = `You are ScorePartner AI — the intelligent cricket assis
 async function routeRequest(message, conversationHistory, userId) {
   try {
     const intent = classifyIntent(message);
-    const activeProvider = (process.env.AI_PROVIDER || 'gemini').toLowerCase().trim();
+    const activeProvider = getProviderCandidates()[0]?.provider || 'nvidia';
     console.log(`[AI ROUTER] Intent: ${intent}, LLM provider: ${activeProvider}, LLM call: ${intent === 'COMPLEX_AI' ? 'YES' : 'NO'}`);
 
     // ==========================================
