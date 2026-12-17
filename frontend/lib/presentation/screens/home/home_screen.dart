@@ -469,18 +469,6 @@ class _HomeScreenState extends State<HomeScreen> {
                   },
                 ),
 
-                // Language
-                _buildDrawerItem(
-                  context,
-                  icon: Icons.language,
-                  title: 'Language',
-                  subtitle: 'English',
-                  onTap: () {
-                    Navigator.pop(context);
-                    _showLanguageSheet(context);
-                  },
-                ),
-
                 Divider(height: 32.h),
 
                 // About & Help
@@ -599,58 +587,6 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
         );
       },
-    );
-  }
-
-  void _showLanguageSheet(BuildContext context) {
-    final languages = [
-      {'name': 'English', 'flag': '🇺🇸'},
-      {'name': 'Hindi', 'flag': '🇮🇳'},
-      {'name': 'Marathi', 'flag': '🇮🇳'},
-      {'name': 'Gujarati', 'flag': '🇮🇳'},
-      {'name': 'Bihari', 'flag': '🇮🇳'},
-    ];
-
-    showModalBottomSheet(
-      context: context,
-      backgroundColor: Colors.transparent,
-      isScrollControlled: true,
-      builder: (context) => Material(
-        color: Theme.of(context).bottomSheetTheme.backgroundColor,
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
-        clipBehavior: Clip.antiAlias,
-        child: Padding(
-          padding: EdgeInsets.all(24.w),
-          child: SafeArea(
-            top: false,
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Select Language',
-                    style: TextStyle(fontSize: 20.sp, fontWeight: FontWeight.bold),
-                  ),
-                  SizedBox(height: 20.h),
-                  ...languages.map((lang) => ListTile(
-                    leading: Text(lang['flag']!, style: TextStyle(fontSize: 24.sp)),
-                    title: Text(lang['name']!),
-                    trailing: lang['name'] == 'English' ? Icon(Icons.check_circle, color: AppTheme.primaryOrange) : null,
-                    onTap: () {
-                      Navigator.pop(context);
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(content: Text('${lang['name']} selected')),
-                      );
-                    },
-                  )),
-                  SizedBox(height: 16.h),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
     );
   }
 
