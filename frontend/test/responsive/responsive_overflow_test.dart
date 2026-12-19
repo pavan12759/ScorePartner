@@ -1,18 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:scorepatner/core/broadcast/overlay_theme_data.dart';
 import 'package:scorepatner/core/theme/app_theme.dart';
-import 'package:scorepatner/data/models/broadcast_model.dart';
 import 'package:scorepatner/data/models/match_model.dart';
-import 'package:scorepatner/presentation/screens/broadcast/broadcast_analytics_screen.dart';
-import 'package:scorepatner/presentation/screens/broadcast/overlay_customizer_screen.dart';
-import 'package:scorepatner/presentation/screens/broadcast/overlay_theme_gallery_screen.dart';
 import 'package:scorepatner/presentation/screens/main/leaderboard_screen.dart';
 import 'package:scorepatner/presentation/screens/matches/tabs/live_tab.dart';
 import 'package:scorepatner/presentation/screens/matches/tabs/scorecard_tab.dart';
 import 'package:scorepatner/presentation/screens/settings/about_screen.dart';
-import 'package:scorepatner/presentation/widgets/broadcast/scorepartner_live_overlay.dart';
 import 'package:scorepatner/presentation/widgets/dls_calculator_widget.dart';
 import 'package:scorepatner/presentation/widgets/match/match_card.dart';
 import 'package:scorepatner/presentation/widgets/match/profile_match_card.dart';
@@ -291,15 +285,6 @@ void main() {
     updatedAt: longMatch.updatedAt,
   );
 
-  final testBroadcast = const BroadcastSession(
-    id: 'b1',
-    matchId: 'match-long',
-    broadcasterId: 'u1',
-    status: 'live',
-    peakViewers: 4280,
-    totalViews: 19450,
-  );
-
   group('Responsive Viewport & Text Scale Matrix (no overflows)', () {
     for (final viewport in viewports) {
       for (final scale in textScales) {
@@ -343,10 +328,6 @@ void main() {
                         height: 450,
                         child: ScorecardTab(match: longMatch),
                       ),
-                      SizedBox(
-                        height: 220,
-                        child: ScorePartnerLiveOverlay(match: longMatch),
-                      ),
                     ],
                   ),
                 ),
@@ -371,40 +352,13 @@ void main() {
       final scale = c.$2;
 
       testWidgets(
-        'AboutScreen, BroadcastAnalyticsScreen, OverlayCustomizer, OverlayThemeGallery, LeaderboardScreen, MatchConfigDialog at ${viewport.width.toInt()}x${viewport.height.toInt()} @ ${scale}x',
+        'AboutScreen, LeaderboardScreen, MatchConfigDialog at ${viewport.width.toInt()}x${viewport.height.toInt()} @ ${scale}x',
         (tester) async {
           await pumpResponsiveWidget(
             tester,
             viewport: viewport,
             textScale: scale,
             child: const AboutScreen(),
-          );
-
-          await pumpResponsiveWidget(
-            tester,
-            viewport: viewport,
-            textScale: scale,
-            child: BroadcastAnalyticsScreen(broadcast: testBroadcast),
-          );
-
-          await pumpResponsiveWidget(
-            tester,
-            viewport: viewport,
-            textScale: scale,
-            child: OverlayCustomizerScreen(
-              initialTheme: OverlayThemes.all.first,
-              match: longMatch,
-            ),
-          );
-
-          await pumpResponsiveWidget(
-            tester,
-            viewport: viewport,
-            textScale: scale,
-            child: OverlayThemeGalleryScreen(
-              currentThemeId: OverlayThemes.all.first.id,
-              match: longMatch,
-            ),
           );
 
           await pumpResponsiveWidget(

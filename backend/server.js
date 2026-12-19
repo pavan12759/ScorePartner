@@ -2,7 +2,6 @@ const express = require('express');
 const cors = require('cors');
 const http = require('http');
 const https = require('https');
-const path = require('path');
 const { Server } = require('socket.io');
 require('dotenv').config();
 
@@ -95,16 +94,7 @@ app.use('/api/teams', require('./routes/teams'));
 app.use('/api/tournaments', require('./routes/tournaments'));
 app.use('/api/leaderboard', require('./routes/leaderboard'));
 app.use('/api/notifications', require('./routes/notifications'));
-app.use('/api/broadcast', require('./routes/broadcast'));
 app.use('/api/ai', require('./routes/ai'));
-
-// Serve static files from 'public' directory
-app.use(express.static(path.join(__dirname, 'public')));
-
-// OBS Overlay Web Route
-app.get('/live/:matchId/overlay', (req, res) => {
-  res.sendFile(path.join(__dirname, 'public', 'overlay', 'index.html'));
-});
 
 // Health check
 app.get('/api/health', (req, res) => {
@@ -196,7 +186,7 @@ io.use(async (socket, next) => {
   try {
     const token = socket.handshake.auth?.token || socket.handshake.query?.token;
     if (!token) {
-      // ✅ Allow anonymous connections for read-only OBS overlays
+      // Allow anonymous read-only connections
       socket.user = null;
       return next();
     }
@@ -210,7 +200,7 @@ io.use(async (socket, next) => {
   }
 });
 
-// Socket.io connection handling (all connections are now authenticated or anonymous for OBS)
+// Socket.io connection handling (authenticated, or anonymous read-only)
 io.on('connection', (socket) => {
   console.log(`🔌 Client connected: ${socket.id} (user: ${socket.user ? socket.user.uid : 'anonymous'})`);
 

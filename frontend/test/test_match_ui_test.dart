@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
-import 'package:scorepatner/core/broadcast/overlay_theme_data.dart';
 import 'package:scorepatner/core/theme/app_theme.dart';
 import 'package:scorepatner/data/models/match_model.dart';
 import 'package:scorepatner/presentation/providers/scoring_provider.dart';
@@ -12,8 +11,6 @@ import 'package:scorepatner/presentation/screens/matches/tabs/live_tab.dart';
 import 'package:scorepatner/presentation/screens/matches/tabs/match_scoring_tab.dart';
 import 'package:scorepatner/presentation/screens/matches/tabs/overs_tab.dart';
 import 'package:scorepatner/presentation/screens/matches/tabs/scorecard_tab.dart';
-import 'package:scorepatner/presentation/widgets/broadcast/score_overlay_widget.dart';
-import 'package:scorepatner/presentation/widgets/broadcast/scorepartner_live_overlay.dart';
 import 'package:scorepatner/presentation/widgets/match/match_card.dart';
 
 MatchModel _buildRichTestMatch() {
@@ -323,15 +320,13 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('LiveTab, ScorePartnerLiveOverlay, and ScoreOverlayWidget render Test state without overflow at 320x568 @ 2.0x', (tester) async {
+  testWidgets('LiveTab renders Test state without overflow at 320x568 @ 2.0x', (tester) async {
     await _pumpTestApp(
       tester,
       SingleChildScrollView(
         child: Column(
           children: [
             SizedBox(height: 450, child: LiveTab(match: testMatch)),
-            SizedBox(height: 220, child: ScorePartnerLiveOverlay(match: testMatch)),
-            ScoreOverlayWidget(match: testMatch, theme: OverlayThemes.scorePartnerLivePlus),
           ],
         ),
       ),

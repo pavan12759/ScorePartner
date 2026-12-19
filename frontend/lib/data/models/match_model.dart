@@ -118,14 +118,6 @@ class MatchModel {
   final double? latitude;
   final double? longitude;
 
-  // Broadcast
-  final bool isBroadcasting;
-  final String? activeBroadcastId;
-  final String? youtubeLiveUrl;
-  final String? youtubeChannelName;
-  final String? overlayTheme;
-  final bool overlayEnabled;
-
   // Umpires & Player Star Reviews
   final bool needsUmpire;
   final List<MatchUmpire> umpires;
@@ -201,12 +193,6 @@ class MatchModel {
     this.longitude,
     this.adminIds = const [],
     this.scorerIds = const [],
-    this.isBroadcasting = false,
-    this.activeBroadcastId,
-    this.youtubeLiveUrl,
-    this.youtubeChannelName,
-    this.overlayTheme,
-    this.overlayEnabled = false,
     this.needsUmpire = false,
     this.umpires = const [],
     this.umpireReviews = const [],
@@ -683,12 +669,6 @@ class MatchModel {
       adminIds: (data['adminIds'] as List<dynamic>?)?.map((e) => e.toString()).toList() ?? [],
       scorerIds: (data['scorerIds'] as List<dynamic>?)?.map((e) => e.toString()).toList() ?? [],
       playerIds: (data['playerIds'] as List<dynamic>?)?.map((e) => e.toString()).toList() ?? [],
-      isBroadcasting: data['isBroadcasting'] ?? false,
-      activeBroadcastId: data['activeBroadcastId'],
-      youtubeLiveUrl: data['youtubeLiveUrl'],
-      youtubeChannelName: data['youtubeChannelName'],
-      overlayTheme: data['overlayTheme'],
-      overlayEnabled: data['overlayEnabled'] ?? false,
       needsUmpire: data['needsUmpire'] ??
           ((data['umpires'] as List<dynamic>?)?.isNotEmpty ?? false),
       umpires: (data['umpires'] as List<dynamic>?)
@@ -777,12 +757,6 @@ class MatchModel {
       'adminIds': adminIds,
       'scorerIds': scorerIds,
       'playerIds': playerIds,
-      'isBroadcasting': isBroadcasting,
-      'activeBroadcastId': activeBroadcastId,
-      'youtubeLiveUrl': youtubeLiveUrl,
-      'youtubeChannelName': youtubeChannelName,
-      'overlayTheme': overlayTheme,
-      'overlayEnabled': overlayEnabled,
       'needsUmpire': needsUmpire,
       'umpires': umpires.map((e) => e.toMap()).toList(),
       'umpireIds': umpires
@@ -864,12 +838,6 @@ class MatchModel {
     List<String>? adminIds,
     List<String>? scorerIds,
     List<String>? playerIds,
-    bool? isBroadcasting,
-    String? activeBroadcastId,
-    String? youtubeLiveUrl,
-    String? youtubeChannelName,
-    String? overlayTheme,
-    bool? overlayEnabled,
     bool? needsUmpire,
     List<MatchUmpire>? umpires,
     List<MatchUmpireReview>? umpireReviews,
@@ -953,12 +921,6 @@ class MatchModel {
       adminIds: adminIds ?? this.adminIds,
       scorerIds: scorerIds ?? this.scorerIds,
       playerIds: playerIds ?? this.playerIds,
-      isBroadcasting: isBroadcasting ?? this.isBroadcasting,
-      activeBroadcastId: activeBroadcastId ?? this.activeBroadcastId,
-      youtubeLiveUrl: youtubeLiveUrl ?? this.youtubeLiveUrl,
-      youtubeChannelName: youtubeChannelName ?? this.youtubeChannelName,
-      overlayTheme: overlayTheme ?? this.overlayTheme,
-      overlayEnabled: overlayEnabled ?? this.overlayEnabled,
       needsUmpire: needsUmpire ?? this.needsUmpire,
       umpires: umpires ?? this.umpires,
       umpireReviews: umpireReviews ?? this.umpireReviews,

@@ -57,9 +57,6 @@ class AppConstants {
     return 'https://scorepartner.in';
   }
 
-  static String get overlayBaseUrl =>
-      apiBaseUrl.replaceFirst(RegExp(r'/api/?$'), '');
-
   static String matchUrl(String matchId) => '$webBaseUrl/match/$matchId';
   static String teamUrl(String spTIdOrId) => '$webBaseUrl/team/$spTIdOrId';
   static String tournamentUrl(String tournamentId) =>
@@ -68,8 +65,6 @@ class AppConstants {
       '$webBaseUrl/join/team/$teamId?invite=$token';
   static String tournamentInviteUrl(String tournamentId, String token) =>
       '$webBaseUrl/join/tournament/$tournamentId?invite=$token';
-  static String overlayUrl(String matchId, String theme) =>
-      '$overlayBaseUrl/live/$matchId/overlay?theme=$theme';
 
   // App Download Links (Web "Get App" prompt)
   // shortcut: APK and iOS App Store URLs are empty until hosted/published; update these constants when live.

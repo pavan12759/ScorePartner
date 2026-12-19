@@ -9,7 +9,6 @@ import '../../providers/scoring_provider.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import '../../widgets/dialogs/manage_access_dialog.dart';
 import 'tabs/match_scoring_tab.dart';
-import '../broadcast/go_live_screen.dart';
 import '../../widgets/state/scorepartner_skeleton.dart';
 import '../../widgets/state/scorepartner_empty_state.dart';
 import '../../widgets/state/scorepartner_error_state.dart';
@@ -68,18 +67,6 @@ class LiveScoringScreen extends StatelessWidget {
                     return Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        IconButton(
-                          icon: const Icon(Icons.videocam, color: Color(0xFFFF3B30)),
-                          tooltip: 'GO LIVE (Broadcast)',
-                          onPressed: () {
-                            Navigator.push(
-                              context,
-                              MaterialPageRoute(
-                                builder: (context) => GoLiveScreen(preselectedMatchId: match.id),
-                              ),
-                            );
-                          },
-                        ),
                         IconButton(
                           icon: Icon(Icons.person_add_alt_1, color: Colors.white),
                           tooltip: 'Manage Access',

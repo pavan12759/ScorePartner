@@ -30,12 +30,6 @@ const KNOWLEDGE_BASE = [
   },
   {
     category: 'app_guide',
-    keywords: ['live', 'broadcast', 'stream'],
-    title: 'How to go live (broadcast)',
-    content: 'Open the match, tap "Go Live". This will start your camera broadcast with a live score overlay.'
-  },
-  {
-    category: 'app_guide',
     keywords: ['share', 'match', 'link'],
     title: 'How to share a match',
     content: 'Open the match details and tap the Share icon at the top right to share the match link.'

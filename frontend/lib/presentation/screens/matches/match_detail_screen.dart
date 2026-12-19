@@ -30,8 +30,6 @@ import '../../widgets/live_audience_island.dart';
 import '../../../data/services/viewer_service.dart';
 import '../../widgets/match/pin_live_score_button.dart';
 import '../matches/poster/match_summary_poster_screen.dart';
-import '../broadcast/go_live_screen.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 class MatchDetailScreen extends StatefulWidget {
   final String matchId;
@@ -172,34 +170,6 @@ class _MatchDetailScreenState extends State<MatchDetailScreen>
                         onPressed: () => Navigator.maybePop(context),
                       ),
                       actions: [
-                        // Watch Live Broadcast Button
-                        if (isLiveMatch && match.youtubeLiveUrl != null && match.youtubeLiveUrl!.isNotEmpty)
-                          Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 4.0, vertical: 8.0),
-                            child: ElevatedButton.icon(
-                              onPressed: () async {
-                                final url = Uri.parse(match.youtubeLiveUrl!);
-                                if (await canLaunchUrl(url)) {
-                                  await launchUrl(url, mode: LaunchMode.externalApplication);
-                                } else {
-                                  if (context.mounted) {
-                                    ScaffoldMessenger.of(context).showSnackBar(
-                                      const SnackBar(content: Text('Could not open YouTube link')),
-                                    );
-                                  }
-                                }
-                              },
-                              icon: const Icon(Icons.live_tv, size: 16, color: Colors.white),
-                              label: const Text('WATCH LIVE', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.white)),
-                              style: ElevatedButton.styleFrom(
-                                backgroundColor: Colors.red,
-                                padding: const EdgeInsets.symmetric(horizontal: 12),
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(20),
-                                ),
-                              ),
-                            ),
-                          ),
                         // Pin Live Score Bubble (Android only, live matches)
                         if (isLiveMatch)
                           PinLiveScoreButton(
@@ -251,14 +221,6 @@ class _MatchDetailScreenState extends State<MatchDetailScreen>
                                 case 'manage_access':
                                   _showManageAccessDialog(context, match);
                                   break;
-                                case 'go_live':
-                                  Navigator.push(
-                                    context,
-                                    MaterialPageRoute(
-                                      builder: (context) => GoLiveScreen(preselectedMatchId: match.id),
-                                    ),
-                                  );
-                                  break;
                                 case 'edit_history':
                                   Navigator.push(
                                     context,
@@ -278,16 +240,6 @@ class _MatchDetailScreenState extends State<MatchDetailScreen>
                                     Icon(Icons.person_add_alt_1, size: 20),
                                     SizedBox(width: 8),
                                     Text('Manage Access'),
-                                  ],
-                                ),
-                              ),
-                              const PopupMenuItem(
-                                value: 'go_live',
-                                child: Row(
-                                  children: [
-                                    Icon(Icons.videocam, size: 20, color: Colors.red),
-                                    SizedBox(width: 8),
-                                    Text('GO LIVE', style: TextStyle(color: Colors.red)),
                                   ],
                                 ),
                               ),
