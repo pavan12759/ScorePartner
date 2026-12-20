@@ -192,4 +192,96 @@ void main() {
       expect(outcome.runsMargin, 160);
     });
   });
+
+  group('DlsCalculator chaseEquations (ball by ball)', () {
+    test('T20 par equation after 1 over (180 chase, no wicket)', () {
+      const balls = 6;
+      final eqs = DlsCalculator.chaseEquations(
+        team1Score: 180,
+        matchOvers: 20,
+        team1OversPlayed: 20,
+        team1WicketsLost: 0,
+        balls: List.generate(
+          balls,
+          (i) => DlsBallInput(label: '0.${i + 1}', runs: 1),
+        ),
+      );
+      expect(eqs.length, 6);
+      final last = eqs.last;
+      expect(last.team2Score, 6);
+      expect(last.wicketsLost, 0);
+      // A T20 match starts with 56.6% resources (R(20,0)).
+      expect(last.team1Resources, closeTo(56.6, 0.01));
+      expect(last.resourcesUsed, closeTo(2.2, 0.01));
+      expect(last.parScore, 6);
+      expect(last.target, 7);
+      expect(last.aheadBy, 0);
+      expect(last.equation, 'Par = 180 × 2.2 ÷ 56.6 = 6');
+    });
+
+    test('par reaches Team 1 score after full 20 overs', () {
+      final eqs = DlsCalculator.chaseEquations(
+        team1Score: 180,
+        matchOvers: 20,
+        team1OversPlayed: 20,
+        team1WicketsLost: 0,
+        balls: List.generate(
+          120,
+          (i) => DlsBallInput(label: 'x', runs: 0),
+        ),
+      );
+      expect(eqs.last.parScore, 180);
+      expect(eqs.last.resourcesUsed, closeTo(56.6, 0.01));
+      expect(eqs.last.team2Score, 0);
+      expect(eqs.last.aheadBy, -180);
+    });
+
+    test('wicket on first ball uses more resources and raises par', () {
+      final wicket = DlsCalculator.chaseEquations(
+        team1Score: 180,
+        matchOvers: 20,
+        team1OversPlayed: 20,
+        team1WicketsLost: 0,
+        balls: const [DlsBallInput(label: '0.1', result: 'W', runs: 0, isWicket: true)],
+      ).single;
+      final dot = DlsCalculator.chaseEquations(
+        team1Score: 180,
+        matchOvers: 20,
+        team1OversPlayed: 20,
+        team1WicketsLost: 0,
+        balls: const [DlsBallInput(label: '0.1', result: '0', runs: 0)],
+      ).single;
+      expect(wicket.resourcesUsed, greaterThan(dot.resourcesUsed));
+      expect(wicket.parScore, greaterThan(dot.parScore));
+    });
+
+    test('G50 equation when Team 2 has more resources than Team 1', () {
+      final eqs = DlsCalculator.chaseEquations(
+        team1Score: 180,
+        matchOvers: 50,
+        team1OversPlayed: 40,
+        team1WicketsLost: 4,
+        balls: List.generate(
+          252,
+          (i) => DlsBallInput(label: 'x', runs: 0),
+        ),
+      );
+      final last = eqs.last;
+      expect(last.resourcesUsed, closeTo(73.6, 0.01));
+      expect(last.team1Resources, closeTo(71.7, 0.01));
+      expect(last.parScore, 184);
+      expect(last.equation, 'Par = 180 + 245 × (73.6 - 71.7) ÷ 100 = 184');
+    });
+
+    test('returns empty for empty balls', () {
+      final eqs = DlsCalculator.chaseEquations(
+        team1Score: 180,
+        matchOvers: 20,
+        team1OversPlayed: 20,
+        team1WicketsLost: 0,
+        balls: const [],
+      );
+      expect(eqs, isEmpty);
+    });
+  });
 }

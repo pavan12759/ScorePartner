@@ -10,6 +10,7 @@ import 'package:scorepatner/data/services/test_match_engine.dart';
 import 'package:scorepatner/presentation/screens/profile/player_profile_screen.dart';
 import 'package:scorepatner/presentation/widgets/player_avatar_widget.dart';
 import 'package:scorepatner/presentation/widgets/match_initialization_dialog.dart';
+import 'package:scorepatner/presentation/widgets/dls_calculator_widget.dart';
 import 'package:scorepatner/presentation/screens/matches/poster/match_summary_poster_screen.dart';
 import 'package:scorepatner/core/utils/image_utils.dart';
 
@@ -233,6 +234,9 @@ class _LiveTabState extends State<LiveTab> with SingleTickerProviderStateMixin {
           // Recent Balls Section
           _buildRecentBallsSection(),
 
+          // DLS ball-by-ball equation (chase only)
+          DlsBallByBallCard(match: match),
+
           SizedBox(height: 24.h),
            
           // Live Commentary Feed
@@ -291,6 +295,10 @@ class _LiveTabState extends State<LiveTab> with SingleTickerProviderStateMixin {
           SizedBox(height: 20.h),
           
           _buildMiniScoreSummary(),
+
+          // DLS ball-by-ball equation (chase only)
+          DlsBallByBallCard(match: match),
+
           SizedBox(height: 24.h),
           
           _buildLiveCommentaryFeed(),

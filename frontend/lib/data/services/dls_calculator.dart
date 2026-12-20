@@ -233,6 +233,119 @@ class DlsCalculator {
       wicketsMargin: 0,
     );
   }
+
+  /// Ball-by-ball DLS par score for a chase.
+  ///
+  /// Each item shows the DLS equation for the state after that ball:
+  /// par = Team 1 score x (Team 2 resources used / Team 1 resources).
+  /// When Team 2 has more resources than Team 1, the G50 formula is used.
+  static List<DlsBallEquation> chaseEquations({
+    required int team1Score,
+    required double matchOvers,
+    required double team1OversPlayed,
+    required int team1WicketsLost,
+    required List<DlsBallInput> balls,
+    double g50 = defaultG50,
+  }) {
+    if (balls.isEmpty || matchOvers <= 0) return const [];
+
+    final startResource = getResourcePercentage(matchOvers, 0);
+    double r1;
+    if (team1WicketsLost >= 10 || team1OversPlayed >= matchOvers - 1e-9) {
+      r1 = startResource;
+    } else {
+      final oversLeftAtEnd = (matchOvers - team1OversPlayed).clamp(0.0, matchOvers);
+      final resourcesLeft = getResourcePercentage(oversLeftAtEnd, team1WicketsLost);
+      r1 = (startResource - resourcesLeft).clamp(0.0, 100.0);
+    }
+    if (r1 <= 0) r1 = startResource;
+
+    int runs = 0;
+    int wickets = 0;
+    int legalBalls = 0;
+    final equations = <DlsBallEquation>[];
+    for (final ball in balls) {
+      runs += ball.runs;
+      if (ball.isWicket && wickets < 10) wickets++;
+      if (ball.isLegal) legalBalls++;
+
+      final oversUsed = legalBalls / 6.0;
+      final oversLeft = (matchOvers - oversUsed).clamp(0.0, matchOvers);
+      final remaining = getResourcePercentage(oversLeft, wickets);
+      final rUsed = (startResource - remaining).clamp(0.0, startResource);
+      final normalFormula = rUsed <= r1;
+      final parRaw = normalFormula
+          ? team1Score * (rUsed / r1)
+          : team1Score + g50 * (rUsed - r1) / 100.0;
+      final par = parRaw.floor();
+
+      final usedStr = rUsed.toStringAsFixed(1);
+      final r1Str = r1.toStringAsFixed(1);
+      final equation = normalFormula
+          ? 'Par = $team1Score × $usedStr ÷ $r1Str = $par'
+          : 'Par = $team1Score + ${g50.toStringAsFixed(0)} × ($usedStr - $r1Str) ÷ 100 = $par';
+
+      equations.add(DlsBallEquation(
+        label: ball.label,
+        result: ball.result,
+        team2Score: runs,
+        wicketsLost: wickets,
+        resourcesUsed: rUsed,
+        team1Resources: r1,
+        parScore: par,
+        target: par + 1,
+        equation: equation,
+        aheadBy: runs - par,
+      ));
+    }
+    return equations;
+  }
+}
+
+/// One ball of the chase, used as input for [DlsCalculator.chaseEquations].
+class DlsBallInput {
+  final String label;
+  final String result;
+  final int runs;
+  final bool isLegal;
+  final bool isWicket;
+
+  const DlsBallInput({
+    required this.label,
+    this.result = '',
+    required this.runs,
+    this.isLegal = true,
+    this.isWicket = false,
+  });
+}
+
+/// DLS par score and equation after one ball of the chase.
+class DlsBallEquation {
+  final String label;
+  final String result;
+  final int team2Score;
+  final int wicketsLost;
+  final double resourcesUsed;
+  final double team1Resources;
+  final int parScore;
+  final int target;
+  final String equation;
+  final int aheadBy;
+
+  const DlsBallEquation({
+    required this.label,
+    required this.result,
+    required this.team2Score,
+    required this.wicketsLost,
+    required this.resourcesUsed,
+    required this.team1Resources,
+    required this.parScore,
+    required this.target,
+    required this.equation,
+    required this.aheadBy,
+  });
+
+  bool get isAhead => aheadBy > 0;
 }
 
 /// Result of an interrupted chase decided by DLS par score.
