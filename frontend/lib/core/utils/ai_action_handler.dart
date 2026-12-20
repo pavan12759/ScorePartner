@@ -140,7 +140,8 @@ class AIActionHandler {
   static Future<void> _openNews(BuildContext context, String url) async {
     if (url.isEmpty) return;
     try {
-      final uri = Uri.parse(url);
+      final uri = Uri.tryParse(url);
+      if (uri == null || (uri.scheme != 'http' && uri.scheme != 'https')) return;
       if (await canLaunchUrl(uri)) {
         await launchUrl(uri, mode: LaunchMode.externalApplication);
       }

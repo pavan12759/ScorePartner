@@ -183,9 +183,14 @@ class ScorePartnerAIService {
         throw AIServiceException(
             'ScorePartner AI is not available right now. Please try again later.');
       } else {
-        final errorData = jsonDecode(response.body);
-        throw AIServiceException(
-            errorData['error'] ?? 'Something went wrong');
+        String message = 'Something went wrong';
+        try {
+          final errorData = jsonDecode(response.body);
+          if (errorData is Map && errorData['error'] is String) {
+            message = errorData['error'] as String;
+          }
+        } catch (_) {}
+        throw AIServiceException(message);
       }
     }, label: 'AI');
   }

@@ -177,7 +177,7 @@ class NewsDetailScreen extends StatelessWidget {
     if (rawUrl.isEmpty) return;
 
     final uri = Uri.tryParse(rawUrl);
-    if (uri == null) {
+    if (uri == null || (uri.scheme != 'http' && uri.scheme != 'https')) {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Invalid article link')),

@@ -3147,7 +3147,7 @@ class FirebaseDataService {
         }
         
         if (tokens.isNotEmpty) {
-           await ApiService.instance.post('/api/notifications/send', {
+           await ApiService.instance.post('/notifications/send', {
               'tokens': tokens,
               'title': 'New Follower!',
               'body': '$followerName started following you',
@@ -3661,7 +3661,7 @@ class FirebaseDataService {
         
         // Use batch to send notifications efficiently
         if (followers.isNotEmpty) {
-           final batch = _db.batch();
+           var batch = _db.batch();
            int batchCount = 0;
            
            for (final followerId in followers) {
@@ -3686,6 +3686,7 @@ class FirebaseDataService {
               
               if (batchCount == 500) {
                  await batch.commit();
+                 batch = _db.batch();
                  batchCount = 0;
               }
            }
@@ -3698,7 +3699,7 @@ class FirebaseDataService {
       
       // Also trigger backend push notifications
       try {
-        await ApiService.instance.post('/api/notifications/match-start', {
+        await ApiService.instance.post('/notifications/match-start', {
           'matchId': match.id,
           'playerIds': playerIds.toList(),
           'team1Name': match.team1Name,
@@ -3725,7 +3726,7 @@ class FirebaseDataService {
       final followers = await getFollowerIds(playerId);
       if (followers.isEmpty) return;
       
-      final batch = _db.batch();
+      var batch = _db.batch();
       int batchCount = 0;
       
       for (final followerId in followers) {
@@ -3750,6 +3751,7 @@ class FirebaseDataService {
         
         if (batchCount == 500) {
            await batch.commit();
+           batch = _db.batch();
            batchCount = 0;
         }
       }
@@ -3776,7 +3778,7 @@ class FirebaseDataService {
         }
         
         if (tokens.isNotEmpty) {
-           await ApiService.instance.post('/api/notifications/send', {
+           await ApiService.instance.post('/notifications/send', {
               'tokens': tokens,
               'title': 'Achievement Alert! 🏆',
               'body': 'Your friend $playerName just got $achievementTitle!',
@@ -3957,7 +3959,7 @@ class FirebaseDataService {
               }
             }
             if (tokens.isNotEmpty) {
-              await ApiService.instance.post('/api/notifications/send', {
+              await ApiService.instance.post('/notifications/send', {
                 'tokens': tokens,
                 'title': 'New Badge Earned! 🏆',
                 'body': 'You earned the badge: ${highlight.title}! Check your profile.',

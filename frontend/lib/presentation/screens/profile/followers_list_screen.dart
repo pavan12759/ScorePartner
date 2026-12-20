@@ -1,10 +1,14 @@
+import 'dart:convert';
+import 'package:firebase_auth/firebase_auth.dart' show FirebaseAuth;
 import 'package:flutter/material.dart';
-import 'package:scorepatner/core/theme/app_theme.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:provider/provider.dart';
+import 'package:scorepatner/core/theme/app_theme.dart';
 import '../../../data/models/user_model.dart';
 import '../../../data/services/firebase_data_service.dart';
+import '../../providers/auth_provider.dart';
+import '../../widgets/profile/follow_status_button.dart';
 import 'player_profile_screen.dart';
-import 'dart:convert';
 
 class FollowersListScreen extends StatefulWidget {
   final String userId;
@@ -25,6 +29,10 @@ class FollowersListScreen extends StatefulWidget {
 class _FollowersListScreenState extends State<FollowersListScreen> {
   bool _isLoading = true;
   List<UserModel> _users = [];
+  String? _viewerId;
+  Set<String> _viewerFollowingIds = {};
+  Set<String> _viewerFollowerIds = {};
+  final Set<String> _togglingUserIds = {};
   String? _error;
 
   @override
@@ -40,16 +48,30 @@ class _FollowersListScreenState extends State<FollowersListScreen> {
         _error = null;
       });
 
-      List<String> userIds;
-      if (widget.isFollowing) {
-        userIds = await FirebaseDataService.instance.getFollowingIds(widget.userId);
-      } else {
-        userIds = await FirebaseDataService.instance.getFollowerIds(widget.userId);
-      }
+      final dataService = FirebaseDataService.instance;
+      final viewerId = FirebaseAuth.instance.currentUser?.uid ??
+          context.read<AuthProvider>().user?.uid;
 
-      final List<UserModel> loadedUsers = [];
+      final targetIdsFuture = widget.isFollowing
+          ? dataService.getFollowingIds(widget.userId)
+          : dataService.getFollowerIds(widget.userId);
+      final viewerFollowingFuture = viewerId != null
+          ? dataService.getFollowingIds(viewerId)
+          : Future.value(<String>[]);
+      final viewerFollowerFuture = viewerId != null
+          ? dataService.getFollowerIds(viewerId)
+          : Future.value(<String>[]);
+
+      final results = await Future.wait([
+        targetIdsFuture,
+        viewerFollowingFuture,
+        viewerFollowerFuture,
+      ]);
+
+      final userIds = results[0];
+      final loadedUsers = <UserModel>[];
       for (final id in userIds) {
-        final user = await FirebaseDataService.instance.getUserById(id);
+        final user = await dataService.getUserById(id);
         if (user != null) {
           loadedUsers.add(user);
         }
@@ -57,6 +79,9 @@ class _FollowersListScreenState extends State<FollowersListScreen> {
 
       if (mounted) {
         setState(() {
+          _viewerId = viewerId;
+          _viewerFollowingIds = results[1].toSet();
+          _viewerFollowerIds = results[2].toSet();
           _users = loadedUsers;
           _isLoading = false;
         });
@@ -67,6 +92,39 @@ class _FollowersListScreenState extends State<FollowersListScreen> {
           _error = e.toString();
           _isLoading = false;
         });
+      }
+    }
+  }
+
+  Future<void> _toggleFollowForUser(String targetUid) async {
+    final viewerId = _viewerId;
+    if (viewerId == null ||
+        targetUid == viewerId ||
+        _togglingUserIds.contains(targetUid)) {
+      return;
+    }
+
+    setState(() => _togglingUserIds.add(targetUid));
+    try {
+      final currentlyFollowing = _viewerFollowingIds.contains(targetUid);
+      if (currentlyFollowing) {
+        final ok =
+            await FirebaseDataService.instance.unfollowUser(viewerId, targetUid);
+        if (ok && mounted) {
+          setState(() => _viewerFollowingIds.remove(targetUid));
+        }
+      } else {
+        final ok =
+            await FirebaseDataService.instance.followUser(viewerId, targetUid);
+        if (ok && mounted) {
+          setState(() => _viewerFollowingIds.add(targetUid));
+        }
+      }
+    } catch (e) {
+      debugPrint('Error toggling follow from list: $e');
+    } finally {
+      if (mounted) {
+        setState(() => _togglingUserIds.remove(targetUid));
       }
     }
   }
@@ -160,6 +218,17 @@ class _FollowersListScreenState extends State<FollowersListScreen> {
               color: ThemeHelper.of(context).textSecondary,
             ),
           ),
+          trailing: (_viewerId != null && user.uid != _viewerId)
+              ? CompactFollowButton(
+                  state: FollowStatusHelper.resolveState(
+                    isFollowing: _viewerFollowingIds.contains(user.uid),
+                    followsYou: _viewerFollowerIds.contains(user.uid) ||
+                        (widget.userId == _viewerId && !widget.isFollowing),
+                  ),
+                  isLoading: _togglingUserIds.contains(user.uid),
+                  onTap: () => _toggleFollowForUser(user.uid),
+                )
+              : null,
           onTap: () {
             Navigator.push(
               context,

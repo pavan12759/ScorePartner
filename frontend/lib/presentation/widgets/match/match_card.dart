@@ -6,7 +6,6 @@ import 'package:scorepatner/data/models/match_model.dart';
 import 'package:scorepatner/data/models/team_model.dart';
 import 'package:scorepatner/data/services/firebase_data_service.dart';
 import 'package:scorepatner/data/services/test_match_engine.dart';
-import 'package:scorepatner/presentation/screens/teams/team_details_screen.dart';
 import 'package:scorepatner/presentation/widgets/match/pin_live_score_button.dart';
 import 'package:scorepatner/presentation/widgets/team_logo_widget.dart';
 import '../../../../core/utils/app_responsive.dart';
@@ -132,7 +131,7 @@ class MatchCard extends StatelessWidget {
           onTap: onTap,
           borderRadius: BorderRadius.circular(18.r),
           child: Padding(
-            padding: EdgeInsets.symmetric(horizontal: 12.w, vertical: 7.h),
+            padding: EdgeInsets.symmetric(horizontal: 12.w, vertical: 6.h),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -234,7 +233,7 @@ class MatchCard extends StatelessWidget {
                   ],
                 ),
 
-                SizedBox(height: 5.h),
+                SizedBox(height: 4.h),
 
                 // 2. Teams Container (Teams, Logos, Batting indicator, Scores)
                 Container(
@@ -417,17 +416,7 @@ class MatchCard extends StatelessWidget {
       future: _getTeam(teamId),
       builder: (context, snapshot) {
         final team = snapshot.data;
-        final hasProfile = team != null;
         final logoUrl = team?.logoUrl;
-
-        void navigateToTeamProfile() {
-          if (team != null) {
-            Navigator.push(
-              context,
-              MaterialPageRoute(builder: (_) => TeamDetailsScreen(team: team)),
-            );
-          }
-        }
 
         return LayoutBuilder(
           builder: (context, rowConstraints) {
@@ -438,23 +427,17 @@ class MatchCard extends StatelessWidget {
 
             return Row(
               children: [
-                // Team Logo / Profile Picture (Clickable to profile)
-                GestureDetector(
-                  onTap: hasProfile ? navigateToTeamProfile : null,
-                  child: TeamLogoWidget(
-                    teamName: teamName,
-                    logoUrl: logoUrl,
-                    size: 26.sp,
-                  ),
+                // Team Logo / Profile Picture
+                TeamLogoWidget(
+                  teamName: teamName,
+                  logoUrl: logoUrl,
+                  size: 26.sp,
                 ),
                 SizedBox(width: 8.w),
 
                 // Team Name & Badges
                 Expanded(
-                  child: GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTap: hasProfile ? navigateToTeamProfile : null,
-                    child: Row(
+                  child: Row(
                       children: [
                         Flexible(
                           flex: 3,
@@ -507,7 +490,6 @@ class MatchCard extends StatelessWidget {
                         ],
                       ],
                     ),
-                  ),
                 ),
                 SizedBox(width: 8.w),
 

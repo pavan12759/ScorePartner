@@ -621,30 +621,33 @@ class _TeamPosterScreenState extends State<TeamPosterScreen> {
           ),
           SizedBox(width: 8.w),
           Expanded(
-            child: Row(
-              children: PosterFormat.values.map((format) {
-                final isSelected = format == _selectedFormat;
-                return Padding(
-                  padding: EdgeInsets.only(right: 8.w),
-                  child: ChoiceChip(
-                    label: Text(
-                      format.label,
-                      style: TextStyle(
-                        fontSize: 10.5.sp,
-                        color: isSelected ? Colors.white : Colors.white70,
-                        fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: PosterFormat.values.map((format) {
+                  final isSelected = format == _selectedFormat;
+                  return Padding(
+                    padding: EdgeInsets.only(right: 8.w),
+                    child: ChoiceChip(
+                      label: Text(
+                        format.label,
+                        style: TextStyle(
+                          fontSize: 10.5.sp,
+                          color: isSelected ? Colors.white : Colors.white70,
+                          fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
+                        ),
                       ),
+                      selected: isSelected,
+                      selectedColor: AppTheme.primaryOrange,
+                      backgroundColor: const Color(0xFF1E293B),
+                      padding: EdgeInsets.symmetric(horizontal: 4.w),
+                      onSelected: (selected) {
+                        if (selected) setState(() => _selectedFormat = format);
+                      },
                     ),
-                    selected: isSelected,
-                    selectedColor: AppTheme.primaryOrange,
-                    backgroundColor: const Color(0xFF1E293B),
-                    padding: EdgeInsets.symmetric(horizontal: 4.w),
-                    onSelected: (selected) {
-                      if (selected) setState(() => _selectedFormat = format);
-                    },
-                  ),
-                );
-              }).toList(),
+                  );
+                }).toList(),
+              ),
             ),
           ),
         ],

@@ -103,14 +103,15 @@ const buildNewUserDocument = ({
 const pickBestUserDoc = (docs) => {
     if (!docs || docs.length === 0) return null;
     return (
-        docs.find((doc) => doc.data().isProfileComplete === true) ||
+        docs.find((doc) => doc.data().isVerified === true && doc.data().isProfileComplete === true) ||
         docs.find((doc) => doc.data().isVerified === true) ||
+        docs.find((doc) => doc.data().isProfileComplete === true) ||
         docs[0]
     );
 };
 
 const PROFILE_ALLOWED_UPDATES = [
-    'name', 'phoneNumber', 'role', 'gender', 'dob', 'battingStyle', 'bowlingStyle',
+    'name', 'role', 'gender', 'dob', 'battingStyle', 'bowlingStyle',
     'age', 'location', 'profileImageUrl', 'instagramUrl', 'bio', 'isProfileComplete'
 ];
 
@@ -175,8 +176,9 @@ async function findOrCreatePhoneSession(e164Phone) {
 
     if (!userDoc) {
         const querySnap = await usersRef.where('phoneNumber', '==', e164Phone).limit(10).get();
-        if (!querySnap.empty) {
-            userDoc = pickBestUserDoc(querySnap.docs);
+        const verifiedDocs = querySnap.docs.filter((doc) => doc.data().isVerified === true);
+        if (verifiedDocs.length > 0) {
+            userDoc = pickBestUserDoc(verifiedDocs);
             uid = userDoc.id;
         } else if (e164Phone.startsWith('+91') && e164Phone.length === 13) {
             const tenDigits = e164Phone.substring(3);
@@ -392,6 +394,38 @@ router.put('/profile', auth, async (req, res) => {
     }
 });
 
+// Delete user Firestore doc/subcollections and Firebase Auth account
+async function deleteUserAccountData(uid, firestore = db, fbAuth = firebaseAuth) {
+    if (!uid) throw new Error('User ID is required');
+    const userRef = firestore.collection('users').doc(uid);
+
+    if (typeof firestore.recursiveDelete === 'function') {
+        await firestore.recursiveDelete(userRef);
+    } else {
+        await userRef.delete();
+    }
+
+    try {
+        await fbAuth.deleteUser(uid);
+    } catch (err) {
+        if (err?.code !== 'auth/user-not-found') throw err;
+    }
+}
+
+// @route   DELETE /api/auth/profile
+// @desc    Permanently delete current user account and personal data (Play Store requirement)
+// @access  Private
+router.delete('/profile', auth, async (req, res) => {
+    try {
+        await deleteUserAccountData(req.user.uid);
+        console.log(`🗑️ Account deleted for user: ${req.user.uid}`);
+        res.json({ success: true, message: 'Account deleted permanently' });
+    } catch (error) {
+        console.error('Account deletion error:', error);
+        res.status(500).json({ error: 'Failed to delete account' });
+    }
+});
+
 // @route   POST /api/auth/otp/send
 // @desc    Send OTP to mobile number via MSG91
 // @access  Public
@@ -497,6 +531,7 @@ router._helpers = {
     buildNewUserDocument,
     pickBestUserDoc,
     buildProfileUpdates,
+    deleteUserAccountData,
 };
 
 module.exports = router;

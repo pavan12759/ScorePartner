@@ -140,37 +140,59 @@ router.put('/:id', auth, async (req, res) => {
 router.post('/:id/register', auth, async (req, res) => {
     try {
         const { teamId } = req.body;
-
-        const tournamentDoc = await db.collection('tournaments').doc(req.params.id).get();
-
-        if (!tournamentDoc.exists) {
-            return res.status(404).json({ error: 'Tournament not found' });
+        if (!teamId || typeof teamId !== 'string') {
+            return res.status(400).json({ error: 'Valid teamId is required' });
         }
 
-        const data = tournamentDoc.data();
-        const registeredTeamIds = data.registeredTeamIds || [];
+        const tournamentRef = db.collection('tournaments').doc(req.params.id);
+        const teamRef = db.collection('teams').doc(teamId);
 
-        if (registeredTeamIds.length >= data.maxTeams) {
-            return res.status(400).json({ error: 'Tournament is full' });
-        }
+        let tournamentName = '';
+        await db.runTransaction(async (t) => {
+            const [tournamentDoc, teamDoc] = await Promise.all([
+                t.get(tournamentRef),
+                t.get(teamRef),
+            ]);
+            if (!tournamentDoc.exists) throw Object.assign(new Error('Tournament not found'), { status: 404 });
+            if (!teamDoc.exists) throw Object.assign(new Error('Team not found'), { status: 404 });
 
-        if (registeredTeamIds.includes(teamId)) {
-            return res.status(400).json({ error: 'Team already registered' });
-        }
+            const data = tournamentDoc.data();
+            const teamData = teamDoc.data();
+            const uid = req.user.uid;
+            const isTournamentAdmin =
+                data.organizerId === uid ||
+                (Array.isArray(data.adminIds) && data.adminIds.includes(uid));
+            const isTeamManager =
+                teamData.createdBy === uid ||
+                teamData.creatorId === uid ||
+                teamData.captainId === uid ||
+                (Array.isArray(teamData.adminIds) && teamData.adminIds.includes(uid));
+            if (!isTournamentAdmin && !isTeamManager) {
+                throw Object.assign(new Error('Not authorized to register this team'), { status: 403 });
+            }
 
-        registeredTeamIds.push(teamId);
+            const registeredTeamIds = Array.isArray(data.registeredTeamIds) ? [...data.registeredTeamIds] : [];
+            if (registeredTeamIds.includes(teamId)) {
+                throw Object.assign(new Error('Team already registered'), { status: 400 });
+            }
+            if (data.maxTeams && registeredTeamIds.length >= data.maxTeams) {
+                throw Object.assign(new Error('Tournament is full'), { status: 400 });
+            }
 
-        await db.collection('tournaments').doc(req.params.id).update({ registeredTeamIds });
+            tournamentName = data.name || req.params.id;
+            registeredTeamIds.push(teamId);
+            t.update(tournamentRef, { registeredTeamIds });
+        });
 
-        const updatedDoc = await db.collection('tournaments').doc(req.params.id).get();
-
-        console.log(`✅ Team registered for tournament: ${data.name}`);
+        const updatedDoc = await tournamentRef.get();
+        console.log(`✅ Team registered for tournament: ${tournamentName}`);
 
         res.json({
             message: 'Team registered successfully',
             tournament: { id: updatedDoc.id, ...updatedDoc.data() }
         });
     } catch (error) {
+        if (error.status) return res.status(error.status).json({ error: error.message });
         console.error('Register team error:', error);
         res.status(500).json({ error: 'Server error' });
     }
@@ -181,25 +203,45 @@ router.post('/:id/register', auth, async (req, res) => {
 // @access  Private
 router.delete('/:id/register/:teamId', auth, async (req, res) => {
     try {
-        const tournamentDoc = await db.collection('tournaments').doc(req.params.id).get();
+        const tournamentRef = db.collection('tournaments').doc(req.params.id);
+        const teamRef = db.collection('teams').doc(req.params.teamId);
 
-        if (!tournamentDoc.exists) {
-            return res.status(404).json({ error: 'Tournament not found' });
-        }
+        await db.runTransaction(async (t) => {
+            const [tournamentDoc, teamDoc] = await Promise.all([
+                t.get(tournamentRef),
+                t.get(teamRef),
+            ]);
+            if (!tournamentDoc.exists) throw Object.assign(new Error('Tournament not found'), { status: 404 });
 
-        const registeredTeamIds = (tournamentDoc.data().registeredTeamIds || []).filter(
-            id => id !== req.params.teamId
-        );
+            const data = tournamentDoc.data();
+            const teamData = teamDoc.exists ? teamDoc.data() : {};
+            const uid = req.user.uid;
+            const isTournamentAdmin =
+                data.organizerId === uid ||
+                (Array.isArray(data.adminIds) && data.adminIds.includes(uid));
+            const isTeamManager =
+                teamData.createdBy === uid ||
+                teamData.creatorId === uid ||
+                teamData.captainId === uid ||
+                (Array.isArray(teamData.adminIds) && teamData.adminIds.includes(uid));
+            if (!isTournamentAdmin && !isTeamManager) {
+                throw Object.assign(new Error('Not authorized to unregister this team'), { status: 403 });
+            }
 
-        await db.collection('tournaments').doc(req.params.id).update({ registeredTeamIds });
+            const registeredTeamIds = (Array.isArray(data.registeredTeamIds) ? data.registeredTeamIds : []).filter(
+                id => id !== req.params.teamId
+            );
+            t.update(tournamentRef, { registeredTeamIds });
+        });
 
-        const updatedDoc = await db.collection('tournaments').doc(req.params.id).get();
+        const updatedDoc = await tournamentRef.get();
 
         res.json({
             message: 'Team unregistered',
             tournament: { id: updatedDoc.id, ...updatedDoc.data() }
         });
     } catch (error) {
+        if (error.status) return res.status(error.status).json({ error: error.message });
         console.error('Unregister team error:', error);
         res.status(500).json({ error: 'Server error' });
     }

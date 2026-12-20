@@ -277,12 +277,18 @@ router.post('/:id/ball', auth, ballValidation, validate, async (req, res) => {
     const io = req.app.get('io');
     io.to(`match-${req.params.id}`).emit('ball-event', { match, ballEvent });
 
-    console.log(`🏏 Ball event: ${matchData.team1Name} vs ${matchData.team2Name}`);
+    console.log(`🏏 Ball event: ${match.team1Name} vs ${match.team2Name}`);
 
     res.json({ message: 'Ball event added', match, ballEvent });
   } catch (error) {
+    if (error.message === 'Match not found') {
+      return res.status(404).json({ error: error.message });
+    }
+    if (error.message === 'Not authorized') {
+      return res.status(403).json({ error: error.message });
+    }
     console.error('Add ball event error:', error);
-    res.status(500).json({ error: error.message });
+    res.status(500).json({ error: 'Failed to add ball event' });
   }
 });
 

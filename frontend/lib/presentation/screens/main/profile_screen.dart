@@ -7,6 +7,7 @@ import '../../providers/auth_provider.dart';
 import '../../../data/services/firebase_data_service.dart';
 import '../../../data/models/match_model.dart';
 import '../../../core/utils/app_responsive.dart';
+import '../../widgets/profile/gender_badge.dart';
 
 class ProfileScreen extends StatelessWidget {
   const ProfileScreen({super.key});
@@ -108,6 +109,8 @@ class ProfileScreen extends StatelessWidget {
             ),
             SizedBox(height: 12.h),
             _buildDetailRow('Role', user.role),
+            if (GenderBadge.normalizeLabel(user.gender).isNotEmpty)
+              _buildDetailRow('Gender', GenderBadge.normalizeLabel(user.gender)),
             _buildDetailRow('Batting Style', user.battingStyle),
             _buildDetailRow('Bowling Style', user.bowlingStyle),
             SizedBox(height: 24.h),

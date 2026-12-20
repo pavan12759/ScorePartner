@@ -10,7 +10,18 @@ class AIProvider extends ChangeNotifier {
 
   List<AIMessage> _messages = [];
   bool _isLoading = false;
+  bool _disposed = false;
   String? _error;
+
+  @override
+  void dispose() {
+    _disposed = true;
+    super.dispose();
+  }
+
+  void _safeNotify() {
+    if (!_disposed) notifyListeners();
+  }
 
   List<AIMessage> get messages => _messages;
   bool get isLoading => _isLoading;
@@ -97,7 +108,7 @@ class AIProvider extends ChangeNotifier {
       _error = e.toString();
     } finally {
       _isLoading = false;
-      notifyListeners();
+      _safeNotify();
     }
   }
 

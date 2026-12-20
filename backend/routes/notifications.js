@@ -2,23 +2,36 @@ const express = require('express');
 const router = express.Router();
 const { db, messaging } = require('../config/firebase');
 const { auth } = require('../middleware/auth');
-const rateLimit = require('express-rate-limit');
+const { rateLimit, ipKeyGenerator } = require('express-rate-limit');
 
-// ✅ Security: Rate limit notification sending to prevent spam
+// Key rate limiter by authenticated user ID (with IPv6-safe IP fallback)
 const notificationLimiter = rateLimit({
-    windowMs: 60 * 1000, // 1 minute
-    max: 10, // Max 10 notification sends per minute per IP
+    windowMs: 60 * 1000,
+    max: 15,
+    keyGenerator: (req) => req.user?.uid || ipKeyGenerator(req.ip || ''),
     message: { error: 'Too many notification requests, please slow down' },
     standardHeaders: true,
     legacyHeaders: false,
 });
+
+function isMatchAuthorized(uid, matchData) {
+    if (!uid || !matchData) return false;
+    if (matchData.createdBy === uid || matchData.scorerId === uid) return true;
+    if (Array.isArray(matchData.adminIds) && matchData.adminIds.includes(uid)) return true;
+    if (Array.isArray(matchData.scorerIds) && matchData.scorerIds.includes(uid)) return true;
+    if (Array.isArray(matchData.scorers) && matchData.scorers.includes(uid)) return true;
+    return false;
+}
 
 const NOTIFICATION_CHANNEL_ID = 'scorepartner_alerts';
 const NOTIFICATION_SOUND = 'scorepartner_notification';
 
 function buildMulticastPayload({ title, body, data, tokens }) {
     return {
-        notification: { title, body },
+        notification: {
+            title: String(title || 'New Notification').slice(0, 120),
+            body: String(body || 'You have a new update').slice(0, 240),
+        },
         data: data || {},
         android: {
             priority: 'high',
@@ -31,8 +44,19 @@ function buildMulticastPayload({ title, body, data, tokens }) {
     };
 }
 
-// Ensure Firebase is initialized before this
-// Usually done in server.js via admin.initializeApp()
+// Verify caller has permission for the requested notification action
+async function authorizeNotificationRequest(uid, data, firestore = db) {
+    const type = data?.type;
+    if (type === 'follow') {
+        return data.followerId === uid;
+    }
+    if (type === 'achievement' || type === 'matchStart') {
+        if (!data.matchId || typeof data.matchId !== 'string') return false;
+        const matchDoc = await firestore.collection('matches').doc(data.matchId).get();
+        return matchDoc.exists && isMatchAuthorized(uid, matchDoc.data());
+    }
+    return false;
+}
 
 /**
  * Send a push notification to specific FCM tokens
@@ -46,11 +70,23 @@ router.post('/send', auth, notificationLimiter, async (req, res) => {
             return res.status(400).json({ error: 'FCM tokens are required' });
         }
 
+        const authorized = await authorizeNotificationRequest(req.user.uid, data);
+        if (!authorized) {
+            return res.status(403).json({ error: 'Not authorized to send this notification' });
+        }
+
+        const uniqueTokens = Array.from(
+            new Set(tokens.filter((t) => typeof t === 'string' && t.trim().length > 0))
+        ).slice(0, 200);
+        if (uniqueTokens.length === 0) {
+            return res.status(400).json({ error: 'No valid FCM tokens provided' });
+        }
+
         const payload = buildMulticastPayload({
-            title: title || 'New Notification',
-            body: body || 'You have a new update',
-            data: data || {},
-            tokens, // Multicast message
+            title,
+            body,
+            data,
+            tokens: uniqueTokens,
         });
 
         const response = await messaging.sendEachForMulticast(payload);
@@ -60,7 +96,7 @@ router.post('/send', auth, notificationLimiter, async (req, res) => {
             console.log(`Failed to send ${response.failureCount} messages`);
             response.responses.forEach((resp, idx) => {
                 if (!resp.success) {
-                    console.error(`Token [${tokens[idx]}] failed:`, resp.error);
+                    console.error(`Token [${uniqueTokens[idx]}] failed:`, resp.error);
                 }
             });
         }
@@ -80,12 +116,20 @@ router.post('/send', auth, notificationLimiter, async (req, res) => {
  * Trigger match start notifications for all followers of all players in a match
  * POST /api/notifications/match-start
  */
-router.post('/match-start', auth, async (req, res) => {
+router.post('/match-start', auth, notificationLimiter, async (req, res) => {
     try {
         const { matchId, playerIds, team1Name, team2Name } = req.body;
 
         if (!matchId || !playerIds || !Array.isArray(playerIds)) {
             return res.status(400).json({ error: 'matchId and playerIds array are required' });
+        }
+
+        const matchDoc = await db.collection('matches').doc(matchId).get();
+        if (!matchDoc.exists) {
+            return res.status(404).json({ error: 'Match not found' });
+        }
+        if (!isMatchAuthorized(req.user.uid, matchDoc.data())) {
+            return res.status(403).json({ error: 'Not authorized to send notifications for this match' });
         }
 
         const tokens = new Set(); // Use Set to avoid duplicate notifications to same device
@@ -140,5 +184,7 @@ router.post('/match-start', auth, async (req, res) => {
         res.status(500).json({ error: 'Failed to process match-start notifications' });
     }
 });
+
+router._helpers = { authorizeNotificationRequest, isMatchAuthorized };
 
 module.exports = router;

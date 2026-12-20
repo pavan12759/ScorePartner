@@ -8,7 +8,7 @@ import '../models/user_model.dart';
 import 'api_service.dart';
 
 /// Firebase Authentication Service
-/// Supports: Phone OTP, Email Link, Google Sign-In
+/// Supports: Phone OTP, Email + Password, Google Sign-In
 class AuthService {
   // Singleton
   static AuthService? _instance;
@@ -28,6 +28,7 @@ class AuthService {
   UserModel? _currentUser;
   UserModel? get currentUser => _currentUser;
   int _authStateVersion = 0;
+  bool _suppressAuthListener = false;
   final Map<String, Future<UserModel>> _inFlightProfileLoads = {};
 
   // Store verification ID for phone auth
@@ -47,6 +48,7 @@ class AuthService {
     debugPrint('🔐 Firebase Auth Service initialized');
     
     _auth.authStateChanges().listen((User? firebaseUser) async {
+      if (_suppressAuthListener) return;
       final version = ++_authStateVersion;
       if (firebaseUser != null) {
         // Load user profile from Firestore
@@ -457,71 +459,175 @@ class AuthService {
 
   // ==================== EMAIL + PASSWORD ====================
 
+  static final RegExp _emailFormatRegex = RegExp(
+    r'^[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}$',
+  );
+
+  /// Strict email format check (rejects empty values, spaces, double dots, invalid domains).
+  static bool isValidEmail(String email) {
+    final trimmed = email.trim();
+    if (trimmed.isEmpty || trimmed.contains('..')) return false;
+    final atIndex = trimmed.indexOf('@');
+    if (atIndex <= 0) return false;
+    final local = trimmed.substring(0, atIndex);
+    final domain = trimmed.substring(atIndex + 1);
+    if (local.startsWith('.') ||
+        local.endsWith('.') ||
+        domain.startsWith('.') ||
+        domain.endsWith('.') ||
+        domain.startsWith('-') ||
+        domain.endsWith('-')) {
+      return false;
+    }
+    return _emailFormatRegex.hasMatch(trimmed);
+  }
+
+  /// Validates email, password, and confirm-password inputs for login and signup.
+  static String? validateEmailAuthInputs({
+    required String email,
+    required String password,
+    String? confirmPassword,
+    required bool isSignUp,
+  }) {
+    final trimmedEmail = email.trim();
+    if (trimmedEmail.isEmpty) {
+      return 'Please enter your email address';
+    }
+    if (!isValidEmail(trimmedEmail)) {
+      return 'Please enter a valid email address';
+    }
+
+    final trimmedPassword = password.trim();
+    if (trimmedPassword.isEmpty) {
+      return 'Please enter your password';
+    }
+    if (isSignUp && trimmedPassword.length < 8) {
+      return 'Password must be at least 8 characters';
+    }
+
+    if (isSignUp) {
+      final trimmedConfirm = (confirmPassword ?? '').trim();
+      if (trimmedConfirm.isEmpty) {
+        return 'Please confirm your password';
+      }
+      if (trimmedPassword != trimmedConfirm) {
+        return 'Passwords do not match';
+      }
+    }
+    return null;
+  }
+
+  /// Maps FirebaseAuthException codes for email/password flows to clear messages.
+  @visibleForTesting
+  static String mapEmailAuthError(FirebaseAuthException e) {
+    switch (e.code) {
+      case 'user-not-found':
+        return 'No account found with this email. Please sign up.';
+      case 'wrong-password':
+      case 'invalid-credential':
+      case 'INVALID_LOGIN_CREDENTIALS':
+      case 'invalid_login_credentials':
+        return 'Invalid email or password. Please try again.';
+      case 'email-already-in-use':
+        return 'An account already exists with this email. Please sign in.';
+      case 'weak-password':
+        return 'Password is too weak. Use at least 8 characters.';
+      case 'invalid-email':
+        return 'Please enter a valid email address.';
+      case 'too-many-requests':
+        return 'Too many attempts. Please wait a moment and try again.';
+      case 'network-request-failed':
+        return 'Network error. Please check your internet connection and try again.';
+      case 'user-disabled':
+        return 'This account has been disabled.';
+      case 'operation-not-allowed':
+        return 'Email sign-in is not enabled in Firebase Authentication.';
+      default:
+        if (e.message != null &&
+            e.message!.toLowerCase().contains('supplied auth credentials')) {
+          return 'Invalid email or password. Please try again.';
+        }
+        return e.message ?? 'Authentication failed';
+    }
+  }
+
+  /// Core email/password signup & login workflow (injectable for tests).
+  @visibleForTesting
+  static Future<UserModel> executeEmailPasswordFlow({
+    required String email,
+    required String password,
+    required bool isSignUp,
+    required Future<String> Function(String email, String password)
+        createAccount,
+    required Future<String> Function(String email, String password)
+        signInAccount,
+    required Future<UserModel> Function(String uid) loadProfile,
+  }) async {
+    final trimmedEmail = email.trim();
+    final trimmedPassword = password.trim();
+    final validationError = validateEmailAuthInputs(
+      email: trimmedEmail,
+      password: trimmedPassword,
+      confirmPassword: isSignUp ? trimmedPassword : null,
+      isSignUp: isSignUp,
+    );
+    if (validationError != null) {
+      throw Exception(validationError);
+    }
+
+    final uid = isSignUp
+        ? await createAccount(trimmedEmail, trimmedPassword)
+        : await signInAccount(trimmedEmail, trimmedPassword);
+    return await loadProfile(uid);
+  }
+
   /// Sign in or Sign up with Email and Password
   Future<UserModel> signInWithEmailPassword(String email, String password, {bool isSignUp = false}) async {
     debugPrint('📧 ${isSignUp ? "Signing up" : "Signing in"} with email: $email');
-    
+    _suppressAuthListener = true;
     try {
-      UserCredential userCredential;
-      
-      if (isSignUp) {
-        // Create new account
-        userCredential = await _auth.createUserWithEmailAndPassword(
-          email: email,
-          password: password,
-        );
-        debugPrint('✅ Account created successfully');
-      } else {
-        // Sign in existing user
-        userCredential = await _auth.signInWithEmailAndPassword(
-          email: email,
-          password: password,
-        );
-        debugPrint('✅ Signed in successfully');
-      }
-      
-      if (userCredential.user == null) {
-        throw Exception('Authentication failed');
-      }
-      
-      final loaded = await _loadUserProfile(userCredential.user!);
-      _emitCurrentUser(loaded);
-      
-      return _currentUser!;
-      
+      final loaded = await executeEmailPasswordFlow(
+        email: email,
+        password: password,
+        isSignUp: isSignUp,
+        createAccount: (e, p) async {
+          final cred = await _auth.createUserWithEmailAndPassword(
+            email: e,
+            password: p,
+          );
+          final u = cred.user;
+          if (u == null) throw Exception('Authentication failed');
+          debugPrint('✅ Email account created directly without verification email');
+          return u.uid;
+        },
+        signInAccount: (e, p) async {
+          final cred = await _auth.signInWithEmailAndPassword(
+            email: e,
+            password: p,
+          );
+          final u = cred.user;
+          if (u == null) throw Exception('Authentication failed');
+          return u.uid;
+        },
+        loadProfile: (_) async {
+          final u = _auth.currentUser;
+          if (u == null) throw Exception('Authentication failed');
+          final profile = await _loadUserProfile(u);
+          _emitCurrentUser(profile);
+          return profile;
+        },
+      );
+      debugPrint('✅ Email authentication complete');
+      return loaded;
     } on FirebaseAuthException catch (e) {
       debugPrint('❌ Auth error: ${e.code} - ${e.message}');
-      String errorMessage;
-      switch (e.code) {
-        case 'user-not-found':
-          errorMessage = 'No account found with this email. Please sign up.';
-          break;
-        case 'wrong-password':
-        case 'invalid-credential':
-        case 'INVALID_LOGIN_CREDENTIALS':
-        case 'invalid_login_credentials':
-          errorMessage = 'Invalid email or password. Please try again.';
-          break;
-        case 'email-already-in-use':
-          errorMessage = 'An account already exists with this email. Please sign in.';
-          break;
-        case 'weak-password':
-          errorMessage = 'Password is too weak. Use at least 6 characters.';
-          break;
-        case 'invalid-email':
-          errorMessage = 'Invalid email address.';
-          break;
-        default:
-          if (e.message != null && e.message!.toLowerCase().contains('supplied auth credentials')) {
-            errorMessage = 'Invalid email or password. Please try again.';
-          } else {
-            errorMessage = e.message ?? 'Authentication failed';
-          }
-      }
-      throw Exception(errorMessage);
+      throw Exception(mapEmailAuthError(e));
     } catch (e) {
       debugPrint('❌ Unexpected error: $e');
-      throw Exception('Authentication failed: $e');
+      final msg = _extractErrorMessage(e);
+      throw Exception(msg.isEmpty ? 'Authentication failed' : msg);
+    } finally {
+      _suppressAuthListener = false;
     }
   }
 

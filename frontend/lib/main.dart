@@ -58,6 +58,8 @@ class ScorePartnerApp extends StatefulWidget {
 
 class _ScorePartnerAppState extends State<ScorePartnerApp> {
   final GlobalKey<NavigatorState> _navigatorKey = GlobalKey<NavigatorState>();
+  final GlobalKey<ScaffoldMessengerState> _scaffoldMessengerKey =
+      GlobalKey<ScaffoldMessengerState>();
   late AppLinks _appLinks;
   StreamSubscription<Uri>? _linkSubscription;
   String? _lastHandledLink;
@@ -79,7 +81,11 @@ class _ScorePartnerAppState extends State<ScorePartnerApp> {
   }
 
   Future<void> _initNotifications() async {
-    await NotificationService().init(context);
+    await NotificationService().init(
+      context,
+      navigatorKey: _navigatorKey,
+      scaffoldMessengerKey: _scaffoldMessengerKey,
+    );
   }
 
   Future<void> _initDeepLinks() async {
@@ -202,6 +208,7 @@ class _ScorePartnerAppState extends State<ScorePartnerApp> {
             builder: (context, themeProvider, _) {
               return MaterialApp(
                 navigatorKey: _navigatorKey,
+                scaffoldMessengerKey: _scaffoldMessengerKey,
                 title: 'ScorePartner',
                 theme: AppTheme.lightTheme,
                 darkTheme: AppTheme.darkTheme,

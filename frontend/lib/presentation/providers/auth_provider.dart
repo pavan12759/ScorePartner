@@ -7,8 +7,10 @@ import '../../data/services/api_service.dart';
 import '../../data/services/notification_service.dart';
 
 class AuthProvider extends ChangeNotifier {
-  final AuthService _authService = AuthService.instance;
-  final ApiService _apiService = ApiService.instance;
+  final AuthService? _authServiceOverride;
+  final ApiService? _apiServiceOverride;
+  AuthService get _authService => _authServiceOverride ?? AuthService.instance;
+  ApiService get _apiService => _apiServiceOverride ?? ApiService.instance;
   UserModel? _user;
   bool _isLoading = false;
   String? _errorMessage;
@@ -24,7 +26,19 @@ class AuthProvider extends ChangeNotifier {
   /// Check if user needs to complete onboarding
   bool get isFirstTimeUser => _user != null && _user!.isProfileComplete == false;
 
-  AuthProvider() {
+  @visibleForTesting
+  AuthProvider.forTesting({
+    UserModel? initialUser,
+    AuthService? authService,
+    ApiService? apiService,
+  })  : _authServiceOverride = authService,
+        _apiServiceOverride = apiService,
+        _user = initialUser,
+        _isAuthInitialized = true;
+
+  AuthProvider()
+      : _authServiceOverride = null,
+        _apiServiceOverride = null {
     _authService.initialize(); // Initialize listener
     _authService.authStateChanges.listen((UserModel? user) {
       _user = user;
@@ -156,7 +170,7 @@ class AuthProvider extends ChangeNotifier {
     _setLoading(false);
   }
 
-  /// Sign in with Email and Password
+  /// Sign in or Sign up with Email and Password
   Future<void> signInWithEmailPassword(String email, String password, {bool isSignUp = false}) async {
     _setLoading(true);
     try {
@@ -218,6 +232,25 @@ class AuthProvider extends ChangeNotifier {
       _setError(e.toString());
     }
     _setLoading(false);
+  }
+
+  /// Permanently delete the user account and clear local session state
+  Future<void> deleteAccount() async {
+    _setLoading(true);
+    try {
+      try {
+        await NotificationService().clearUser();
+      } catch (_) {}
+      await _apiService.deleteAccount();
+      await _authService.signOut();
+      _user = null;
+      _clearError();
+    } catch (e) {
+      _setError(e.toString());
+      rethrow;
+    } finally {
+      _setLoading(false);
+    }
   }
 
   void clearError() {

@@ -38,10 +38,16 @@ DeepLinkTarget? parseDeepLinkUri(Uri uri) {
     final frag = effectiveUri.fragment.startsWith('/')
         ? effectiveUri.fragment
         : '/${effectiveUri.fragment}';
-    effectiveUri = Uri.parse(frag);
+    final parsedFrag = Uri.tryParse(frag);
+    if (parsedFrag == null) return null;
+    effectiveUri = parsedFrag;
   }
 
-  final segments = effectiveUri.pathSegments.where((s) => s.isNotEmpty).toList();
+  final rawSegments = effectiveUri.pathSegments.where((s) => s.isNotEmpty).toList();
+  // Support custom scheme links like scorepartner://tournament/<id> where "tournament" is the host
+  final segments = (effectiveUri.scheme == 'scorepartner' && effectiveUri.host.isNotEmpty)
+      ? [effectiveUri.host, ...rawSegments]
+      : rawSegments;
   if (segments.length >= 2 && segments[0] == 'match') {
     return DeepLinkTarget(type: DeepLinkType.match, id: segments[1]);
   }

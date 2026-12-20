@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 /// Lightweight responsive design utility for ScorePartner.
@@ -93,9 +94,16 @@ class AppResponsive {
 
   /// Height for horizontal match list sections
   double get matchListHeight {
-    if (hasVeryLargeText) return 280.0;
-    if (hasLargeText) return 260.0;
-    return 240.0;
+    final base = hasVeryLargeText
+        ? 300.0
+        : (hasLargeText ? 276.0 : 254.0);
+    final heightScale = screenWidth <= 600
+        ? math.max(1.0, screenHeight / 844.0)
+        : 1.0;
+    final scaledText = textScale > 1.0 && !hasLargeText
+        ? textScale
+        : 1.0;
+    return base * heightScale * scaledText;
   }
 
   /// Bottom navigation horizontal margin

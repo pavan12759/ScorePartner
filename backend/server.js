@@ -37,11 +37,13 @@ function createOriginValidator(envValue) {
     if (!origin) return callback(null, true);
     const normalized = normalizeOrigin(origin);
     if (allowedSet.has(normalized)) return callback(null, true);
-    if (normalized.match(/^https?:\/\/(localhost|127\.0\.0\.1|10\.0\.2\.2)(:\d+)?$/)) {
-      return callback(null, true);
-    }
-    if (normalized.match(/^https?:\/\/(192\.168\.\d+\.\d+|10\.\d+\.\d+\.\d+)(:\d+)?$/)) {
-      return callback(null, true);
+    if (process.env.NODE_ENV !== 'production') {
+      if (normalized.match(/^https?:\/\/(localhost|127\.0\.0\.1|10\.0\.2\.2)(:\d+)?$/)) {
+        return callback(null, true);
+      }
+      if (normalized.match(/^https?:\/\/(192\.168\.\d+\.\d+|10\.\d+\.\d+\.\d+)(:\d+)?$/)) {
+        return callback(null, true);
+      }
     }
     return callback(new Error('Not allowed by CORS'));
   };
@@ -69,8 +71,8 @@ app.use(cors({
   credentials: true
 }));
 
-// Rate limiting
-app.use(rateLimit({ windowMs: 15 * 60 * 1000, max: 200 })); // Global: 200 req/15min per IP
+// Rate limiting (tuned for shared stadium WiFi / mobile carrier CGNAT)
+app.use(rateLimit({ windowMs: 15 * 60 * 1000, max: 600 })); // Global: 600 req/15min per IP
 
 // Stricter limits on sensitive endpoints
 const strictLimiter = rateLimit({ windowMs: 60 * 1000, max: 30 });
@@ -109,10 +111,8 @@ const ALLOWED_PROXY_HOSTS = [
   'photon.komoot.io',
   'geocoding-api.open-meteo.com',
   'api.openweathermap.org',
-  'rest.nba.all.api',
 ];
 
-const url = require('url');
 app.get('/api/proxy', (req, res) => {
   const targetUrl = req.query.url;
   if (!targetUrl) return res.status(400).json({ error: 'Missing url parameter' });
@@ -129,11 +129,12 @@ app.get('/api/proxy', (req, res) => {
     return res.status(403).json({ error: 'URL host not allowed' });
   }
 
-  if (parsedUrl.protocol !== 'https:') {
-    return res.status(403).json({ error: 'Only HTTPS URLs are allowed' });
+  if (parsedUrl.protocol !== 'https:' || (parsedUrl.port && parsedUrl.port !== '443') || parsedUrl.username || parsedUrl.password) {
+    return res.status(403).json({ error: 'Only standard HTTPS URLs are allowed' });
   }
 
   const options = {
+    timeout: 8000,
     headers: {
       'Accept': 'application/json',
       ...(hostname === 'nominatim.openstreetmap.org'
@@ -142,12 +143,19 @@ app.get('/api/proxy', (req, res) => {
     },
   };
 
-  https.get(targetUrl, options, (apiRes) => {
+  const proxyReq = https.get(parsedUrl.href, options, (apiRes) => {
+    if (apiRes.statusCode >= 300 && apiRes.statusCode < 400) {
+      apiRes.resume();
+      return res.status(403).json({ error: 'Proxy redirects are not allowed' });
+    }
     res.status(apiRes.statusCode);
-    res.set('Access-Control-Allow-Origin', '*');
     apiRes.pipe(res);
-  }).on('error', (e) => {
-    res.status(502).json({ error: e.message });
+  });
+  proxyReq.on('timeout', () => {
+    proxyReq.destroy(new Error('Upstream timeout'));
+  });
+  proxyReq.on('error', () => {
+    if (!res.headersSent) res.status(502).json({ error: 'Upstream proxy error' });
   });
 });
 
@@ -174,13 +182,35 @@ async function verifySocketToken(token) {
 // Helper: check if a user can score a given match
 function canUserScoreMatch(userId, matchData) {
   if (!matchData || !userId) return false;
-  if (matchData.createdBy === userId) return true;
+  if (matchData.createdBy === userId || matchData.scorerId === userId) return true;
   if (Array.isArray(matchData.adminIds) && matchData.adminIds.includes(userId)) return true;
   if (Array.isArray(matchData.scorerIds) && matchData.scorerIds.includes(userId)) return true;
   if (Array.isArray(matchData.scorers) && matchData.scorers.includes(userId)) return true;
   return false;
 }
 
+// Helper: verify socket authentication and scorer permissions before touching match state
+async function authorizeMatchSocket(socket, matchId, unauthorizedMsg = 'Not authorized') {
+  if (!socket.user || !socket.user.uid) {
+    socket.emit('error', { message: unauthorizedMsg });
+    return null;
+  }
+
+  const matchRef = db.collection('matches').doc(matchId);
+  const matchDoc = await matchRef.get();
+  if (!matchDoc.exists) {
+    socket.emit('error', { message: 'Match not found' });
+    return null;
+  }
+
+  const matchData = matchDoc.data();
+  if (!canUserScoreMatch(socket.user.uid, matchData)) {
+    socket.emit('error', { message: unauthorizedMsg });
+    return null;
+  }
+
+  return { matchRef, matchData };
+}
 // Socket.io authentication middleware — runs on every new connection
 io.use(async (socket, next) => {
   try {
@@ -224,28 +254,18 @@ io.on('connection', (socket) => {
     if (!matchId || !ballEvent) {
       return socket.emit('error', { message: 'Invalid ball event data' });
     }
-    console.log(`🏏 Ball scored in match-${matchId} by user ${socket.user.uid}`);
 
     try {
-      const matchRef = db.collection('matches').doc(matchId);
-      const matchDoc = await matchRef.get();
+      const authMatch = await authorizeMatchSocket(socket, matchId, 'Not authorized to score this match');
+      if (!authMatch) return;
 
-      if (!matchDoc.exists) {
-        return socket.emit('error', { message: 'Match not found' });
-      }
-
-      const matchData = matchDoc.data();
-
-      // ✅ Authorization check: only scorers/admins/creators can score
-      if (!socket.user || !canUserScoreMatch(socket.user.uid, matchData)) {
-        return socket.emit('error', { message: 'Not authorized to score this match' });
-      }
+      console.log(`🏏 Ball scored in match-${matchId} by user ${socket.user.uid}`);
 
       // Broadcast to all clients watching this match
       io.to(`match-${matchId}`).emit('ball-event', {
         matchId,
         ballEvent,
-        match: { id: matchId, ...matchData }
+        match: { id: matchId, ...authMatch.matchData }
       });
 
       console.log(`✅ Ball event broadcasted to match-${matchId}`);
@@ -261,22 +281,13 @@ io.on('connection', (socket) => {
     if (!matchId) {
       return socket.emit('error', { message: 'matchId is required' });
     }
-    console.log(`🔄 Innings change for match-${matchId} by user ${socket.user?.uid}`);
 
     try {
-      const matchRef = db.collection('matches').doc(matchId);
-      const matchDoc = await matchRef.get();
+      const authMatch = await authorizeMatchSocket(socket, matchId, 'Not authorized to change innings');
+      if (!authMatch) return;
+      const { matchRef, matchData } = authMatch;
 
-      if (!matchDoc.exists) {
-        return socket.emit('error', { message: 'Match not found' });
-      }
-
-      const matchData = matchDoc.data();
-
-      // ✅ Authorization check
-      if (!socket.user || !canUserScoreMatch(socket.user.uid, matchData)) {
-        return socket.emit('error', { message: 'Not authorized to change innings' });
-      }
+      console.log(`🔄 Innings change for match-${matchId} by user ${socket.user.uid}`);
 
       // Respect explicit nextBattingTeam/follow-on if provided; avoid blindly flipping on Test follow-ons
       const resolvedBattingTeam = nextBattingTeam || (matchData.currentBattingTeam === 'team1' ? 'team2' : 'team1');
@@ -311,28 +322,20 @@ io.on('connection', (socket) => {
     if (!matchId) {
       return socket.emit('error', { message: 'matchId is required' });
     }
-    console.log(`🏆 Match completed: ${matchId} by user ${socket.user.uid}`);
 
     try {
-      const matchRef = db.collection('matches').doc(matchId);
-      const matchDoc = await matchRef.get();
+      const authMatch = await authorizeMatchSocket(socket, matchId, 'Not authorized to complete this match');
+      if (!authMatch) return;
 
-      if (!matchDoc.exists) {
-        return socket.emit('error', { message: 'Match not found' });
-      }
+      console.log(`🏆 Match completed: ${matchId} by user ${socket.user.uid}`);
 
-      // ✅ Authorization check
-      if (!socket.user || !canUserScoreMatch(socket.user.uid, matchDoc.data())) {
-        return socket.emit('error', { message: 'Not authorized to complete this match' });
-      }
-
-      await matchRef.update({
+      await authMatch.matchRef.update({
         status: 'completed',
         result: result,
         updatedAt: new Date()
       });
 
-      const updatedDoc = await matchRef.get();
+      const updatedDoc = await authMatch.matchRef.get();
       const updatedMatch = { id: matchId, ...updatedDoc.data() };
 
       // Broadcast match completion
@@ -349,27 +352,21 @@ io.on('connection', (socket) => {
   socket.on('update-players', async (data) => {
     const { matchId, strikerId, nonStrikerId, bowlerId } = data || {};
     if (!matchId) return;
-    console.log(`👥 Player update for match-${matchId} by user ${socket.user.uid}`);
 
     try {
-      const matchRef = db.collection('matches').doc(matchId);
-      const matchDoc = await matchRef.get();
+      const authMatch = await authorizeMatchSocket(socket, matchId, 'Not authorized');
+      if (!authMatch) return;
 
-      if (!matchDoc.exists) return;
-
-      // ✅ Authorization check
-      if (!socket.user || !canUserScoreMatch(socket.user.uid, matchDoc.data())) {
-        return socket.emit('error', { message: 'Not authorized' });
-      }
+      console.log(`👥 Player update for match-${matchId} by user ${socket.user.uid}`);
 
       const updates = { updatedAt: new Date() };
       if (strikerId) updates.currentStrikerId = strikerId;
       if (nonStrikerId) updates.currentNonStrikerId = nonStrikerId;
       if (bowlerId) updates.currentBowlerId = bowlerId;
 
-      await matchRef.update(updates);
+      await authMatch.matchRef.update(updates);
 
-      const updatedDoc = await matchRef.get();
+      const updatedDoc = await authMatch.matchRef.get();
       const updatedMatch = { id: matchId, ...updatedDoc.data() };
 
       // Broadcast player update
@@ -384,10 +381,28 @@ io.on('connection', (socket) => {
   });
 });
 
-// Start server
-const PORT = process.env.PORT || 5000;
-server.listen(PORT, '0.0.0.0', () => {
-  console.log(`🚀 Server running on port ${PORT} (0.0.0.0)`);
-  console.log(`📡 API available at http://localhost:${PORT}/api`);
-  console.log(`🔥 Connected to Firebase Firestore`);
+// Global Express JSON error handler
+app.use((err, req, res, next) => {
+  if (err && err.message === 'Not allowed by CORS') {
+    return res.status(403).json({ error: 'Not allowed by CORS' });
+  }
+  console.error('Unhandled API error:', err?.message || err);
+  if (res.headersSent) return next(err);
+  res.status(err?.status || 500).json({ error: 'Internal server error' });
 });
+
+process.on('unhandledRejection', (reason) => {
+  console.error('Unhandled Rejection:', reason);
+});
+
+// Start server (skip auto-listening when imported by unit tests)
+const PORT = process.env.PORT || 5000;
+if (require.main === module) {
+  server.listen(PORT, '0.0.0.0', () => {
+    console.log(`🚀 Server running on port ${PORT} (0.0.0.0)`);
+    console.log(`📡 API available at http://localhost:${PORT}/api`);
+    console.log(`🔥 Connected to Firebase Firestore`);
+  });
+}
+
+module.exports = { app, server, io, authorizeMatchSocket, canUserScoreMatch };

@@ -13,10 +13,11 @@ import 'package:firebase_auth/firebase_auth.dart' show FirebaseAuth;
 import '../../../data/models/user_model.dart';
 import '../../../data/models/achievement_model.dart';
 import '../../../data/models/match_model.dart';
-import '../../../core/utils/image_utils.dart';
 import '../../../data/services/firebase_data_service.dart';
 import '../../widgets/genz_badge_widget.dart';
-import '../../widgets/rank_badge.dart';
+import '../../widgets/profile/gender_badge.dart';
+import '../../widgets/profile/genz_profile_hero.dart';
+import '../../widgets/profile/player_characteristics_strip.dart';
 import '../../widgets/key_moment_poster_card.dart';
 import '../../providers/auth_provider.dart';
 import '../settings/help_support_screen.dart';
@@ -65,6 +66,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
   // Edit Profile State
   String _selectedRole = 'Batsman';
+  String _selectedGender = 'Male';
   String _selectedBattingStyle = 'Right-hand';
   String _selectedBowlingStyle = 'Medium';
   bool _isUpdating = false;
@@ -221,7 +223,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
               
               // Quick Stats Row
               SliverToBoxAdapter(child: _buildQuickStats(user)),
-              
+
               // Floating Tabbed Section
               SliverToBoxAdapter(child: _buildFloatingTabSection(context, user)),
               
@@ -280,424 +282,72 @@ class _ProfileScreenState extends State<ProfileScreen> {
               ),
             ),
 
-            // Profile Row - Instagram Style
-            Padding(
-              padding: EdgeInsets.symmetric(horizontal: 16.w, vertical: 12.h),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  // Left Side - Profile Picture
-                  GestureDetector(
-                    onTap: () => _showPhotoOptions(context, user),
-                    child: Stack(
-                      children: [
-                        CircleAvatar(
-                          radius: 48,
-                          backgroundColor: ThemeHelper.of(context).dividerColor!,
-                          child: user.profileImageUrl.isNotEmpty
-                              ? ClipOval(
-                                  child: _buildProfileImage(user.profileImageUrl, 96),
-                                )
-                              : Icon(Icons.person, size: 50.sp, color: Colors.grey.withValues(alpha: 0.5)),
-                        ),
-                        // Add photo button
-                        Positioned(
-                          bottom: 0.h,
-                          right: 0.w,
-                          child: Container(
-                            padding: EdgeInsets.all(4.w),
-                            decoration: BoxDecoration(
-                              color: AppTheme.stadiumOrange,
-                              shape: BoxShape.circle,
-                              border: Border.all(color: ThemeHelper.of(context).textPrimary, width: 2.w),
-                            ),
-                            child: Icon(Icons.add, size: 14.sp, color: Colors.white),
-                          ),
-                        ),
-                      ],
-                    ),
+            // Athlete Hero Header + KPI Strip + Social Connect
+            Builder(
+              builder: (context) {
+                final sppId = user.spPId.isNotEmpty
+                    ? user.spPId
+                    : 'SPP${user.uid.length >= 8 ? user.uid.substring(0, 8).toUpperCase() : user.uid.toUpperCase()}';
+                return GenZProfileHero(
+                  player: user,
+                  followerCount: _followerCount.toString(),
+                  followingCount: _followingCount.toString(),
+                  thirdStatCount: ((user.tennisBallStats.matches * 0.3).round()).toString(),
+                  thirdStatLabel: 'TEAMS',
+                  primaryActionLabel: 'EDIT PROFILE',
+                  primaryActionIcon: Icons.edit_rounded,
+                  secondaryActionIcon: Icons.share_rounded,
+                  displaySpPId: sppId,
+                  formLabel: _getFormText(user),
+                  formIcon: _getFormIcon(user),
+                  formColor: _getFormColor(user),
+                  onAvatarTap: () => _showPhotoOptions(context, user),
+                  onPrimaryAction: () => _showEditProfileSheet(context, user),
+                  onSecondaryAction: () => Share.share(
+                    '${user.name.isNotEmpty ? user.name : 'ScorePartner Player'} ($sppId) • ${user.role.isNotEmpty ? user.role.toUpperCase() : 'CRICKETER'} | Stars: ${user.stars} ★',
                   ),
-                  
-                  SizedBox(width: 16.w),
-                  
-                  // Right Side - Player Card Info (Unique Design)
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        // Player Name & Verified
-                        Row(
-                          children: [
-                            Flexible(
-                                child: Text(
-                                user.name.isNotEmpty ? user.name : 'Player',
-                                style: TextStyle(
-                                  fontSize: 18.sp,
-                                  fontWeight: FontWeight.w900,
-                                  color: ThemeHelper.of(context).textPrimary,
-                                  letterSpacing: 0.5,
-                                ),
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                            if (user.isVerified) ...[
-                              SizedBox(width: 6.w),
-                              Container(
-                                padding: EdgeInsets.all(2.w),
-                                decoration: BoxDecoration(
-                                  color: AppTheme.stadiumOrange,
-                                  shape: BoxShape.circle,
-                                ),
-                                child: Icon(Icons.check, size: 10.sp, color: Colors.white),
-                              ),
-                            ],
-                          ],
+                  onFollowersTap: () {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (context) => FollowersListScreen(
+                          userId: user.uid,
+                          userName: user.name.isNotEmpty ? user.name : 'Player',
+                          isFollowing: false,
                         ),
-                        
-                        SizedBox(height: 4.h),
-                        
-                        // Player Role & Style Tag
-                        Row(
-                          children: [
-                            Container(
-                              padding: EdgeInsets.symmetric(horizontal: 8.w, vertical: 3.h),
-                              decoration: BoxDecoration(
-                                gradient: LinearGradient(
-                                  colors: [AppTheme.stadiumOrange, Color(0xFFB34200)],
-                                ),
-                                borderRadius: BorderRadius.circular(12.r),
-                              ),
-                              child: Text(
-                                user.role.isNotEmpty ? user.role.toUpperCase() : 'BATSMAN',
-                                style: TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 10.sp,
-                                  fontWeight: FontWeight.bold,
-                                  letterSpacing: 0.5,
-                                ),
-                              ),
-                            ),
-                            SizedBox(width: 8.w),
-                            Container(
-                              padding: EdgeInsets.symmetric(horizontal: 6.w, vertical: 3.h),
-                              decoration: BoxDecoration(
-                                color: ThemeHelper.of(context).dividerColor!,
-                                borderRadius: BorderRadius.circular(8.r),
-                              ),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Icon(Icons.sports_cricket, size: 12.sp, color: ThemeHelper.of(context).textSecondary),
-                                  SizedBox(width: 4.w),
-                                    Text(
-                                      user.battingStyle.isNotEmpty ? user.battingStyle : 'RHB',
-                                      style: TextStyle(
-                                        fontSize: 10.sp,
-                                        fontWeight: FontWeight.w900,
-                                        color: ThemeHelper.of(context).textSecondary,
-                                      ),
-                                    ),
-                                ],
-                              ),
-                            ),
-                          ],
+                      ),
+                    );
+                  },
+                  onFollowingTap: () {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (context) => FollowersListScreen(
+                          userId: user.uid,
+                          userName: user.name.isNotEmpty ? user.name : 'Player',
+                          isFollowing: true,
                         ),
-                        
-                        SizedBox(height: 10.h),
-                        
-                        // Player Stars & Form
-                        Row(
-                          children: [
-                            // Player Stars
-                            Container(
-                              padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 6.h),
-                              decoration: BoxDecoration(
-                                gradient: LinearGradient(
-                                  begin: Alignment.topLeft,
-                                  end: Alignment.bottomRight,
-                                  colors: [
-                                    const Color(0xFF1A1A2E),
-                                    const Color(0xFF16213E),
-                                  ],
-                                ),
-                                borderRadius: BorderRadius.circular(8.r),
-                                boxShadow: [
-                                  BoxShadow(
-                                    color: Colors.black.withValues(alpha: 0.15),
-                                    blurRadius: 4,
-                                    offset: Offset(0, 2),
-                                  ),
-                                ],
-                              ),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Icon(Icons.star, size: 14.sp, color: Color(0xFFFFD700)),
-                                  SizedBox(width: 4.w),
-                                  Text(
-                                    '${user.stars}',
-                                    style: TextStyle(
-                                      fontSize: 16.sp,
-                                      fontWeight: FontWeight.bold,
-                                      color: Colors.white,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            
-                            SizedBox(width: 8.w),
-                            
-                            // Form Indicator
-                            Container(
-                              padding: EdgeInsets.symmetric(horizontal: 8.w, vertical: 6.h),
-                              decoration: BoxDecoration(
-                                color: _getFormColor(user).withValues(alpha: 0.15),
-                                borderRadius: BorderRadius.circular(8.r),
-                                border: Border.all(color: _getFormColor(user).withValues(alpha: 0.3)),
-                              ),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Icon(_getFormIcon(user), size: 14.sp, color: _getFormColor(user)),
-                                  SizedBox(width: 4.w),
-                                  Text(
-                                    _getFormText(user),
-                                    style: TextStyle(
-                                      fontSize: 11.sp,
-                                      fontWeight: FontWeight.bold,
-                                      color: _getFormColor(user),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ],
-                        ),
-                        
-                        SizedBox(height: 8.h),
-                        
-                        // Warrior Rank Badge
-                        RankBadge(
-                          stars: user.stars, 
-                          unlockedTitles: user.unlockedTitles,
-                          compact: true,
-                        ),
-                        
-                        SizedBox(height: 12.h),
-                        
-                        // Edit Profile & Share
-                        Row(
-                          children: [
-                            Expanded(
-                              child: GestureDetector(
-                                onTap: () => _showEditProfileSheet(context, user),
-                                child: Container(
-                                  padding: EdgeInsets.symmetric(vertical: 8.h),
-                                  decoration: BoxDecoration(
-                                    gradient: LinearGradient(
-                                      colors: [AppTheme.stadiumOrange, Color(0xFFB34200)],
-                                    ),
-                                    borderRadius: BorderRadius.circular(8.r),
-                                    boxShadow: [
-                                      BoxShadow(
-                                        color: AppTheme.stadiumOrange.withValues(alpha: 0.2),
-                                        blurRadius: 8,
-                                      ),
-                                    ],
-                                  ),
-                                  child: Center(
-                                    child: Text(
-                                      'EDIT PROFILE',
-                                      style: TextStyle(
-                                        fontWeight: FontWeight.w900,
-                                        fontSize: 11.sp,
-                                        color: Colors.white,
-                                        letterSpacing: 1,
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ),
-                            SizedBox(width: 8.w),
-                            Container(
-                              padding: EdgeInsets.all(8.w),
-                              decoration: BoxDecoration(
-                                color: ThemeHelper.of(context).dividerColor!,
-                                borderRadius: BorderRadius.circular(8.r),
-                                border: Border.all(color: ThemeHelper.of(context).dividerColor!),
-                              ),
-                              child: Icon(Icons.share, size: 16.sp, color: ThemeHelper.of(context).textPrimary),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
+                      ),
+                    );
+                  },
+                  onInstagramTap: () => openInstagramProfile(
+                    context,
+                    user.instagramUrl.trim().isNotEmpty
+                        ? user.instagramUrl
+                        : user.name.trim().toLowerCase().replaceAll(RegExp(r'\s+'), '_'),
                   ),
-                ],
-              ),
-            ),
-
-            // Followers Section
-            Container(
-              margin: EdgeInsets.symmetric(horizontal: 16.w, vertical: 8.h),
-              padding: EdgeInsets.symmetric(vertical: 12.h),
-              decoration: BoxDecoration(
-                color: ThemeHelper.of(context).containerColor,
-                borderRadius: BorderRadius.circular(12.r),
-                border: Border.all(color: ThemeHelper.of(context).dividerColor!),
-              ),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                children: [
-                   _buildFollowerItem(_followerCount.toString(), 'FOLLOWERS', onTap: () {
-                     Navigator.push(
-                       context,
-                       MaterialPageRoute(
-                         builder: (context) => FollowersListScreen(
-                           userId: user.uid ?? '',
-                           userName: user.name ?? 'Player',
-                           isFollowing: false,
-                         ),
-                       ),
-                     );
-                   }),
-                   Container(width: 1.w, height: 35.h, color: ThemeHelper.of(context).dividerColor!),
-                   _buildFollowerItem(_followingCount.toString(), 'FOLLOWING', onTap: () {
-                     Navigator.push(
-                       context,
-                       MaterialPageRoute(
-                         builder: (context) => FollowersListScreen(
-                           userId: user.uid ?? '',
-                           userName: user.name ?? 'Player',
-                           isFollowing: true,
-                         ),
-                       ),
-                     );
-                   }),
-                   Container(width: 1.w, height: 35.h, color: ThemeHelper.of(context).dividerColor!),
-                   _buildFollowerItem(((user.tennisBallStats.matches * 0.3).round()).toString(), 'TEAMS'),
-                 ],
-              ),
-            ),
-
-            // Bio, Social Links & Highlights Section
-            Container(
-              margin: EdgeInsets.symmetric(horizontal: 16.w, vertical: 8.h),
-              padding: EdgeInsets.all(12.w),
-              decoration: BoxDecoration(
-                color: ThemeHelper.of(context).cardBg,
-                borderRadius: BorderRadius.circular(12.r),
-                border: Border.all(color: ThemeHelper.of(context).dividerColor!),
-                boxShadow: [
-                  BoxShadow(color: Colors.black.withValues(alpha: 0.02), blurRadius: 4, offset: Offset(0, 2))
-                ]
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  // Passion/Location tags
-                  Row(
-                    children: [
-                      Icon(Icons.sports_cricket, size: 14.sp, color: ThemeHelper.of(context).textSecondary),
-                      SizedBox(width: 4.w),
-                      Text(
-                        'PASSIONATE ${user.role.isNotEmpty ? user.role.toUpperCase() : "CRICKETER"} | ',
-                        style: TextStyle(
-                          color: ThemeHelper.of(context).textSecondary,
-                          fontSize: 10.sp,
-                          fontWeight: FontWeight.bold,
-                          letterSpacing: 0.5,
-                        ),
+                  onCopySpPId: () async {
+                    await Clipboard.setData(ClipboardData(text: sppId));
+                    if (!context.mounted) return;
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text('ScorePartner ID copied: $sppId'),
+                        duration: const Duration(seconds: 2),
                       ),
-                      Icon(Icons.location_on, size: 14.sp, color: ThemeHelper.of(context).textSecondary),
-                      SizedBox(width: 2.w),
-                      Text(
-                        '${user.location.isNotEmpty ? user.location.toUpperCase() : "INDIA"}',
-                        style: TextStyle(
-                          color: ThemeHelper.of(context).textSecondary,
-                          fontSize: 10.sp,
-                          fontWeight: FontWeight.bold,
-                          letterSpacing: 0.5,
-                        ),
-                      ),
-                    ],
-                  ),
-                  
-                  if (user.bio.isNotEmpty) ...[
-                    SizedBox(height: 8.h),
-                    // User Bio Text (Instagram Style)
-                    Text(
-                      user.bio,
-                      style: TextStyle(
-                        color: ThemeHelper.of(context).textPrimary,
-                        fontSize: 13.sp,
-                        height: 1.4,
-                      ),
-                    ),
-                  ],
-                  
-                  SizedBox(height: 12.h),
-                  
-                  // Divider
-                  Divider(color: ThemeHelper.of(context).dividerColor!, height: 1.h),
-                  
-                  SizedBox(height: 12.h),
-                  
-                  // Social Links Row
-                  Row(
-                    children: [
-                      // Instagram
-                      Expanded(
-                        child: _buildSocialLinkItem(
-                          icon: Icons.camera_alt,
-                          color: Colors.pink,
-                          label: 'INSTAGRAM',
-                          value: (user.instagramUrl.isNotEmpty) ? user.instagramUrl : '@${user.name.isNotEmpty ? user.name.toLowerCase().replaceAll(' ', '_') : "player"}',
-                          onTap: () => openInstagramProfile(
-                            context,
-                            user.instagramUrl.trim().isNotEmpty
-                                ? user.instagramUrl
-                                : user.name.trim().toLowerCase().replaceAll(RegExp(r'\s+'), '_'),
-                          ),
-                        ),
-                      ),
-                      Container(width: 1.w, height: 30.h, color: ThemeHelper.of(context).dividerColor!),
-                      // Cricket ID
-                      Expanded(
-                        child: Builder(
-                          builder: (context) {
-                            final sppId = (user.spPId.isNotEmpty)
-                                ? user.spPId
-                                : 'SPP${user.uid.length >= 8 ? user.uid.substring(0, 8).toUpperCase() : user.uid.toUpperCase()}';
-                            return _buildSocialLinkItem(
-                              icon: Icons.sports_cricket,
-                              color: AppTheme.stadiumOrange,
-                              label: 'SCOREPARTNER ID',
-                              value: sppId,
-                              showCopyIcon: true,
-                              onTap: () async {
-                                await Clipboard.setData(
-                                    ClipboardData(text: sppId));
-                                if (!context.mounted) return;
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  SnackBar(
-                                    content:
-                                        Text('ScorePartner ID copied: $sppId'),
-                                    duration: const Duration(seconds: 2),
-                                  ),
-                                );
-                              },
-                            );
-                          },
-                        ),
-                      ),
-                    ],
-                  ),
-                  
-                ],
-              ),
+                    );
+                  },
+                );
+              },
             ),
           ],
         ),
@@ -780,84 +430,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
         borderRadius: BorderRadius.circular(6.r),
       ),
       child: Icon(icon, size: 18.sp, color: color),
-    );
-  }
-
-  Widget _buildFollowerItem(String count, String label, {VoidCallback? onTap}) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Column(
-        children: [
-          Text(
-            count,
-            style: TextStyle(
-              fontSize: 18.sp,
-              fontWeight: FontWeight.bold,
-              color: ThemeHelper.of(context).textPrimary,
-            ),
-          ),
-          SizedBox(height: 2.h),
-          Text(
-            label,
-            style: TextStyle(
-              fontSize: 12.sp,
-              color: ThemeHelper.of(context).textSecondary,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildSocialLinkItem({
-    required IconData icon,
-    required Color color,
-    required String label,
-    required String value,
-    bool showCopyIcon = false,
-    VoidCallback? onTap,
-  }) {
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: onTap,
-      child: Padding(
-        padding: EdgeInsets.symmetric(horizontal: 8.w),
-        child: Column(
-          children: [
-            Icon(icon, size: 18.sp, color: color),
-            SizedBox(height: 4.h),
-            Text(
-              label,
-              style: TextStyle(
-                fontSize: 10.sp,
-                color: ThemeHelper.of(context).textSecondary,
-              ),
-            ),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Flexible(
-                  child: Text(
-                    value,
-                    style: TextStyle(
-                      fontSize: 11.sp,
-                      fontWeight: FontWeight.w600,
-                      color: onTap != null ? color : ThemeHelper.of(context).textSecondary,
-                    ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-                if (showCopyIcon) ...[
-                  SizedBox(width: 4.w),
-                  Icon(Icons.copy_rounded, size: 12.sp, color: color),
-                ],
-              ],
-            ),
-          ],
-        ),
-      ),
     );
   }
 
@@ -1173,6 +745,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 Navigator.pop(context);
                 _showLogoutDialog(context);
               }, isDestructive: true),
+              _buildSettingsItem(Icons.delete_forever_outlined, 'Delete Account', () {
+                Navigator.pop(context);
+                _showDeleteAccountDialog(context);
+              }, isDestructive: true),
               SizedBox(height: 8.h),
             ],
           ),
@@ -1201,9 +777,23 @@ class _ProfileScreenState extends State<ProfileScreen> {
     _instagramController.text = user.instagramUrl;
     _bioController.text = user.bio;
     _ageController.text = user.age.toString();
-    _selectedRole = user.role.isNotEmpty ? user.role : 'Batsman';
-    _selectedBattingStyle = user.battingStyle.isNotEmpty ? user.battingStyle : 'Right-hand';
-    _selectedBowlingStyle = user.bowlingStyle.isNotEmpty ? user.bowlingStyle : 'Medium';
+    final normalizedGender = GenderBadge.normalizeLabel(user.gender);
+    _selectedGender = normalizedGender.isNotEmpty ? normalizedGender : 'Male';
+    _selectedRole = PlayerCharacteristicsStrip.matchOption(
+      user.role,
+      ['Batsman', 'Bowler', 'All-rounder', 'Wicket Keeper'],
+      fallback: 'Batsman',
+    );
+    _selectedBattingStyle = PlayerCharacteristicsStrip.matchOption(
+      user.battingStyle,
+      ['Right-hand', 'Left-hand'],
+      fallback: 'Right-hand',
+    );
+    _selectedBowlingStyle = PlayerCharacteristicsStrip.matchOption(
+      user.bowlingStyle,
+      ['Fast', 'Medium', 'Spin', 'None'],
+      fallback: 'Medium',
+    );
 
     showModalBottomSheet(
       context: context,
@@ -1274,7 +864,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         _buildEditField('Age', _ageController, Icons.calendar_today, isNumeric: true),
                         _buildEditField('Instagram ID', _instagramController, Icons.camera_alt),
                         _buildEditField('Bio (150 chars max)', _bioController, Icons.description, maxLines: 3, maxLength: 150),
-                        
+
+                        _buildEditDropdown('Gender', _selectedGender, ['Male', 'Female', 'Other'], (val) {
+                          setModalState(() => _selectedGender = val!);
+                        }),
+
                         _buildEditDropdown('Playing Role', _selectedRole, ['Batsman', 'Bowler', 'All-rounder', 'Wicket Keeper'], (val) {
                           setModalState(() => _selectedRole = val!);
                         }),
@@ -1362,6 +956,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
         instagramUrl: _instagramController.text.trim(),
         bio: _bioController.text.trim(),
         age: int.tryParse(_ageController.text.trim()) ?? 0,
+        gender: _selectedGender,
         role: _selectedRole,
         battingStyle: _selectedBattingStyle,
         bowlingStyle: _selectedBowlingStyle,
@@ -1405,15 +1000,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
         );
       }
     }
-  }
-
-  Widget _buildProfileImage(String url, double size) {
-    return ImageUtils.buildProfileImage(
-      url, 
-      size, 
-      fallbackIcon: Icons.person, 
-      fallbackColor: ThemeHelper.of(context).textSecondary
-    );
   }
 
   Future<void> _pickAndUploadImage(BuildContext sheetContext, UserModel user, ImageSource source) async {
@@ -1991,6 +1577,41 @@ class _ProfileScreenState extends State<ProfileScreen> {
               Navigator.pop(context);
             },
             child: const Text('Logout', style: TextStyle(color: Colors.red)),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _showDeleteAccountDialog(BuildContext context) {
+    showDialog(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Delete Account'),
+        content: const Text(
+          'This will permanently delete your ScorePartner account, personal profile, and notification data. This action cannot be undone.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () async {
+              Navigator.pop(dialogContext);
+              final authProvider = Provider.of<AuthProvider>(context, listen: false);
+              try {
+                await authProvider.deleteAccount();
+                if (!context.mounted) return;
+                Navigator.of(context).popUntil((route) => route.isFirst);
+              } catch (e) {
+                if (!context.mounted) return;
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(content: Text('Failed to delete account: $e')),
+                );
+              }
+            },
+            child: const Text('Delete Permanently', style: TextStyle(color: Colors.red)),
           ),
         ],
       ),

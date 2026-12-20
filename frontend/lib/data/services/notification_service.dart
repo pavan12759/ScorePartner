@@ -140,9 +140,19 @@ class NotificationService {
   }
 
   /// Initialize Firebase Messaging
-  Future<void> init(BuildContext context) async {
+  Future<void> init(
+    BuildContext context, {
+    GlobalKey<NavigatorState>? navigatorKey,
+    GlobalKey<ScaffoldMessengerState>? scaffoldMessengerKey,
+  }) async {
     if (_listenersInitialized) return;
     _listenersInitialized = true;
+
+    BuildContext? navContext() =>
+        navigatorKey?.currentContext ?? (context.mounted ? context : null);
+    ScaffoldMessengerState? messenger() =>
+        scaffoldMessengerKey?.currentState ??
+        (navContext() != null ? ScaffoldMessenger.maybeOf(navContext()!) : null);
 
     // Request permissions for iOS and Web
     NotificationSettings settings = await _fcm.requestPermission(
@@ -172,22 +182,26 @@ class NotificationService {
         debugPrint('Message also contained a notification: ${message.notification}');
         playNotificationSound();
 
-        // Show local snackbar for foreground notification
-        if (context.mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
+        // Show local snackbar for foreground notification via ScaffoldMessengerKey
+        final sm = messenger();
+        if (sm != null) {
+          sm.showSnackBar(
             SnackBar(
               content: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                   Text(message.notification!.title ?? '', style: TextStyle(fontWeight: FontWeight.bold)),
-                   Text(message.notification!.body ?? ''),
+                  Text(message.notification!.title ?? '', style: const TextStyle(fontWeight: FontWeight.bold)),
+                  Text(message.notification!.body ?? ''),
                 ],
               ),
               action: SnackBarAction(
                 label: 'View',
                 onPressed: () {
-                   _handleNotificationTap(context, message);
+                  final ctx = navContext();
+                  if (ctx != null) {
+                    _handleNotificationTap(ctx, message);
+                  }
                 },
               ),
               duration: const Duration(seconds: 4),
@@ -200,17 +214,21 @@ class NotificationService {
     // Handle when app is opened via a notification
     FirebaseMessaging.onMessageOpenedApp.listen((RemoteMessage message) {
       debugPrint('A new onMessageOpenedApp event was published!');
-      _handleNotificationTap(context, message);
+      final ctx = navContext();
+      if (ctx != null) {
+        _handleNotificationTap(ctx, message);
+      }
     });
 
     // Check if app was opened from terminated state via notification
     RemoteMessage? initialMessage = await FirebaseMessaging.instance.getInitialMessage();
     if (initialMessage != null) {
-       WidgetsBinding.instance.addPostFrameCallback((_) {
-         if (context.mounted) {
-            _handleNotificationTap(context, initialMessage);
-         }
-       });
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final ctx = navContext();
+        if (ctx != null) {
+          _handleNotificationTap(ctx, initialMessage);
+        }
+      });
     }
 
     // Listen for token refresh

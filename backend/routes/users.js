@@ -42,6 +42,25 @@ function maskPhoneNumber(phone) {
     return `+91 ****** ${last4}`;
 }
 
+// Strip private credentials and sensitive PII before returning a user on public endpoints
+function sanitizePublicUser(userDoc, { includeMaskedPhone = false } = {}) {
+    const raw = typeof userDoc?.data === 'function' ? userDoc.data() : (userDoc || {});
+    const uid = userDoc?.id || raw.uid || '';
+    const {
+        password,
+        email,
+        phoneNumber,
+        fcmTokens,
+        ...publicFields
+    } = raw;
+
+    const sanitized = { uid, ...publicFields };
+    if (includeMaskedPhone && phoneNumber) {
+        sanitized.phoneNumber = maskPhoneNumber(phoneNumber);
+    }
+    return sanitized;
+}
+
 // Helper: Build Firestore candidate formats for a 10-digit phone
 function getPhoneCandidateFormats(tenDigits) {
     return [
@@ -77,12 +96,10 @@ router.get('/lookup', lookupLimiter, async (req, res) => {
                 return res.status(404).json({ error: 'No registered player found' });
             }
             const userDoc = snapshot.docs[0];
-            const userData = userDoc.data();
-            delete userData.password;
-            if (userData.phoneNumber) {
-                userData.phoneNumber = maskPhoneNumber(userData.phoneNumber);
-            }
-            return res.json({ user: { uid: userDoc.id, ...userData }, searchType: 'sppId' });
+            return res.json({
+                user: sanitizePublicUser(userDoc, { includeMaskedPhone: true }),
+                searchType: 'sppId',
+            });
         }
 
         // Mobile number search
@@ -113,13 +130,9 @@ router.get('/lookup', lookupLimiter, async (req, res) => {
             return res.status(404).json({ error: 'No registered player found' });
         }
 
-        delete userData.password;
-        if (userData.phoneNumber) {
-            userData.phoneNumber = maskPhoneNumber(userData.phoneNumber);
-        }
-
-        console.log(`✅ Found user by phone: ${userData.name} (SPP ID: ${userData.spPId})`);
-        res.json({ user: { uid: verifiedDoc.id, ...userData }, searchType: 'mobile' });
+        const safeUser = sanitizePublicUser(verifiedDoc, { includeMaskedPhone: true });
+        console.log(`✅ Found user by phone: ${safeUser.name} (SPP ID: ${safeUser.spPId})`);
+        res.json({ user: safeUser, searchType: 'mobile' });
     } catch (error) {
         console.error('Unified lookup error:', error);
         res.status(500).json({ error: 'Server error' });
@@ -142,14 +155,10 @@ router.get('/sppid/:sppId', lookupLimiter, async (req, res) => {
         }
 
         const userDoc = snapshot.docs[0];
-        const userData = userDoc.data();
-        delete userData.password;
-        if (userData.phoneNumber) {
-            userData.phoneNumber = maskPhoneNumber(userData.phoneNumber);
-        }
+        const safeUser = sanitizePublicUser(userDoc, { includeMaskedPhone: true });
 
-        console.log(`✅ Found user: ${userData.name} with SPP ID: ${sppId}`);
-        res.json({ user: { uid: userDoc.id, ...userData } });
+        console.log(`✅ Found user: ${safeUser.name} with SPP ID: ${sppId}`);
+        res.json({ user: safeUser });
     } catch (error) {
         console.error('Get user by SPP ID error:', error);
         res.status(500).json({ error: 'Server error' });
@@ -191,13 +200,10 @@ router.get('/phone/:phoneNumber', lookupLimiter, async (req, res) => {
             return res.status(404).json({ error: 'No registered player found' });
         }
 
-        delete userData.password;
-        if (userData.phoneNumber) {
-            userData.phoneNumber = maskPhoneNumber(userData.phoneNumber);
-        }
+        const safeUser = sanitizePublicUser(verifiedDoc, { includeMaskedPhone: true });
 
-        console.log(`✅ Found user: ${userData.name} with SPP ID: ${userData.spPId}`);
-        res.json({ user: { uid: verifiedDoc.id, ...userData } });
+        console.log(`✅ Found user: ${safeUser.name} with SPP ID: ${safeUser.spPId}`);
+        res.json({ user: safeUser });
     } catch (error) {
         console.error('Get user by phone error:', error);
         res.status(500).json({ error: 'Server error' });
@@ -219,11 +225,7 @@ router.get('/search/:query', async (req, res) => {
             .limit(20)
             .get();
 
-        const users = snapshot.docs.map(doc => {
-            const data = doc.data();
-            delete data.password;
-            return { uid: doc.id, ...data };
-        });
+        const users = snapshot.docs.map(doc => sanitizePublicUser(doc));
 
         res.json({ users });
     } catch (error) {
@@ -331,10 +333,7 @@ router.get('/:id', async (req, res) => {
             return res.status(404).json({ error: 'User not found' });
         }
 
-        const userData = userDoc.data();
-        delete userData.password;
-
-        res.json({ user: { uid: userDoc.id, ...userData } });
+        res.json({ user: sanitizePublicUser(userDoc) });
     } catch (error) {
         console.error('Get user error:', error);
         res.status(500).json({ error: 'Server error' });
@@ -342,50 +341,14 @@ router.get('/:id', async (req, res) => {
 });
 
 // @route   PUT /api/users/:id/stats
-// @desc    Update user stats (after match)
+// @desc    Direct client stat overwrites disabled; stats come from verified match scoring
 // @access  Private
 router.put('/:id/stats', auth, async (req, res) => {
-    try {
-        // ✅ Security: Only allow users to update their own stats
-        if (req.user.uid !== req.params.id) {
-            return res.status(403).json({ error: 'Not authorized to update another user\'s stats' });
-        }
-
-        const { ballType, stats } = req.body;
-
-        if (!['tennis', 'leather'].includes(ballType)) {
-            return res.status(400).json({ error: 'Invalid ball type' });
-        }
-
-        // ✅ Security: Whitelist allowed stat fields to prevent injection
-        const allowedStatFields = [
-            'matches', 'runs', 'wickets', 'strikeRate', 'economy',
-            'bestScore', 'bestBowling', 'manOfMatches', 'tournamentWins',
-            'totalBallsBatted', 'totalBallsBowled', 'totalRunsConceded'
-        ];
-        const filteredStats = {};
-        Object.keys(stats || {}).forEach(key => {
-            if (allowedStatFields.includes(key)) {
-                filteredStats[key] = stats[key];
-            }
-        });
-
-        const updateField = ballType === 'tennis' ? 'tennisBallStats' : 'leatherBallStats';
-
-        await db.collection('users').doc(req.params.id).update({
-            [updateField]: filteredStats
-        });
-
-        const userDoc = await db.collection('users').doc(req.params.id).get();
-
-        res.json({
-            message: 'Stats updated',
-            [updateField]: userDoc.data()[updateField]
-        });
-    } catch (error) {
-        console.error('Update stats error:', error);
-        res.status(500).json({ error: 'Server error' });
-    }
+    return res.status(403).json({
+        error: 'Direct stat edits are disabled; stats update automatically from verified matches',
+    });
 });
+
+router._helpers = { sanitizePublicUser, normalizeIndianPhone, maskPhoneNumber };
 
 module.exports = router;

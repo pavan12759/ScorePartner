@@ -397,6 +397,11 @@ class ApiService {
     return put('/auth/profile', data);
   }
 
+  /// Permanently delete current user account (Play Store requirement)
+  Future<Map<String, dynamic>> deleteAccount() async {
+    return delete('/auth/profile');
+  }
+
   /// Logout
   Future<void> logout() async {
     await setAuthToken(null);

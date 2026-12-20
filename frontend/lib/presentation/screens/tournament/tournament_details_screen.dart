@@ -8,6 +8,7 @@ import '../../../core/utils/deep_link_parser.dart';
 import '../../../data/models/team_model.dart';
 import '../../widgets/tournament_banner_generator.dart';
 import '../../widgets/tournament/tournament_flowchart_view.dart';
+import '../../widgets/tournament/tournament_points_table.dart';
 import '../../widgets/tournament/tournament_badges_posters_tab.dart';
 import '../../widgets/team_logo_widget.dart';
 import '../teams/team_details_screen.dart';
@@ -3048,15 +3049,6 @@ ${AppConstants.tournamentUrl(t.id)}
     required bool isUpcoming,
     int? matchInnings,
   }) {
-    void navigateToTeamProfile() {
-      if (teamModel != null) {
-        Navigator.push(
-          context,
-          MaterialPageRoute(builder: (_) => TeamDetailsScreen(team: teamModel)),
-        );
-      }
-    }
-
     Widget buildScoreWidget() {
       if (match != null && match.matchFormat == 'Test' && teamKey != null) {
         final teamInns = TestMatchEngine.resolveInnings(match)
@@ -3204,22 +3196,16 @@ ${AppConstants.tournamentUrl(t.id)}
     return Row(
       children: [
         // Team Logo
-        GestureDetector(
-          onTap: teamModel != null ? navigateToTeamProfile : null,
-          child: TeamLogoWidget(
-            teamName: teamName,
-            logoUrl: teamModel?.logoUrl,
-            size: 26.sp,
-          ),
+        TeamLogoWidget(
+          teamName: teamName,
+          logoUrl: teamModel?.logoUrl,
+          size: 26.sp,
         ),
         SizedBox(width: 8.w),
 
         // Team Name & Badges
         Expanded(
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: teamModel != null ? navigateToTeamProfile : null,
-            child: Row(
+          child: Row(
               children: [
                 Flexible(
                   child: FittedBox(
@@ -3270,7 +3256,6 @@ ${AppConstants.tournamentUrl(t.id)}
                 ],
               ],
             ),
-          ),
         ),
         SizedBox(width: 6.w),
 
@@ -4595,8 +4580,6 @@ ${AppConstants.tournamentUrl(t.id)}
 
   // ==================== POINTS TABLE TAB ====================
   Widget _buildPointsTable() {
-    final th = ThemeHelper.of(context);
-
     // Merge points table with all registered teams
     final Map<String, TeamPoints> pointsMap = {
       for (var p in _tournament.pointsTable) p.teamId: p
@@ -4641,576 +4624,32 @@ ${AppConstants.tournamentUrl(t.id)}
 
     final qualificationCutoff = _tournament.registeredTeamIds.length >= 8 ? 4 : 2;
 
-    return SingleChildScrollView(
-      padding: EdgeInsets.fromLTRB(14.w, 12.h, 14.w, 30.h),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // 1. Qualification Zone Banner
-          Container(
-            padding: EdgeInsets.symmetric(horizontal: 12.w, vertical: 8.h),
-            decoration: BoxDecoration(
-              color: const Color(0xFF2E7D32).withOpacity(0.08),
-              borderRadius: BorderRadius.circular(10.r),
-              border: Border.all(color: const Color(0xFF2E7D32).withOpacity(0.25), width: 0.8),
-            ),
-            child: Row(
-              children: [
-                Icon(Icons.emoji_events_rounded, size: 16.sp, color: const Color(0xFF2E7D32)),
-                SizedBox(width: 8.w),
-                Expanded(
-                  child: Text(
-                    'Qualification Zone: Top $qualificationCutoff teams advance to the playoffs',
-                    style: TextStyle(
-                      fontSize: 11.5.sp,
-                      color: const Color(0xFF2E7D32),
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-
-          // 2. Group Switcher Pills (if groups exist)
-          if (availableGroups.length > 1) ...[
-            SizedBox(height: 10.h),
-            SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(
-                children: availableGroups.map((group) {
-                  final isSelected = _selectedGroupFilter == group;
-                  return Padding(
-                    padding: EdgeInsets.only(right: 8.w),
-                    child: ChoiceChip(
-                      label: Text(group),
-                      selected: isSelected,
-                      onSelected: (selected) {
-                        if (selected) {
-                          setState(() {
-                            _selectedGroupFilter = group;
-                          });
-                        }
-                      },
-                      labelStyle: TextStyle(
-                        fontSize: 12.sp,
-                        fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
-                        color: isSelected ? Colors.white : th.textPrimary,
-                      ),
-                      selectedColor: AppTheme.primaryOrange,
-                      backgroundColor: th.cardBg,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(20.r),
-                        side: BorderSide(
-                          color: isSelected ? AppTheme.primaryOrange : th.dividerColor!,
-                        ),
-                      ),
-                    ),
-                  );
-                }).toList(),
-              ),
-            ),
-          ],
-
-          SizedBox(height: 12.h),
-
-          // 3. Points Table Container Card
-          Container(
-            decoration: BoxDecoration(
-              color: th.cardBg,
-              borderRadius: BorderRadius.circular(16.r),
-              border: Border.all(
-                color: th.isDark ? Colors.white.withOpacity(0.06) : Colors.black.withOpacity(0.06),
-              ),
-              boxShadow: [
-                BoxShadow(
-                  color: th.isDark ? Colors.black.withOpacity(0.25) : Colors.black.withOpacity(0.04),
-                  blurRadius: 10,
-                  offset: const Offset(0, 3),
-                ),
-              ],
-            ),
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(16.r),
-              child: Column(
-                children: [
-                  // Table Header
-                  Container(
-                    padding: EdgeInsets.symmetric(horizontal: 8.w, vertical: 9.h),
-                    decoration: BoxDecoration(
-                      color: AppTheme.primaryOrange,
-                    ),
-                    child: Row(
-                      children: [
-                        SizedBox(
-                          width: 28.w,
-                          child: Text(
-                            'POS',
-                            style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 11.sp),
-                            textAlign: TextAlign.center,
-                          ),
-                        ),
-                        SizedBox(width: 4.w),
-                        Expanded(
-                          child: Text(
-                            'TEAM',
-                            style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 11.sp),
-                          ),
-                        ),
-                        _buildTableHeaderCell('P', width: 28.w),
-                        _buildTableHeaderCell('W', width: 28.w),
-                        _buildTableHeaderCell('L', width: 28.w),
-                        _buildTableHeaderCell('NR', width: 28.w),
-                        _buildTableHeaderCell('NRR', width: 48.w),
-                        _buildTableHeaderCell('PTS', width: 36.w),
-                      ],
-                    ),
-                  ),
-
-                  // Table Rows
-                  if (pointsData.isEmpty)
-                    Padding(
-                      padding: EdgeInsets.all(28.w),
-                      child: Text('No standings data available yet', style: TextStyle(color: th.textSecondary)),
-                    )
-                  else
-                    ...pointsData.asMap().entries.map((entry) {
-                      final idx = entry.key;
-                      final p = entry.value;
-                      final isQualified = idx < qualificationCutoff;
-                      final team = _teamsMap[p.teamId];
-                      final isExpanded = _expandedTeamPointsId == p.teamId;
-
-                      return _buildPointsTableRow(
-                        idx: idx,
-                        p: p,
-                        team: team,
-                        isQualified: isQualified,
-                        isExpanded: isExpanded,
-                        th: th,
-                      );
-                    }),
-                ],
-              ),
-            ),
-          ),
-
-          SizedBox(height: 14.h),
-
-          // 4. Legend & Info Footer
-          Container(
-            padding: EdgeInsets.all(12.w),
-            decoration: BoxDecoration(
-              color: th.cardBg,
-              borderRadius: BorderRadius.circular(12.r),
-              border: Border.all(
-                color: th.isDark ? Colors.white.withOpacity(0.06) : Colors.black.withOpacity(0.06),
-              ),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Icon(Icons.info_outline, size: 14.sp, color: th.textSecondary),
-                    SizedBox(width: 6.w),
-                    Text(
-                      'Table Legend & Tie Breakers',
-                      style: TextStyle(fontSize: 11.5.sp, fontWeight: FontWeight.w700, color: th.textPrimary),
-                    ),
-                  ],
-                ),
-                SizedBox(height: 6.h),
-                Wrap(
-                  spacing: 12.w,
-                  runSpacing: 4.h,
-                  children: [
-                    _buildLegendItem('P', 'Played', th),
-                    _buildLegendItem('W', 'Won', th),
-                    _buildLegendItem('L', 'Lost', th),
-                    _buildLegendItem('NR', 'No Result / Tie', th),
-                    _buildLegendItem('NRR', 'Net Run Rate', th),
-                    _buildLegendItem('PTS', 'Points (Win: 2, NR: 1, Loss: 0)', th),
-                  ],
-                ),
-                SizedBox(height: 6.h),
-                Text(
-                  '💡 Tap any team row to inspect recent match form, runs scored & conceded breakdown.',
-                  style: TextStyle(
-                    fontSize: 10.5.sp,
-                    fontStyle: FontStyle.italic,
-                    color: th.textSecondary.withOpacity(0.85),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildPointsTableRow({
-    required int idx,
-    required TeamPoints p,
-    required TeamModel? team,
-    required bool isQualified,
-    required bool isExpanded,
-    required ThemeHelper th,
-  }) {
-    final rank = idx + 1;
-    final teamName = p.teamName.isNotEmpty ? p.teamName : (team?.name ?? 'Team');
-
-    void openTeamProfile() {
-      if (team != null) {
+    return TournamentPointsTable(
+      pointsData: pointsData,
+      teamsMap: _teamsMap,
+      availableGroups: availableGroups,
+      selectedGroupFilter: _selectedGroupFilter,
+      qualificationCutoff: qualificationCutoff,
+      expandedTeamId: _expandedTeamPointsId,
+      fixtures: _tournament.fixtures,
+      oversPerMatch: _tournament.overs > 0 ? _tournament.overs : 20,
+      onGroupSelected: (group) {
+        setState(() {
+          _selectedGroupFilter = group;
+        });
+      },
+      onToggleTeamExpand: (teamId) {
+        setState(() {
+          _expandedTeamPointsId = _expandedTeamPointsId == teamId ? null : teamId;
+        });
+      },
+      onOpenTeamProfile: (team) {
         Navigator.push(
           context,
           MaterialPageRoute(builder: (_) => TeamDetailsScreen(team: team)),
         );
-      }
-    }
-
-    // Rank badge styling
-    Widget rankWidget;
-    if (rank == 1) {
-      rankWidget = Container(
-        width: 20.w,
-        height: 20.h,
-        decoration: const BoxDecoration(
-          color: Color(0xFFFFB300),
-          shape: BoxShape.circle,
-        ),
-        alignment: Alignment.center,
-        child: Text(
-          '1',
-          style: TextStyle(color: Colors.white, fontSize: 10.5.sp, fontWeight: FontWeight.w900),
-        ),
-      );
-    } else if (rank == 2) {
-      rankWidget = Container(
-        width: 20.w,
-        height: 20.h,
-        decoration: const BoxDecoration(
-          color: Color(0xFF90A4AE),
-          shape: BoxShape.circle,
-        ),
-        alignment: Alignment.center,
-        child: Text(
-          '2',
-          style: TextStyle(color: Colors.white, fontSize: 10.5.sp, fontWeight: FontWeight.w900),
-        ),
-      );
-    } else if (rank == 3) {
-      rankWidget = Container(
-        width: 20.w,
-        height: 20.h,
-        decoration: const BoxDecoration(
-          color: Color(0xFFB08D57),
-          shape: BoxShape.circle,
-        ),
-        alignment: Alignment.center,
-        child: Text(
-          '3',
-          style: TextStyle(color: Colors.white, fontSize: 10.5.sp, fontWeight: FontWeight.w900),
-        ),
-      );
-    } else {
-      rankWidget = Text(
-        '$rank',
-        style: TextStyle(
-          fontSize: 11.sp,
-          color: th.textSecondary,
-          fontWeight: FontWeight.w700,
-        ),
-      );
-    }
-
-    // NRR styling (+ / - and color)
-    final nrr = p.nrr;
-    final nrrString = nrr > 0 ? '+${nrr.toStringAsFixed(3)}' : nrr.toStringAsFixed(3);
-    final nrrColor = nrr > 0
-        ? const Color(0xFF2E7D32)
-        : (nrr < 0 ? const Color(0xFFC62828) : th.textSecondary);
-
-    final formList = _getTeamRecentForm(p.teamId);
-
-    return Column(
-      children: [
-        InkWell(
-          onTap: () {
-            setState(() {
-              _expandedTeamPointsId = isExpanded ? null : p.teamId;
-            });
-          },
-          child: Container(
-            padding: EdgeInsets.symmetric(horizontal: 8.w, vertical: 7.h),
-            decoration: BoxDecoration(
-              color: isExpanded
-                  ? AppTheme.primaryOrange.withOpacity(0.06)
-                  : (isQualified
-                      ? const Color(0xFF2E7D32).withOpacity(0.025)
-                      : null),
-              border: Border(
-                left: isQualified
-                    ? const BorderSide(color: Color(0xFF2E7D32), width: 3.5)
-                    : BorderSide.none,
-                bottom: BorderSide(color: th.dividerColor.withOpacity(0.4), width: 0.7),
-              ),
-            ),
-            child: Row(
-              children: [
-                // Position
-                SizedBox(
-                  width: 28.w,
-                  child: Center(child: rankWidget),
-                ),
-                SizedBox(width: 4.w),
-
-                // Team Logo + Name
-                Expanded(
-                  child: Row(
-                    children: [
-                      GestureDetector(
-                        onTap: openTeamProfile,
-                        child: TeamLogoWidget(
-                          teamName: teamName,
-                          logoUrl: team?.logoUrl,
-                          size: 22.sp,
-                        ),
-                      ),
-                      SizedBox(width: 6.w),
-                      Expanded(
-                        child: GestureDetector(
-                          onTap: openTeamProfile,
-                          child: FittedBox(
-                            fit: BoxFit.scaleDown,
-                            alignment: Alignment.centerLeft,
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Text(
-                                  teamName,
-                                  style: TextStyle(
-                                    fontWeight: isQualified ? FontWeight.w800 : FontWeight.w600,
-                                    fontSize: 12.5.sp,
-                                    color: th.textPrimary,
-                                  ),
-                                  maxLines: 1,
-                                ),
-                                if (isQualified) ...[
-                                  SizedBox(width: 4.w),
-                                  Container(
-                                    padding: EdgeInsets.symmetric(horizontal: 4.w, vertical: 1.h),
-                                    decoration: BoxDecoration(
-                                      color: const Color(0xFF2E7D32).withOpacity(0.15),
-                                      borderRadius: BorderRadius.circular(4.r),
-                                    ),
-                                    child: Text(
-                                      'Q',
-                                      style: TextStyle(
-                                        fontSize: 8.sp,
-                                        fontWeight: FontWeight.w900,
-                                        color: const Color(0xFF2E7D32),
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-
-                // Stats Columns
-                _buildTableDataCell('${p.played}', width: 28.w, th: th),
-                _buildTableDataCell('${p.won}', width: 28.w, th: th, isBold: p.won > 0),
-                _buildTableDataCell('${p.lost}', width: 28.w, th: th),
-                _buildTableDataCell('${p.noResult + p.tied}', width: 28.w, th: th),
-                _buildTableDataCell(
-                  nrrString,
-                  width: 48.w,
-                  th: th,
-                  color: nrrColor,
-                  fontSize: 10.5.sp,
-                ),
-
-                // PTS Pill
-                Container(
-                  width: 36.w,
-                  height: 26.h,
-                  decoration: BoxDecoration(
-                    color: AppTheme.primaryOrange.withOpacity(0.12),
-                    borderRadius: BorderRadius.circular(6.r),
-                    border: Border.all(color: AppTheme.primaryOrange.withOpacity(0.25), width: 0.6),
-                  ),
-                  alignment: Alignment.center,
-                  child: Text(
-                    '${p.points}',
-                    style: TextStyle(
-                      fontWeight: FontWeight.w900,
-                      fontSize: 12.5.sp,
-                      color: AppTheme.primaryOrange,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-
-        // Expanded Breakdown Card
-        if (isExpanded)
-          Container(
-            padding: EdgeInsets.symmetric(horizontal: 14.w, vertical: 10.h),
-            decoration: BoxDecoration(
-              color: th.dividerColor.withOpacity(0.25),
-              border: Border(
-                bottom: BorderSide(color: th.dividerColor.withOpacity(0.5), width: 0.8),
-              ),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                // Form Guide
-                Row(
-                  children: [
-                    Text(
-                      'Recent Form:',
-                      style: TextStyle(fontSize: 11.sp, fontWeight: FontWeight.w600, color: th.textSecondary),
-                    ),
-                    SizedBox(width: 8.w),
-                    if (formList.isEmpty)
-                      Text('No matches played yet', style: TextStyle(fontSize: 11.sp, fontStyle: FontStyle.italic, color: th.textSecondary))
-                    else
-                      Row(
-                        children: formList.map((f) {
-                          Color badgeColor;
-                          if (f == 'W') {
-                            badgeColor = const Color(0xFF2E7D32);
-                          } else if (f == 'L') {
-                            badgeColor = const Color(0xFFC62828);
-                          } else {
-                            badgeColor = const Color(0xFF0288D1);
-                          }
-                          return Container(
-                            width: 18.w,
-                            height: 18.h,
-                            margin: EdgeInsets.only(right: 4.w),
-                            decoration: BoxDecoration(
-                              color: badgeColor,
-                              shape: BoxShape.circle,
-                            ),
-                            alignment: Alignment.center,
-                            child: Text(
-                              f,
-                              style: TextStyle(color: Colors.white, fontSize: 9.5.sp, fontWeight: FontWeight.bold),
-                            ),
-                          );
-                        }).toList(),
-                      ),
-                  ],
-                ),
-
-                SizedBox(height: 6.h),
-
-                // Runs breakdown
-                if (p.ballsFor > 0 || p.ballsAgainst > 0) ...[
-                  Row(
-                    children: [
-                      Icon(Icons.sports_cricket, size: 12.sp, color: th.textSecondary),
-                      SizedBox(width: 4.w),
-                      Text(
-                        'Scored: ${p.runsFor} (${(p.ballsFor / 6.0).toStringAsFixed(1)} ov) • Conceded: ${p.runsAgainst} (${(p.ballsAgainst / 6.0).toStringAsFixed(1)} ov)',
-                        style: TextStyle(fontSize: 10.5.sp, color: th.textSecondary, fontWeight: FontWeight.w500),
-                      ),
-                    ],
-                  ),
-                  SizedBox(height: 6.h),
-                ],
-
-                // Action button to profile
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.end,
-                  children: [
-                    TextButton.icon(
-                      onPressed: openTeamProfile,
-                      icon: Icon(Icons.person_outline, size: 14.sp),
-                      label: const Text('View Full Team Profile'),
-                      style: TextButton.styleFrom(
-                        visualDensity: VisualDensity.compact,
-                        foregroundColor: AppTheme.primaryOrange,
-                        padding: EdgeInsets.symmetric(horizontal: 8.w, vertical: 2.h),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-      ],
-    );
-  }
-
-  Widget _buildTableHeaderCell(String title, {required double width}) {
-    return SizedBox(
-      width: width,
-      child: Text(
-        title,
-        style: TextStyle(
-          color: Colors.white,
-          fontWeight: FontWeight.w800,
-          fontSize: 10.5.sp,
-        ),
-        textAlign: TextAlign.center,
-      ),
-    );
-  }
-
-  Widget _buildTableDataCell(
-    String value, {
-    required double width,
-    required ThemeHelper th,
-    bool isBold = false,
-    Color? color,
-    double? fontSize,
-  }) {
-    return SizedBox(
-      width: width,
-      child: Text(
-        value,
-        style: TextStyle(
-          fontSize: fontSize ?? 11.5.sp,
-          fontWeight: isBold ? FontWeight.w800 : FontWeight.w500,
-          color: color ?? th.textPrimary,
-        ),
-        textAlign: TextAlign.center,
-      ),
-    );
-  }
-
-  Widget _buildLegendItem(String abbr, String meaning, ThemeHelper th) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Text(
-          '$abbr: ',
-          style: TextStyle(
-            fontSize: 10.5.sp,
-            fontWeight: FontWeight.bold,
-            color: AppTheme.primaryOrange,
-          ),
-        ),
-        Text(
-          meaning,
-          style: TextStyle(
-            fontSize: 10.5.sp,
-            color: th.textSecondary,
-          ),
-        ),
-      ],
+      },
+      recentFormForTeam: _getTeamRecentForm,
     );
   }
 

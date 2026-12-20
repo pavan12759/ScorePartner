@@ -63,8 +63,11 @@ class Msg91Service {
       throw new Error('Please provide a valid phone number');
     }
 
-    // Dev/Test mode fallback if MSG91 keys are not configured yet
+    // Dev/Test mode fallback ONLY when explicitly enabled in non-production
     if (!this.isConfigured()) {
+      if (process.env.NODE_ENV === 'production' || process.env.ALLOW_DEV_OTP !== 'true') {
+        throw new Error('OTP service is not configured');
+      }
       console.warn('⚠️ [MSG91] Live credentials not set in .env.');
       console.warn(`⚠️ [MSG91 DEV MODE] Use test OTP: 123456 for mobile: ${mobile}`);
       return {
@@ -169,8 +172,11 @@ class Msg91Service {
       throw new Error('Phone number and OTP are required');
     }
 
-    // Dev/Test mode verification
+    // Dev/Test mode verification ONLY when explicitly enabled in non-production
     if (!this.isConfigured()) {
+      if (process.env.NODE_ENV === 'production' || process.env.ALLOW_DEV_OTP !== 'true') {
+        throw new Error('OTP service is not configured');
+      }
       if (otp === '123456' || otp === '000000') {
         console.log(`✅ [MSG91 DEV MODE] OTP verified successfully for ${mobile}`);
         return {
@@ -268,8 +274,11 @@ class Msg91Service {
       throw new Error('Please provide a valid phone number');
     }
 
-    // Dev/Test mode fallback
+    // Dev/Test mode fallback ONLY when explicitly enabled in non-production
     if (!this.isConfigured()) {
+      if (process.env.NODE_ENV === 'production' || process.env.ALLOW_DEV_OTP !== 'true') {
+        throw new Error('OTP service is not configured');
+      }
       console.warn(`⚠️ [MSG91 DEV MODE] Resend OTP for ${mobile}. Use 123456.`);
       return {
         success: true,
@@ -359,6 +368,9 @@ class Msg91Service {
     }
 
     if (!this.isConfigured()) {
+      if (process.env.NODE_ENV === 'production' || process.env.ALLOW_DEV_OTP !== 'true') {
+        throw new Error('OTP service is not configured');
+      }
       return {
         success: true,
         mobile: '919876543210',

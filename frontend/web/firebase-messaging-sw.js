@@ -26,12 +26,29 @@ messaging.onBackgroundMessage((payload) => {
         '[firebase-messaging-sw.js] Received background message ',
         payload
     );
-    // Customize notification here
-    const notificationTitle = payload.notification?.title ?? 'ScorePartner';
+    // Avoid duplicate notifications: Firebase SDK auto-displays payloads that include `notification`.
+    if (payload.notification) return;
+
+    const notificationTitle = payload.data?.title || 'ScorePartner';
     const notificationOptions = {
-        body: payload.notification?.body ?? '',
-        icon: '/favicon.png'
+        body: payload.data?.body || '',
+        icon: '/icons/Icon-192.png',
+        data: payload.data || {}
     };
 
     self.registration.showNotification(notificationTitle, notificationOptions);
+});
+
+self.addEventListener('notificationclick', (event) => {
+    event.notification.close();
+    const matchId = event.notification.data?.matchId;
+    const targetPath = matchId ? `/match/${matchId}` : '/';
+    event.waitUntil(
+        clients.matchAll({ type: 'window', includeUncontrolled: true }).then((windowClients) => {
+            for (const client of windowClients) {
+                if ('focus' in client) return client.focus();
+            }
+            if (clients.openWindow) return clients.openWindow(targetPath);
+        })
+    );
 });

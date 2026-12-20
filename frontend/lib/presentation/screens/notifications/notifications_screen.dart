@@ -1,10 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import '../../../../core/theme/app_theme.dart';
+import 'package:scorepatner/core/theme/app_theme.dart';
 import '../../../../data/models/notification_model.dart';
 import '../../../../data/services/firebase_data_service.dart';
 import '../../../../data/services/notification_service.dart';
+import '../../widgets/profile/follow_status_button.dart';
 import 'package:timeago/timeago.dart' as timeago;
 
 class NotificationsScreen extends StatelessWidget {
@@ -201,6 +202,16 @@ class _NotificationTile extends StatelessWidget {
                       height: 1.3,
                     ),
                   ),
+                  if (notification.type == NotificationType.follow &&
+                      (notification.data['followerId']?.toString().isNotEmpty ??
+                          false) &&
+                      notification.data['followerId'].toString() != userId) ...[
+                    SizedBox(height: 8.h),
+                    _NotificationFollowBackButton(
+                      currentUserId: userId,
+                      followerId: notification.data['followerId'].toString(),
+                    ),
+                  ],
                 ],
               ),
             ),
@@ -219,6 +230,82 @@ class _NotificationTile extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+class _NotificationFollowBackButton extends StatefulWidget {
+  final String currentUserId;
+  final String followerId;
+
+  const _NotificationFollowBackButton({
+    required this.currentUserId,
+    required this.followerId,
+  });
+
+  @override
+  State<_NotificationFollowBackButton> createState() =>
+      _NotificationFollowBackButtonState();
+}
+
+class _NotificationFollowBackButtonState
+    extends State<_NotificationFollowBackButton> {
+  bool _isFollowing = false;
+  bool _isLoading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _checkFollowing();
+  }
+
+  Future<void> _checkFollowing() async {
+    final following = await FirebaseDataService.instance.isFollowing(
+      widget.currentUserId,
+      widget.followerId,
+    );
+    if (mounted) {
+      setState(() {
+        _isFollowing = following;
+        _isLoading = false;
+      });
+    }
+  }
+
+  Future<void> _toggle() async {
+    if (_isLoading) return;
+    setState(() => _isLoading = true);
+    try {
+      if (_isFollowing) {
+        final ok = await FirebaseDataService.instance.unfollowUser(
+          widget.currentUserId,
+          widget.followerId,
+        );
+        if (ok && mounted) _isFollowing = false;
+      } else {
+        final ok = await FirebaseDataService.instance.followUser(
+          widget.currentUserId,
+          widget.followerId,
+        );
+        if (ok && mounted) _isFollowing = true;
+      }
+    } catch (e) {
+      debugPrint('Error toggling follow back from notification: $e');
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final state = FollowStatusHelper.resolveState(
+      isFollowing: _isFollowing,
+      followsYou: true,
+    );
+    return CompactFollowButton(
+      state: state,
+      isLoading: _isLoading,
+      onTap: _toggle,
     );
   }
 }

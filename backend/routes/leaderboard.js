@@ -1,23 +1,23 @@
 const express = require('express');
 const router = express.Router();
 const { db } = require('../config/firebase');
+const { _helpers: { sanitizePublicUser } } = require('./users');
 
 // Get leaderboard
 router.get('/', async (req, res) => {
     try {
-        const { limit = 10 } = req.query;
+        const parsedLimit = parseInt(req.query.limit, 10);
+        const safeLimit = Number.isFinite(parsedLimit)
+            ? Math.min(Math.max(parsedLimit, 1), 100)
+            : 10;
 
-        // This is a placeholder implementation
-        // In a real app, you would query users sorted by points/stats
+        // Note: orderBy('totalRuns') requires populating totalRuns on user docs (see audit report)
         const snapshot = await db.collection('users')
             .orderBy('totalRuns', 'desc')
-            .limit(parseInt(limit))
+            .limit(safeLimit)
             .get();
 
-        const leaderboard = [];
-        snapshot.forEach(doc => {
-            leaderboard.push({ id: doc.id, ...doc.data() });
-        });
+        const leaderboard = snapshot.docs.map(doc => sanitizePublicUser(doc));
 
         res.json(leaderboard);
     } catch (error) {

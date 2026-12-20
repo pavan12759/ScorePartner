@@ -1080,36 +1080,20 @@ class _MyMatchesScreenState extends State<MyMatchesScreen> {
       future: _getTeam(teamId),
       builder: (context, snapshot) {
         final team = snapshot.data;
-        final hasProfile = team != null;
         final logoUrl = team?.logoUrl;
-
-        void navigateToTeamProfile() {
-          if (team != null) {
-            Navigator.push(
-              context,
-              MaterialPageRoute(builder: (_) => TeamDetailsScreen(team: team)),
-            ).then((_) => _fetchData());
-          }
-        }
 
         return Row(
           children: [
             // Team Logo / Profile Picture
-            GestureDetector(
-              onTap: hasProfile ? navigateToTeamProfile : null,
-              child: TeamLogoWidget(
-                teamName: teamName,
-                logoUrl: logoUrl,
-                size: 34.sp,
-              ),
+            TeamLogoWidget(
+              teamName: teamName,
+              logoUrl: logoUrl,
+              size: 34.sp,
             ),
             SizedBox(width: 10.w),
             // Team Name & Badges
             Expanded(
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: hasProfile ? navigateToTeamProfile : null,
-                child: Row(
+              child: Row(
                   children: [
                     Flexible(
                       child: FittedBox(
@@ -1157,7 +1141,6 @@ class _MyMatchesScreenState extends State<MyMatchesScreen> {
                     ],
                   ],
                 ),
-              ),
             ),
             SizedBox(width: 8.w),
             // Score Display

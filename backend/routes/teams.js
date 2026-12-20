@@ -500,52 +500,60 @@ router.get('/:id/join-requests', auth, async (req, res) => {
 // @access  Private (Admin/Captain only)
 router.put('/:id/join-requests/:requestId/accept', auth, async (req, res) => {
     try {
-        const teamDoc = await db.collection('teams').doc(req.params.id).get();
-        if (!teamDoc.exists) {
-            return res.status(404).json({ error: 'Team not found' });
-        }
+        const teamRef = db.collection('teams').doc(req.params.id);
+        const requestRef = db.collection('joinRequests').doc(req.params.requestId);
 
-        const teamData = teamDoc.data();
-        if (teamData.createdBy !== req.user.uid && teamData.captainId !== req.user.uid && teamData.viceCaptainId !== req.user.uid) {
-            return res.status(403).json({ error: 'Not authorized' });
-        }
+        await db.runTransaction(async (t) => {
+            const teamDoc = await t.get(teamRef);
+            if (!teamDoc.exists) throw Object.assign(new Error('Team not found'), { status: 404 });
 
-        const requestDoc = await db.collection('joinRequests').doc(req.params.requestId).get();
-        if (!requestDoc.exists) {
-            return res.status(404).json({ error: 'Join request not found' });
-        }
+            const teamData = teamDoc.data();
+            const isAdmin =
+                teamData.createdBy === req.user.uid ||
+                teamData.captainId === req.user.uid ||
+                teamData.viceCaptainId === req.user.uid ||
+                (Array.isArray(teamData.adminIds) && teamData.adminIds.includes(req.user.uid));
+            if (!isAdmin) throw Object.assign(new Error('Not authorized'), { status: 403 });
 
-        const requestData = requestDoc.data();
-        if (requestData.status !== 'pending') {
-            return res.status(400).json({ error: 'Request already processed' });
-        }
+            const requestDoc = await t.get(requestRef);
+            if (!requestDoc.exists) throw Object.assign(new Error('Join request not found'), { status: 404 });
 
-        // Add player to team
-        const players = teamData.players || [];
-        players.push({
-            userId: requestData.playerId,
-            spPId: requestData.playerSpPId || '',
-            name: requestData.playerName,
-            role: requestData.playerRole || '',
-            battingStyle: requestData.battingStyle || '',
-            bowlingStyle: requestData.bowlingStyle || '',
-            isCaptain: false,
-            isViceCaptain: false,
-            isRegistered: true,
-        });
+            const requestData = requestDoc.data();
+            if (requestData.teamId !== req.params.id) {
+                throw Object.assign(new Error('Join request does not belong to this team'), { status: 403 });
+            }
+            if (requestData.status !== 'pending') {
+                throw Object.assign(new Error('Request already processed'), { status: 400 });
+            }
 
-        await db.collection('teams').doc(req.params.id).update({ players });
+            const players = Array.isArray(teamData.players) ? [...teamData.players] : [];
+            if (!players.some((p) => p && p.userId === requestData.playerId)) {
+                players.push({
+                    userId: requestData.playerId,
+                    spPId: requestData.playerSpPId || '',
+                    name: requestData.playerName,
+                    role: requestData.playerRole || '',
+                    battingStyle: requestData.battingStyle || '',
+                    bowlingStyle: requestData.bowlingStyle || '',
+                    profileImageUrl: requestData.playerPhotoUrl || '',
+                    isCaptain: false,
+                    isViceCaptain: false,
+                    isRegistered: true,
+                });
+            }
 
-        // Update request status
-        await db.collection('joinRequests').doc(req.params.requestId).update({
-            status: 'accepted',
-            reviewedAt: new Date(),
-            reviewedBy: req.user.uid,
+            t.update(teamRef, { players });
+            t.update(requestRef, {
+                status: 'accepted',
+                reviewedAt: new Date(),
+                reviewedBy: req.user.uid,
+            });
         });
 
         console.log(`✅ Join request ${req.params.requestId} accepted`);
         res.json({ message: 'Join request accepted' });
     } catch (error) {
+        if (error.status) return res.status(error.status).json({ error: error.message });
         console.error('Accept join request error:', error);
         res.status(500).json({ error: 'Server error' });
     }
@@ -562,7 +570,12 @@ router.put('/:id/join-requests/:requestId/reject', auth, async (req, res) => {
         }
 
         const teamData = teamDoc.data();
-        if (teamData.createdBy !== req.user.uid && teamData.captainId !== req.user.uid && teamData.viceCaptainId !== req.user.uid) {
+        const isAdmin =
+            teamData.createdBy === req.user.uid ||
+            teamData.captainId === req.user.uid ||
+            teamData.viceCaptainId === req.user.uid ||
+            (Array.isArray(teamData.adminIds) && teamData.adminIds.includes(req.user.uid));
+        if (!isAdmin) {
             return res.status(403).json({ error: 'Not authorized' });
         }
 
@@ -571,7 +584,11 @@ router.put('/:id/join-requests/:requestId/reject', auth, async (req, res) => {
             return res.status(404).json({ error: 'Join request not found' });
         }
 
-        if (requestDoc.data().status !== 'pending') {
+        const requestData = requestDoc.data();
+        if (requestData.teamId !== req.params.id) {
+            return res.status(403).json({ error: 'Join request does not belong to this team' });
+        }
+        if (requestData.status !== 'pending') {
             return res.status(400).json({ error: 'Request already processed' });
         }
 

@@ -1,8 +1,18 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "rewrites": [
+  "headers": [
     {
-      "source": "/((?!assets/|canvaskit/|icons/|[^/]+\\.[^/]+$).*)",
+      "source": "/.well-known/assetlinks.json",
+      "headers": [
+        { "key": "Content-Type", "value": "application/json" }
+      ]
+    }
+  ],
+  "rewrites": [
+    { "source": "/privacy-policy", "destination": "/privacy-policy.html" },
+    { "source": "/delete-account", "destination": "/delete-account.html" },
+    {
+      "source": "/((?!assets/|canvaskit/|icons/|\\.well-known/|privacy-policy|delete-account|[^/]+\\.[^/]+$).*)",
       "destination": "/index.html"
     }
   ]

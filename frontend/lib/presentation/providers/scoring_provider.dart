@@ -2334,10 +2334,10 @@ class ScoringProvider extends ChangeNotifier {
           collectBatter(b, match.team2Id, match.team2Name);
         }
         for (final bw in team2FinalScore.bowlers) {
-          collectBowler(bw, match.team1Id, match.team1Name);
+          collectBowler(bw, match.team2Id, match.team2Name);
         }
         for (final bw in team1FinalScore.bowlers) {
-          collectBowler(bw, match.team2Id, match.team2Name);
+          collectBowler(bw, match.team1Id, match.team1Name);
         }
       }
 

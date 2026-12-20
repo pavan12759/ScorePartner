@@ -1,7 +1,9 @@
 import 'dart:async' show unawaited;
 import 'package:flutter/foundation.dart' show kIsWeb, visibleForTesting;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'package:provider/provider.dart';
 import 'package:scorepatner/core/theme/app_theme.dart';
 import 'package:scorepatner/data/models/match_model.dart';
@@ -613,9 +615,33 @@ class _HomeScreenState extends State<HomeScreen> {
                     style: TextStyle(fontSize: 20.sp, fontWeight: FontWeight.bold),
                   ),
                   SizedBox(height: 20.h),
-                  _buildHelpItem(Icons.question_answer_outlined, 'FAQs', 'Frequently asked questions'),
-                  _buildHelpItem(Icons.email_outlined, 'Contact Us', 'support@scorepartner.com'),
-                  _buildHelpItem(Icons.description_outlined, 'Terms of Service', 'Read our legal terms'),
+                  _buildHelpItem(
+                    Icons.question_answer_outlined,
+                    'FAQs',
+                    'Frequently asked questions',
+                    onTap: () {
+                      Navigator.pop(context);
+                      _showFaqDialog(this.context);
+                    },
+                  ),
+                  _buildHelpItem(
+                    Icons.email_outlined,
+                    'Contact Us',
+                    'scorepartner.official@gmail.com',
+                    onTap: () {
+                      Navigator.pop(context);
+                      _openSupportEmail(this.context);
+                    },
+                  ),
+                  _buildHelpItem(
+                    Icons.description_outlined,
+                    'Terms of Service',
+                    'Read our legal terms',
+                    onTap: () {
+                      Navigator.pop(context);
+                      _showTermsDialog(this.context);
+                    },
+                  ),
                   SizedBox(height: 16.h),
                 ],
               ),
@@ -626,12 +652,127 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  Widget _buildHelpItem(IconData icon, String title, String subtitle) {
+  Widget _buildHelpItem(
+    IconData icon,
+    String title,
+    String subtitle, {
+    required VoidCallback onTap,
+  }) {
     return ListTile(
       leading: Icon(icon, color: AppTheme.primaryOrange),
       title: Text(title),
       subtitle: Text(subtitle),
-      onTap: () {},
+      trailing: Icon(Icons.chevron_right, size: 18.sp, color: Colors.grey),
+      onTap: onTap,
+    );
+  }
+
+  Future<void> _openSupportEmail(BuildContext context) async {
+    const email = 'scorepartner.official@gmail.com';
+    final uri = Uri(
+      scheme: 'mailto',
+      path: email,
+      queryParameters: const {'subject': 'ScorePartner Support'},
+    );
+    var launched = false;
+    try {
+      launched = await launchUrl(uri, mode: LaunchMode.externalApplication);
+    } catch (_) {
+      launched = false;
+    }
+    if (!launched) {
+      await Clipboard.setData(const ClipboardData(text: email));
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Support email copied: $email')),
+      );
+    }
+  }
+
+  void _showFaqDialog(BuildContext context) {
+    const faqs = [
+      (
+        'How do I score a live match?',
+        'Open My Cricket -> Start Match or tap Score on a scheduled match to score runs, extras, and wickets ball by ball.'
+      ),
+      (
+        'How do players join a team?',
+        'Share your Team QR or SPT ID from Team Details, or send an invite link so players can join directly.'
+      ),
+      (
+        'How do tournament standings & flowcharts work?',
+        'Group matches update Points Table, NRR, and Knockout Flowcharts automatically after each completed match.'
+      ),
+      (
+        'Need help or account deletion?',
+        'Go to Profile -> Settings -> Delete Account, or contact scorepartner.official@gmail.com.'
+      ),
+    ];
+    showDialog(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Frequently Asked Questions'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: faqs
+                .map(
+                  (item) => Padding(
+                    padding: EdgeInsets.only(bottom: 12.h),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(item.$1, style: const TextStyle(fontWeight: FontWeight.w700)),
+                        SizedBox(height: 4.h),
+                        Text(item.$2, style: TextStyle(fontSize: 13.sp, height: 1.35)),
+                      ],
+                    ),
+                  ),
+                )
+                .toList(),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Close'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _showTermsDialog(BuildContext context) {
+    showDialog(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Terms of Service'),
+        content: SingleChildScrollView(
+          child: Text(
+            'By using ScorePartner, you agree to record accurate match information, respect other players and organizers, and refrain from abusive notifications or automated scraping.\n\n'
+            'You retain ownership of your profile content and may delete your account anytime from Profile -> Settings -> Delete Account.\n\n'
+            'Support: scorepartner.official@gmail.com',
+            style: TextStyle(fontSize: 13.sp, height: 1.45),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () async {
+              Navigator.pop(dialogContext);
+              final uri = Uri.parse('https://scorepartner.in/privacy-policy');
+              try {
+                await launchUrl(uri, mode: LaunchMode.externalApplication);
+              } catch (_) {}
+            },
+            child: const Text('Privacy Policy'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Close'),
+          ),
+        ],
+      ),
     );
   }
 

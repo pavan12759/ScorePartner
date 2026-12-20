@@ -7,7 +7,6 @@ import '../../../data/models/team_model.dart';
 import '../../../data/services/firebase_data_service.dart';
 import '../../../data/services/test_match_engine.dart';
 import '../../screens/matches/match_detail_screen.dart';
-import '../../screens/teams/team_details_screen.dart';
 import '../team_logo_widget.dart';
 
 class ProfileMatchCard extends StatelessWidget {
@@ -418,17 +417,7 @@ class ProfileMatchCard extends StatelessWidget {
       future: _getTeam(teamId),
       builder: (context, snapshot) {
         final team = snapshot.data;
-        final hasProfile = team != null;
         final logoUrl = team?.logoUrl;
-
-        void navigateToTeamProfile() {
-          if (team != null) {
-            Navigator.push(
-              context,
-              MaterialPageRoute(builder: (_) => TeamDetailsScreen(team: team)),
-            );
-          }
-        }
 
         return LayoutBuilder(
           builder: (context, rowConstraints) {
@@ -440,22 +429,16 @@ class ProfileMatchCard extends StatelessWidget {
             return Row(
               children: [
                 // Team Logo / Profile Picture
-                GestureDetector(
-                  onTap: hasProfile ? navigateToTeamProfile : null,
-                  child: TeamLogoWidget(
-                    teamName: teamName,
-                    logoUrl: logoUrl,
-                    size: 26.sp,
-                  ),
+                TeamLogoWidget(
+                  teamName: teamName,
+                  logoUrl: logoUrl,
+                  size: 26.sp,
                 ),
                 SizedBox(width: 8.w),
 
                 // Team Name & Status Badges
                 Expanded(
-                  child: GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTap: hasProfile ? navigateToTeamProfile : null,
-                    child: Row(
+                  child: Row(
                       children: [
                         Flexible(
                           flex: 3,
@@ -510,7 +493,6 @@ class ProfileMatchCard extends StatelessWidget {
                         ],
                       ],
                     ),
-                  ),
                 ),
                 SizedBox(width: 8.w),
 

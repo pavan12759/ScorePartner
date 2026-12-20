@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:provider/provider.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../data/services/auth_service.dart';
 import '../../providers/auth_provider.dart';
 import '../../widgets/auth/otp_cricket_icons.dart';
 import '../main/main_navigation.dart';
@@ -264,35 +265,35 @@ class _EmailAuthScreenState extends State<EmailAuthScreen>
   void _handleEmailAuth() async {
     final email = _emailController.text.trim();
     final password = _passwordController.text.trim();
+    final confirmPassword = _confirmPasswordController.text.trim();
     final authProvider = Provider.of<AuthProvider>(context, listen: false);
 
-    if (email.isEmpty || !email.contains('@')) {
-      _triggerErrorState('Please enter a valid email address');
-      return;
-    }
-
-    if (password.length < 6) {
-      _triggerErrorState('Password must be at least 6 characters');
-      return;
-    }
-
-    if (!_isLogin && password != _confirmPasswordController.text.trim()) {
-      _triggerErrorState('Passwords do not match');
+    final validationError = AuthService.validateEmailAuthInputs(
+      email: email,
+      password: password,
+      confirmPassword: confirmPassword,
+      isSignUp: !_isLogin,
+    );
+    if (validationError != null) {
+      _triggerErrorState(validationError);
       return;
     }
 
     _clearFeedbackError(authProvider);
 
     try {
-      await authProvider.signInWithEmailPassword(email, password,
-          isSignUp: !_isLogin);
+      await authProvider.signInWithEmailPassword(
+        email,
+        password,
+        isSignUp: !_isLogin,
+      );
 
       if (!mounted) return;
 
       if (authProvider.isAuthenticated) {
         await _celebrateAndNavigate(
           authProvider,
-          badgeLabel: _isLogin ? 'SIGNED IN ✓' : 'ACCOUNT READY ✓',
+          badgeLabel: _isLogin ? 'SIGNED IN ✓' : 'SIGNED UP ✓',
         );
       } else {
         _triggerErrorState(
@@ -953,6 +954,7 @@ class _EmailAuthScreenState extends State<EmailAuthScreen>
                                             SizedBox(height: 16.h),
                                             AuthErrorBanner(
                                               message: rawError,
+                                              clearLabel: 'Clear',
                                               onClear: () =>
                                                   _clearCredentialsOnError(
                                                       authProvider),

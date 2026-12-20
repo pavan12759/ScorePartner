@@ -1,8 +1,10 @@
 import 'dart:math' as math;
 import 'dart:ui';
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:scorepatner/presentation/providers/scoring_provider.dart';
 import 'package:scorepatner/data/models/match_model.dart';
 import 'package:scorepatner/data/services/firebase_data_service.dart';
 import 'package:scorepatner/data/services/test_match_engine.dart';
@@ -226,7 +228,12 @@ class _MatchDetailScreenState extends State<MatchDetailScreen>
                                     context,
                                     MaterialPageRoute(
                                       builder: (context) =>
-                                          BallHistoryEditScreen(matchId: match.id),
+                                          ChangeNotifierProvider(
+                                            create: (_) => ScoringProvider(),
+                                            child: BallHistoryEditScreen(
+                                              matchId: match.id,
+                                            ),
+                                          ),
                                     ),
                                   );
                                   break;
