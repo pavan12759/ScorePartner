@@ -96,7 +96,7 @@ class AppResponsive {
   double get matchListHeight {
     final base = hasVeryLargeText
         ? 300.0
-        : (hasLargeText ? 276.0 : 232.0);
+        : (hasLargeText ? 276.0 : 244.0);
     final heightScale = screenWidth <= 600
         ? math.max(1.0, screenHeight / 844.0)
         : 1.0;
