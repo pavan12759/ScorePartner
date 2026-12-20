@@ -722,7 +722,7 @@ class FielderSelectionDialog extends StatelessWidget {
                       enableProfileView: false,
                     ),
                     title: Text(player.playerName),
-                    onTap: () => Navigator.pop(context, player.playerName),
+                    onTap: () => Navigator.pop(context, player),
                   );
                 },
               ),

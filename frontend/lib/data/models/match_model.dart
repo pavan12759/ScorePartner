@@ -1,5 +1,10 @@
 import '../services/test_match_engine.dart';
 
+/// Normalizes wicket type strings from legacy and current formats.
+/// Converts "run_out", "run-out", and "run out" to "run out".
+String normalizeWicketType(String? raw) =>
+    (raw ?? '').toLowerCase().replaceAll(RegExp(r'[-_]'), ' ').trim();
+
 int _scoreOversToBalls(double overs) {
   final completedOvers = overs.floor();
   final balls = ((overs - completedOvers) * 10).round();
@@ -12,7 +17,7 @@ int _runsChargedToBowlerFromBall(int runs, String? extraType, int extraRuns) {
 }
 
 bool _isBowlerCreditedWicketType(String? wicketType) {
-  final type = (wicketType ?? '').toLowerCase().replaceAll('-', ' ').trim();
+  final type = normalizeWicketType(wicketType);
   if (type.contains('run out') || type.contains('retired') || type.contains('obstruct')) {
     return false;
   }
@@ -1217,7 +1222,7 @@ class BatterStats {
   String get dismissalString {
     if (!isOut) return isPlaying ? "not out" : "yet to bat";
     
-    String type = (dismissalType ?? '').toLowerCase().trim();
+    String type = normalizeWicketType(dismissalType);
     String by = (dismissedBy ?? '').trim(); 
     String fielder = (fielderName ?? '').trim();
     String bowler = (bowlerName ?? '').trim(); 
@@ -1645,19 +1650,31 @@ class Wicket {
   final String type;
   final String playerId;
   final String? fielderId;
+  final String? fielderName;
 
-  Wicket({required this.type, required this.playerId, this.fielderId});
+  Wicket({
+    required this.type,
+    required this.playerId,
+    this.fielderId,
+    this.fielderName,
+  });
 
   factory Wicket.fromMap(Map<String, dynamic> data) {
     return Wicket(
       type: data['type'] ?? '',
       playerId: data['playerId'] ?? '',
       fielderId: data['fielderId'],
+      fielderName: data['fielderName'],
     );
   }
 
   Map<String, dynamic> toMap() {
-    return {'type': type, 'playerId': playerId, 'fielderId': fielderId};
+    return {
+      'type': type,
+      'playerId': playerId,
+      'fielderId': fielderId,
+      if (fielderName != null && fielderName!.isNotEmpty) 'fielderName': fielderName,
+    };
   }
 }
 
@@ -1811,7 +1828,7 @@ class LastWicket {
 
   /// Returns formatted dismissal string like "c Bumrah b Archer"
   String get dismissalString {
-    switch (dismissalType.toLowerCase()) {
+    switch (normalizeWicketType(dismissalType)) {
       case 'caught':
         return 'c ${fielderName ?? ''} b ${bowlerName ?? ''}';
       case 'bowled':

@@ -135,13 +135,17 @@ List<KeyMoment> extractKeyMoments(MatchModel match) {
 
     if (ball.wicket != null) {
       String dismissalDesc;
-      switch (ball.wicket!.type) {
+      final wicketType = normalizeWicketType(ball.wicket!.type);
+      final storedFielderName = (ball.wicket!.fielderName ?? '').trim();
+      switch (wicketType) {
         case 'bowled':
           dismissalDesc = '${ball.batsmanName} bowled by ${ball.bowlerName}! Timber! 🪵';
           break;
         case 'caught':
           final fielderId = ball.wicket!.fielderId ?? '';
-          final fielder = fielderId.isNotEmpty ? _getFielderName(match, fielderId) : 'fielder';
+          final fielder = storedFielderName.isNotEmpty
+              ? storedFielderName
+              : (fielderId.isNotEmpty ? _getFielderName(match, fielderId) : 'fielder');
           dismissalDesc = '${ball.batsmanName} caught by $fielder off ${ball.bowlerName}! 🤲';
           break;
         case 'lbw':
@@ -149,12 +153,16 @@ List<KeyMoment> extractKeyMoments(MatchModel match) {
           break;
         case 'run out':
           final fielderId = ball.wicket!.fielderId ?? '';
-          final fielder = fielderId.isNotEmpty ? _getFielderName(match, fielderId) : 'fielder';
+          final fielder = storedFielderName.isNotEmpty
+              ? storedFielderName
+              : (fielderId.isNotEmpty ? _getFielderName(match, fielderId) : 'fielder');
           dismissalDesc = '${ball.batsmanName} run out by $fielder! 🎯';
           break;
         case 'stumped':
           final fielderId = ball.wicket!.fielderId ?? '';
-          final keeper = fielderId.isNotEmpty ? _getFielderName(match, fielderId) : 'keeper';
+          final keeper = storedFielderName.isNotEmpty
+              ? storedFielderName
+              : (fielderId.isNotEmpty ? _getFielderName(match, fielderId) : 'keeper');
           dismissalDesc = '${ball.batsmanName} stumped by $keeper off ${ball.bowlerName}! ⚡';
           break;
         default:

@@ -13,6 +13,7 @@ import '../../widgets/tournament/tournament_badges_posters_tab.dart';
 import '../../widgets/team_logo_widget.dart';
 import '../teams/team_details_screen.dart';
 import 'package:share_plus/share_plus.dart';
+import 'package:firebase_auth/firebase_auth.dart' hide AuthProvider;
 import 'package:image_picker/image_picker.dart';
 import 'dart:async';
 import 'dart:convert';
@@ -3748,6 +3749,9 @@ ${AppConstants.tournamentUrl(t.id)}
           )
         : DateTime.now();
 
+    final currentUid =
+        FirebaseAuth.instance.currentUser?.uid ?? _tournament.organizerId;
+
     // Create Match with configured overs and venue
     final match = MatchModel(
       id: '', 
@@ -3791,7 +3795,11 @@ ${AppConstants.tournamentUrl(t.id)}
       bowlingTeam: bowlingTeam,
       currentOver: 0,
       currentBall: 0,
-      createdBy: _tournament.organizerId,
+      createdBy: currentUid,
+      adminIds: {
+        _tournament.organizerId,
+        currentUid,
+      }.where((id) => id.isNotEmpty).toList(),
       createdAt: DateTime.now(),
       updatedAt: DateTime.now(),
       scheduledDate: effectiveScheduledDate,
@@ -3813,7 +3821,7 @@ ${AppConstants.tournamentUrl(t.id)}
       builder: (context) => const Center(child: CircularProgressIndicator()),
     );
 
-    final createdMatch = await FirebaseDataService.instance.createMatch(match, _tournament.organizerId);
+    final createdMatch = await FirebaseDataService.instance.createMatch(match, currentUid);
 
     if (!mounted) return;
     Navigator.pop(context); // Hide loading

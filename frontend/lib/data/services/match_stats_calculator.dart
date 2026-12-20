@@ -113,12 +113,12 @@ class MatchStatsCalculator {
       if (ball.isSystemEvent || ball.battingTeam == 'SYSTEM') continue;
       if (ball.wicket != null) {
         final fielderId = ball.wicket!.fielderId;
-        final wicketType = (ball.wicket!.type ?? '').toLowerCase();
+        final wicketType = normalizeWicketType(ball.wicket!.type);
 
         if (fielderId != null && fielderId.isNotEmpty) {
-          if (wicketType == 'caught' || wicketType == 'caught-behind' || wicketType == 'catch') {
+          if (wicketType == 'caught' || wicketType == 'caught behind' || wicketType == 'catch') {
             catchCounts[fielderId] = (catchCounts[fielderId] ?? 0) + 1;
-          } else if (wicketType == 'run-out' || wicketType == 'run out') {
+          } else if (wicketType == 'run out' || wicketType == 'runout') {
             runOutCounts[fielderId] = (runOutCounts[fielderId] ?? 0) + 1;
           } else if (wicketType == 'stumped' || wicketType == 'stumping') {
             stumpingCounts[fielderId] = (stumpingCounts[fielderId] ?? 0) + 1;

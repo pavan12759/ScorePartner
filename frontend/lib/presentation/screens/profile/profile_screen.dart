@@ -43,7 +43,6 @@ import 'dart:typed_data';
 import 'package:image_picker/image_picker.dart';
 import 'package:image_cropper/image_cropper.dart';
 import '../../../data/services/storage_service.dart';
-import '../../../recalculate_user_stats_script.dart';
 
 
 
@@ -730,13 +729,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
               _buildSettingsItem(Icons.info_outline, 'About', () {
                 Navigator.pop(context);
                 Navigator.push(context, MaterialPageRoute(builder: (_) => const AboutScreen()));
-              }),
-              _buildSettingsItem(Icons.sync, 'Recalculate All Stars (Fix)', () {
-                Navigator.pop(context);
-                final u = Provider.of<AuthProvider>(context, listen: false).user;
-                if (u != null) {
-                   runUserStatsRecalculationScript(context, u.uid);
-                }
               }),
               
               Divider(height: 24.h),

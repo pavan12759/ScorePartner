@@ -62,7 +62,7 @@ class ScoringProvider extends ChangeNotifier {
   }
 
   bool _isBowlerCreditedWicket(String? wicketType) {
-    final type = (wicketType ?? '').toLowerCase().replaceAll('-', ' ').trim();
+    final type = normalizeWicketType(wicketType);
     if (type.contains('run out') || type.contains('retired') || type.contains('obstruct')) {
       return false;
     }
@@ -84,6 +84,7 @@ class ScoringProvider extends ChangeNotifier {
     String? wicketType,
     String? playerOutId,
     String? fielderId,
+    String? fielderName,
     String? strikerId,
     String? nonStrikerId,
     String? bowlerId,
@@ -357,6 +358,10 @@ class ScoringProvider extends ChangeNotifier {
         }
       }
 
+      final String? displayFielderName =
+          (fielderName != null && fielderName.trim().isNotEmpty)
+              ? fielderName.trim()
+              : fielderId;
       String commentaryText = _generateCommentary(
             overNumber: eventOverNumber,
             ballNumber: eventBallNumber,
@@ -367,7 +372,7 @@ class ScoringProvider extends ChangeNotifier {
             extraRuns: extraRuns,
             isWicket: isWicket,
             wicketType: wicketType,
-            fielderName: fielderId,
+            fielderName: displayFielderName,
           ) +
           _checkMilestones(updatedBatters, actualStrikerId, runs);
 
@@ -391,6 +396,9 @@ class ScoringProvider extends ChangeNotifier {
           type: wicketType ?? 'bowled',
           playerId: playerOutId ?? actualStrikerId,
           fielderId: fielderId,
+          fielderName: (fielderName != null && fielderName.trim().isNotEmpty)
+              ? fielderName.trim()
+              : null,
         ) : null,
         commentary: commentaryText,
         timestamp: DateTime.now(),
@@ -484,7 +492,7 @@ class ScoringProvider extends ChangeNotifier {
         extraRuns, 
         isWicket,
         wicketType: wicketType,
-        fielderName: fielderId,
+        fielderName: displayFielderName,
       );
 
       // ============ CHECK FOR END OF INNINGS ============
@@ -2100,7 +2108,7 @@ class ScoringProvider extends ChangeNotifier {
   
   // Wickets
   String _getWicketCommentary(String? type, String? fielder, String batter) {
-     String wType = (type ?? 'out').toLowerCase();
+     String wType = type == null ? 'out' : normalizeWicketType(type);
      
      if (wType == 'bowled') {
        return "OUT! Bowled him! Cleaned him up with a beauty.";

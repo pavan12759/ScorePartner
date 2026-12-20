@@ -37,6 +37,11 @@ service cloud.firestore {
       return isTournamentAdminData(get(/databases/$(database)/documents/tournaments/$(tournamentId)).data);
     }
 
+    function isChatParticipant(chatId) {
+      return request.auth != null &&
+        request.auth.uid in get(/databases/$(database)/documents/chats/$(chatId)).data.participants;
+    }
+
     // Users can be read by anyone (to search for players), but only write their own profile
     match /users/{userId} {
       allow read: if true;
@@ -92,8 +97,13 @@ service cloud.firestore {
       allow update: if signedIn() && (
         request.auth.uid == resource.data.createdBy ||
         userIn(resource.data, 'adminIds') ||
-        userIn(resource.data, 'scorerIds') ||
-        userIn(resource.data, 'scorers')
+        (
+          (userIn(resource.data, 'scorerIds') || userIn(resource.data, 'scorers')) &&
+          !request.resource.data.diff(resource.data).affectedKeys().hasAny([
+            'createdBy', 'adminIds', 'scorerIds', 'umpireReviews',
+            'umpires', 'umpireIds', 'needsUmpire'
+          ])
+        )
       );
       // Scorers should only update match state (scores, ball events via backend),
       // NOT ownership/admin fields. Use the secure backend API for scoring updates.
@@ -111,8 +121,15 @@ service cloud.firestore {
       // Player star reviews for match umpires (prevent self-review; 1..5 stars)
       match /umpireReviews/{reviewId} {
         allow read: if true;
-        allow create, update: if signedIn() &&
+        allow create: if signedIn() &&
           request.auth.uid == request.resource.data.reviewerId &&
+          request.resource.data.reviewerId != request.resource.data.umpireId &&
+          request.resource.data.rating is int &&
+          request.resource.data.rating >= 1 &&
+          request.resource.data.rating <= 5;
+        allow update: if signedIn() &&
+          resource.data.reviewerId == request.auth.uid &&
+          request.resource.data.reviewerId == request.auth.uid &&
           request.resource.data.reviewerId != request.resource.data.umpireId &&
           request.resource.data.rating is int &&
           request.resource.data.rating >= 1 &&
@@ -190,7 +207,10 @@ service cloud.firestore {
     match /chats/{chatId} {
       allow read: if request.auth != null && 
         (resource == null || request.auth.uid in resource.data.participants);
-      allow update, delete: if request.auth != null && 
+      allow update: if request.auth != null && 
+        request.auth.uid in resource.data.participants &&
+        request.resource.data.participants == resource.data.participants;
+      allow delete: if request.auth != null && 
         request.auth.uid in resource.data.participants;
       
       // Allow creating new chats
@@ -199,14 +219,21 @@ service cloud.firestore {
 
       // Messages subcollection
       match /messages/{messageId} {
-        allow read, write: if request.auth != null && 
-          request.auth.uid in get(/databases/$(database)/documents/chats/$(chatId)).data.participants;
+        allow read: if isChatParticipant(chatId);
+        allow create: if isChatParticipant(chatId) &&
+          request.resource.data.senderId == request.auth.uid;
+        allow update: if isChatParticipant(chatId) && (
+          resource.data.senderId == request.auth.uid ||
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['isRead']) ||
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['reactions'])
+        );
+        allow delete: if isChatParticipant(chatId);
       }
     }
 
     // Reels are public to read, only uploaders can write
     match /reels/{reelId} {
-      allow read: if resource.data == null || resource.data.isPublic == true;
+      allow read: if resource == null || resource.data.isPublic == true;
       allow create: if request.auth != null && 
         request.auth.uid == request.resource.data.userId;
       allow update, delete: if request.auth != null && 

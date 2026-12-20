@@ -469,7 +469,7 @@ class _ScorecardTabState extends State<ScorecardTab> with SingleTickerProviderSt
       final int extraBowlerRuns = (b.extraType == 'bye' || b.extraType == 'leg-bye') ? 0 : b.totalRuns;
       final bool isWide = b.extraType == 'wide';
       final bool isNoBall = b.extraType == 'no-ball';
-      final wType = (b.wicket?.type ?? '').toLowerCase();
+      final wType = normalizeWicketType(b.wicket?.type);
       final bool creditedWicket = b.wicket != null &&
           !wType.contains('run out') &&
           !wType.contains('retired') &&
@@ -1112,11 +1112,11 @@ class _ScorecardTabState extends State<ScorecardTab> with SingleTickerProviderSt
       if (wicketBallList.isEmpty) return b.dismissalString;
       final wicketBall = wicketBallList.last;
        
-       String type = wicketBall.wicket!.type.toLowerCase();
+       String type = normalizeWicketType(wicketBall.wicket!.type);
        String bowler = wicketBall.bowlerName.trim();
        String bowlerId = wicketBall.bowlerId;
        String fielderId = wicketBall.wicket!.fielderId ?? '';
-       String fielder = "";
+       String fielder = (wicketBall.wicket!.fielderName ?? '').trim();
        
        final bowlingTeam = widget.match.team1Id == battingTeamId ? _team2 : _team1;
        
@@ -1125,11 +1125,11 @@ class _ScorecardTabState extends State<ScorecardTab> with SingleTickerProviderSt
            if (bowler.isEmpty && bowlerId.isNotEmpty) {
                try { bowler = bowlingTeam.players.firstWhere((p) => p.userId == bowlerId).name.trim(); } catch (_) {}
            }
-           if (fielderId.isNotEmpty) {
+           if (fielder.isEmpty && fielderId.isNotEmpty) {
                try { fielder = bowlingTeam.players.firstWhere((p) => p.userId == fielderId).name.trim(); } catch (_) { fielder = fielderId; }
            }
-       } else {
-           if (fielderId.isNotEmpty) fielder = fielderId;
+       } else if (fielder.isEmpty && fielderId.isNotEmpty) {
+           fielder = fielderId;
        }
        
        if (type.contains('caught and bowled') || (type.contains('caught') && fielder == bowler && fielder.isNotEmpty)) {

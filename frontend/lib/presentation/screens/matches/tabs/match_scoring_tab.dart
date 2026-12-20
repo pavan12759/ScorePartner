@@ -3260,6 +3260,7 @@ class _MatchScoringTabState extends State<MatchScoringTab> {
     final String dismissalType = dismissalResult['type'];
     final bool needsFielder = dismissalResult['needsFielder'] ?? false;
     String? playerOutId;
+    String? fielderId;
     String? fielderName;
     bool crossed = false;
     int runsCompleted = 0;
@@ -3314,7 +3315,7 @@ class _MatchScoringTabState extends State<MatchScoringTab> {
       
       if (context.mounted) {
         final fielderLabel = dismissalType == 'stumped' ? 'Wicket Keeper' : 'Fielder';
-        fielderName = await showDialog<String>(
+        final selectedFielder = await showDialog<BowlerStats>(
           context: context,
           builder: (context) => FielderSelectionDialog(
             fieldingTeamPlayers: fieldingPlayers,
@@ -3322,7 +3323,9 @@ class _MatchScoringTabState extends State<MatchScoringTab> {
           ),
         );
         
-        if (fielderName == null || !context.mounted) return;
+        if (selectedFielder == null || !context.mounted) return;
+        fielderId = selectedFielder.playerId;
+        fielderName = selectedFielder.playerName;
       }
     }
     
@@ -3332,7 +3335,8 @@ class _MatchScoringTabState extends State<MatchScoringTab> {
       runs: runsCompleted, 
       isWicket: true, 
       wicketType: dismissalType,
-      fielderId: fielderName,
+      fielderId: fielderId,
+      fielderName: fielderName,
       playerOutId: playerOutId,
       crossed: crossed,
     );

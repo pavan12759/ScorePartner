@@ -2526,7 +2526,7 @@ class TestMatchEngine {
   }
 
   static bool _isBowlerCredited(String? wicketType) {
-    final type = (wicketType ?? '').toLowerCase().replaceAll('-', ' ').trim();
+    final type = normalizeWicketType(wicketType);
     if (type.contains('run out') ||
         type.contains('retired') ||
         type.contains('obstruct')) {
@@ -2707,7 +2707,7 @@ class TestMatchEngine {
       }
       final fId = ball.wicket!.fielderId ?? '';
       if (fId.isEmpty) continue;
-      final wType = ball.wicket!.type.toLowerCase();
+      final wType = normalizeWicketType(ball.wicket!.type);
       final battingKey = teamKeyForIdOrKey(match, ball.battingTeam);
       final fieldingKey = otherTeamKey(battingKey);
       final k = keyForPlayer(fId, fId, fieldingKey);

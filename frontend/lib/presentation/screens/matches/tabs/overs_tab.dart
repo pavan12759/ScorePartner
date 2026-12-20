@@ -308,7 +308,7 @@ class _OversTabState extends State<OversTab> {
               if (b.extraType != 'bye' && b.extraType != 'leg-bye') {
                 bowlerRuns += b.totalRuns;
               }
-              if (b.wicket != null && !b.wicket!.type.toLowerCase().contains('run out')) {
+              if (b.wicket != null && !normalizeWicketType(b.wicket!.type).contains('run out')) {
                 bowlerWickets++;
               }
             }

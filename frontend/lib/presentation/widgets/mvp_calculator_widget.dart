@@ -122,20 +122,23 @@ List<MvpEntry> calculateMvpRatings(MatchModel match) {
     if (ball.isSystemEvent || ball.battingTeam == 'SYSTEM') continue;
     if (ball.wicket != null) {
       final w = ball.wicket!;
+      final wType = normalizeWicketType(w.type);
       final fId = w.fielderId ?? '';
-      final fName = playerData.containsKey(fId) ? playerData[fId]!.name : 'Fielder';
+      final fName = (w.fielderName != null && w.fielderName!.isNotEmpty)
+          ? w.fielderName!
+          : (playerData.containsKey(fId) ? playerData[fId]!.name : 'Fielder');
       // Catches
-      if (w.type == 'caught' && fId.isNotEmpty) {
+      if ((wType == 'caught' || wType == 'caught behind' || wType == 'catch') && fId.isNotEmpty) {
         _ensurePlayer(fId, fName, '');
         playerData[fId]!.catches++;
       }
       // Run outs
-      if (w.type == 'run out' && fId.isNotEmpty) {
+      if (wType == 'run out' && fId.isNotEmpty) {
         _ensurePlayer(fId, fName, '');
         playerData[fId]!.runOuts++;
       }
       // Stumpings
-      if (w.type == 'stumped' && fId.isNotEmpty) {
+      if ((wType == 'stumped' || wType == 'stumping') && fId.isNotEmpty) {
         _ensurePlayer(fId, fName, '');
         playerData[fId]!.stumpings++;
       }

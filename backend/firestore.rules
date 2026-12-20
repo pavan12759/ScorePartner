@@ -1,59 +1,254 @@
 rules_version = '2';
+
 service cloud.firestore {
   match /databases/{database}/documents {
-    // Users: own profile read/write, public read for leaderboard
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function userIn(data, key) {
+      return data.keys().hasAny([key]) &&
+        data[key] is list &&
+        request.auth.uid in data[key];
+    }
+
+    function isTeamAdminData(team) {
+      return signedIn() && team != null && (
+        (team.keys().hasAny(['createdBy']) && request.auth.uid == team.createdBy) ||
+        (team.keys().hasAny(['creatorId']) && request.auth.uid == team.creatorId) ||
+        (team.keys().hasAny(['captainId']) && request.auth.uid == team.captainId) ||
+        (team.keys().hasAny(['viceCaptainId']) && request.auth.uid == team.viceCaptainId) ||
+        userIn(team, 'adminIds')
+      );
+    }
+
+    function isTeamAdmin(teamId) {
+      return isTeamAdminData(get(/databases/$(database)/documents/teams/$(teamId)).data);
+    }
+
+    function isTournamentAdminData(t) {
+      return signedIn() && t != null && (
+        (t.keys().hasAny(['organizerId']) && request.auth.uid == t.organizerId) ||
+        userIn(t, 'adminIds')
+      );
+    }
+
+    function isTournamentAdmin(tournamentId) {
+      return isTournamentAdminData(get(/databases/$(database)/documents/tournaments/$(tournamentId)).data);
+    }
+
+    function isChatParticipant(chatId) {
+      return request.auth != null &&
+        request.auth.uid in get(/databases/$(database)/documents/chats/$(chatId)).data.participants;
+    }
+
+    // Users can be read by anyone (to search for players), but only write their own profile
     match /users/{userId} {
-      allow read, write: if request.auth != null && request.auth.uid == userId;
-      allow read: if request.auth != null && resource.data.isPublic == true;
+      allow read: if true;
+      allow create: if request.auth != null && request.auth.uid == userId;
+      allow delete: if request.auth != null && request.auth.uid == userId;
+      // Owner can update their profile, but NOT sensitive stats which are managed by the secure backend
+      allow update: if request.auth != null && request.auth.uid == userId
+        && (!request.resource.data.diff(resource.data).affectedKeys()
+            .hasAny(['tennisBallStats', 'leatherBallStats', 'achievements', 'stars', 'rankTitle', 'unlockedTitles']));
+
+      // Notifications Subcollection inside user document
+      match /notifications/{notificationId} {
+        allow read: if request.auth != null && request.auth.uid == userId;
+        allow create: if request.auth != null; // Any authenticated user can send notifications (via backend)
+        allow update: if request.auth != null && request.auth.uid == userId
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['isRead'])
+          && request.resource.data.isRead is bool;
+        allow delete: if false; // No client-side deletes
+      }
+      
+      // FCM Tokens Subcollection
+      match /fcmTokens/{tokenId} {
+        allow read, write: if request.auth != null && request.auth.uid == userId;
+      }
+      
+      // Followers Subcollection
+      match /followers/{followerId} {
+        allow read: if true;
+        allow write: if request.auth != null && request.auth.uid == followerId; 
+        // A user can add themselves to someone else's followers list
+      }
+
+      // Following Subcollection
+      match /following/{followingId} {
+        allow read: if true;
+        allow write: if request.auth != null && request.auth.uid == userId;
+        // A user manages their own following list
+      }
+
+      // Processed matches tracking (idempotent stats — only the user themselves can write)
+      match /processed_matches/{matchId} {
+        allow read: if request.auth != null && request.auth.uid == userId;
+        allow write: if request.auth != null && request.auth.uid == userId;
+      }
     }
 
-    // Matches: authenticated read, creator/scorer write
+    
+    // Anyone can read public matches, only creators can write
     match /matches/{matchId} {
-      allow read: if request.auth != null;
-      allow create: if request.auth != null && request.resource.data.createdBy == request.auth.uid;
-      allow update: if request.auth != null && 
-        (request.auth.uid == resource.data.createdBy || 
-         request.auth.uid in resource.data.scorerIds ||
-         request.auth.uid in resource.data.adminIds);
-      allow delete: if request.auth != null && request.auth.uid == resource.data.createdBy;
+      allow read: if true;
+      allow create: if request.auth != null && 
+        request.auth.uid == request.resource.data.createdBy;
+      allow update: if signedIn() && (
+        request.auth.uid == resource.data.createdBy ||
+        userIn(resource.data, 'adminIds') ||
+        (
+          (userIn(resource.data, 'scorerIds') || userIn(resource.data, 'scorers')) &&
+          !request.resource.data.diff(resource.data).affectedKeys().hasAny([
+            'createdBy', 'adminIds', 'scorerIds', 'umpireReviews',
+            'umpires', 'umpireIds', 'needsUmpire'
+          ])
+        )
+      );
+      // Scorers should only update match state (scores, ball events via backend),
+      // NOT ownership/admin fields. Use the secure backend API for scoring updates.
+      allow delete: if signedIn() && (
+        request.auth.uid == resource.data.createdBy ||
+        userIn(resource.data, 'adminIds')
+      );
+
+      // Viewers subcollection - each user manages their own viewer doc
+      match /viewers/{viewerId} {
+        allow read: if signedIn();
+        allow create, update, delete: if signedIn() && request.auth.uid == viewerId;
+      }
+
+      // Player star reviews for match umpires (prevent self-review; 1..5 stars)
+      match /umpireReviews/{reviewId} {
+        allow read: if true;
+        allow create: if signedIn() &&
+          request.auth.uid == request.resource.data.reviewerId &&
+          request.resource.data.reviewerId != request.resource.data.umpireId &&
+          request.resource.data.rating is int &&
+          request.resource.data.rating >= 1 &&
+          request.resource.data.rating <= 5;
+        allow update: if signedIn() &&
+          resource.data.reviewerId == request.auth.uid &&
+          request.resource.data.reviewerId == request.auth.uid &&
+          request.resource.data.reviewerId != request.resource.data.umpireId &&
+          request.resource.data.rating is int &&
+          request.resource.data.rating >= 1 &&
+          request.resource.data.rating <= 5;
+      }
     }
 
-    // Tournaments: authenticated read, organizer write
-    match /tournaments/{tournamentId} {
-      allow read: if request.auth != null;
-      allow create: if request.auth != null && request.resource.data.organizerId == request.auth.uid;
-      allow update, delete: if request.auth != null && request.auth.uid == resource.data.organizerId;
+    // Broadcasts collection
+    match /broadcasts/{broadcastId} {
+      allow read: if true;
+      allow create: if request.auth != null && request.auth.uid == request.resource.data.broadcasterId;
+      allow update: if request.auth != null && (
+        request.auth.uid == resource.data.broadcasterId ||
+        (resource.data.crew != null && request.auth.uid in resource.data.crew)
+      );
+      // Viewer metrics updates must be handled securely via the backend
+          
+      allow delete: if request.auth != null && request.auth.uid == resource.data.broadcasterId;
+      
+      // Viewers subcollection inside broadcast
+      match /viewers/{viewerId} {
+        allow read: if true;
+        allow create: if request.auth != null;
+        allow update, delete: if request.auth != null && request.auth.uid == resource.data.userId;
+      }
+      
+      // Messages within broadcast live chat
+      match /chat/{messageId} {
+        allow read: if true;
+        allow create: if request.auth != null;
+        allow update, delete: if request.auth != null && request.auth.uid == resource.data.userId;
+      }
     }
 
-    // Teams: members read, captain write
+    // Teams collection
     match /teams/{teamId} {
+      allow read: if true;
+      allow create: if signedIn() && (
+        (request.resource.data.keys().hasAny(['createdBy']) && request.auth.uid == request.resource.data.createdBy) ||
+        (request.resource.data.keys().hasAny(['creatorId']) && request.auth.uid == request.resource.data.creatorId) ||
+        (request.resource.data.keys().hasAny(['captainId']) && request.auth.uid == request.resource.data.captainId)
+      );
+      allow update, delete: if isTeamAdminData(resource.data);
+    }
+
+     // Join requests collection (for team invite link / QR feature)
+     match /joinRequests/{requestId} {
+       allow read: if signedIn() && (
+         request.auth.uid == resource.data.playerId ||
+         isTeamAdmin(resource.data.teamId)
+       );
+       allow create: if signedIn() && request.auth.uid == request.resource.data.playerId;
+       allow update: if isTeamAdmin(resource.data.teamId);
+       allow delete: if signedIn() && (
+         request.auth.uid == resource.data.playerId ||
+         isTeamAdmin(resource.data.teamId)
+       );
+     }
+
+     // Tournament team registration requests
+     match /tournament_join_requests/{requestId} {
+       allow read: if signedIn() && (
+         request.auth.uid == resource.data.requestedByUserId ||
+         isTournamentAdmin(resource.data.tournamentId)
+       );
+       allow create: if signedIn() && request.auth.uid == request.resource.data.requestedByUserId;
+       allow update: if isTournamentAdmin(resource.data.tournamentId);
+       allow delete: if signedIn() && (
+         request.auth.uid == resource.data.requestedByUserId ||
+         isTournamentAdmin(resource.data.tournamentId)
+       );
+     }
+
+    // Chats collection
+    match /chats/{chatId} {
       allow read: if request.auth != null && 
-        (request.auth.uid == resource.data.captainId || request.auth.uid in resource.data.players);
-      allow create: if request.auth != null && request.resource.data.captainId == request.auth.uid;
-      allow update: if request.auth != null && request.auth.uid == resource.data.captainId;
+        (resource == null || request.auth.uid in resource.data.participants);
+      allow update: if request.auth != null && 
+        request.auth.uid in resource.data.participants &&
+        request.resource.data.participants == resource.data.participants;
+      allow delete: if request.auth != null && 
+        request.auth.uid in resource.data.participants;
+      
+      // Allow creating new chats
+      allow create: if request.auth != null && 
+        request.auth.uid in request.resource.data.participants;
+
+      // Messages subcollection
+      match /messages/{messageId} {
+        allow read: if isChatParticipant(chatId);
+        allow create: if isChatParticipant(chatId) &&
+          request.resource.data.senderId == request.auth.uid;
+        allow update: if isChatParticipant(chatId) && (
+          resource.data.senderId == request.auth.uid ||
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['isRead']) ||
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['reactions'])
+        );
+        allow delete: if isChatParticipant(chatId);
+      }
     }
 
-    // Reels: public read, owner write
+    // Reels are public to read, only uploaders can write
     match /reels/{reelId} {
-      allow read: if request.auth != null && resource.data.isPublic == true;
-      allow create: if request.auth != null && request.resource.data.playerId == request.auth.uid;
-      allow update, delete: if request.auth != null && request.auth.uid == resource.data.playerId;
+      allow read: if resource == null || resource.data.isPublic == true;
+      allow create: if request.auth != null && 
+        request.auth.uid == request.resource.data.userId;
+      allow update, delete: if request.auth != null && 
+        request.auth.uid == resource.data.userId;
     }
-
-    // Notifications: own only
-    match /notifications/{notificationId} {
-      allow read, write: if request.auth != null && request.auth.uid == resource.data.userId;
-    }
-
-    // News: public read, admin write only (via Cloud Functions)
-    match /news/{newsId} {
-      allow read: if request.auth != null;
-      allow write: if false;
-    }
-
-    // Deny all other
-    match /{document=**} {
-      allow read, write: if false;
+    
+    // Tournament rules
+    match /tournaments/{tournamentId} {
+      allow read: if true;
+      allow create: if request.auth != null && 
+        request.auth.uid == request.resource.data.organizerId;
+      allow update: if isTournamentAdminData(resource.data);
+      allow delete: if request.auth != null && 
+        request.auth.uid == resource.data.organizerId;
+      // Views updates must be handled securely via the backend
     }
   }
 }
