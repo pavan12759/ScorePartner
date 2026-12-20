@@ -333,13 +333,18 @@ class _HeadToHeadCardState extends State<HeadToHeadCard> {
           Padding(
             padding: EdgeInsets.all(16.w),
             child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceAround,
               children: [
-                _buildH2HStat(context, 'Avg Score', '${total > 0 ? (totalTeam1Runs / total).round() : 0}', widget.team1Name),
+                Expanded(
+                  child: _buildH2HStat(context, 'Avg Score', '${total > 0 ? (totalTeam1Runs / total).round() : 0}', widget.team1Name),
+                ),
                 Container(width: 1.w, height: 30.h, color: th.dividerColor),
-                _buildH2HStat(context, 'Avg Score', '${total > 0 ? (totalTeam2Runs / total).round() : 0}', widget.team2Name),
+                Expanded(
+                  child: _buildH2HStat(context, 'Avg Score', '${total > 0 ? (totalTeam2Runs / total).round() : 0}', widget.team2Name),
+                ),
                 Container(width: 1.w, height: 30.h, color: th.dividerColor),
-                _buildH2HStat(context, 'Highest', '$highestTotal', highestTotalTeam),
+                Expanded(
+                  child: _buildH2HStat(context, 'Highest', '$highestTotal', highestTotalTeam),
+                ),
               ],
             ),
           ),
@@ -370,9 +375,21 @@ class _HeadToHeadCardState extends State<HeadToHeadCard> {
     final th = ThemeHelper.of(context);
     return Column(
       children: [
-        Text(value, style: TextStyle(fontSize: 16.sp, fontWeight: FontWeight.w900, color: th.textPrimary)),
-        Text(label, style: TextStyle(fontSize: 9.sp, color: th.textSecondary)),
-        Text(team, style: TextStyle(fontSize: 8.sp, color: th.textSecondary, fontWeight: FontWeight.bold), overflow: TextOverflow.ellipsis),
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text(value, style: TextStyle(fontSize: 16.sp, fontWeight: FontWeight.w900, color: th.textPrimary)),
+        ),
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text(label, style: TextStyle(fontSize: 9.sp, color: th.textSecondary)),
+        ),
+        Text(
+          team,
+          maxLines: 1,
+          textAlign: TextAlign.center,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(fontSize: 8.sp, color: th.textSecondary, fontWeight: FontWeight.bold),
+        ),
       ],
     );
   }

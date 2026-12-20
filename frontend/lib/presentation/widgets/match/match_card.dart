@@ -107,9 +107,13 @@ class MatchCard extends StatelessWidget {
         m.matchName.toLowerCase() != '${m.team1Name} vs ${m.team2Name}'.toLowerCase() &&
         m.matchName.toLowerCase() != 'match';
 
-    return Container(
-      width: responsive.matchCardWidth,
-      margin: EdgeInsets.only(right: 14.w, bottom: 4.h),
+    // Align at the top so horizontal lists do not stretch the card to the
+    // full section height and leave empty space at the bottom.
+    return Align(
+      alignment: Alignment.topLeft,
+      child: Container(
+        width: responsive.matchCardWidth,
+        margin: EdgeInsets.only(right: 14.w, bottom: 4.h),
       decoration: BoxDecoration(
         color: th.cardBg,
         borderRadius: BorderRadius.circular(18.r),
@@ -389,6 +393,7 @@ class MatchCard extends StatelessWidget {
             ),
           ),
         ),
+      ),
       ),
     );
   }

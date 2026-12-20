@@ -291,8 +291,10 @@ class _InviteLinkShareSheetState extends State<InviteLinkShareSheet> {
                   ),
                 ),
                 SizedBox(height: 12.h),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                Wrap(
+                  alignment: WrapAlignment.center,
+                  spacing: 8.w,
+                  runSpacing: 10.h,
                   children: [
                     _buildShareButton(Icons.content_copy, 'Copy', Colors.blueGrey, () => _copyLink()),
                     _buildShareButton(Icons.chat, 'WhatsApp', const Color(0xFF25D366), () => _shareVia('whatsapp')),
@@ -408,6 +410,8 @@ class _InviteLinkShareSheetState extends State<InviteLinkShareSheet> {
           SizedBox(height: 4.h),
           Text(
             label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
             style: TextStyle(fontSize: 10.sp, color: Colors.grey[600]),
           ),
         ],
