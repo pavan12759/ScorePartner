@@ -393,6 +393,7 @@ class DlsBallByBallCard extends StatefulWidget {
 
 class _DlsBallByBallCardState extends State<DlsBallByBallCard> {
   bool _expanded = false;
+  bool _showHelp = false;
 
   List<BallEvent> _regularBalls(List<BallEvent> balls) {
     if (!widget.match.isSuperOver) return balls;
@@ -449,6 +450,14 @@ class _DlsBallByBallCardState extends State<DlsBallByBallCard> {
     final th = ThemeHelper.of(context);
     final latest = equations.last;
     final teal = th.isDark ? Colors.teal.shade300 : Colors.teal.shade700;
+    final statusText = latest.isAhead
+        ? 'Ahead of par by ${latest.aheadBy}'
+        : latest.aheadBy == 0
+            ? 'Level with par'
+            : 'Behind par by ${-latest.aheadBy}';
+    final statusColor = latest.aheadBy >= 0
+        ? (th.isDark ? Colors.green.shade300 : Colors.green.shade700)
+        : (th.isDark ? Colors.red.shade300 : Colors.red.shade700);
 
     return Padding(
       padding: EdgeInsets.only(top: 24.h),
@@ -465,134 +474,171 @@ class _DlsBallByBallCardState extends State<DlsBallByBallCard> {
               borderRadius: BorderRadius.circular(12.r),
               onTap: () => setState(() => _expanded = !_expanded),
               child: Padding(
-                padding: EdgeInsets.all(14.w),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+                padding: EdgeInsets.fromLTRB(14.w, 14.h, 14.w, 8.h),
+                child: Row(
                   children: [
-                    Row(
-                      children: [
-                        Icon(Icons.cloud, size: 18.sp, color: teal),
-                        SizedBox(width: 8.w),
-                        Expanded(
-                          child: Text(
-                            'DLS EQUATION (BALL BY BALL)',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 12.sp,
-                              fontWeight: FontWeight.w900,
-                              color: th.textPrimary,
-                              letterSpacing: 0.5,
+                    Icon(Icons.cloud, size: 18.sp, color: teal),
+                    SizedBox(width: 8.w),
+                    Expanded(
+                      child: Text(
+                        'DLS PAR SCORE (BALL BY BALL)',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 12.sp,
+                          fontWeight: FontWeight.w900,
+                          color: th.textPrimary,
+                          letterSpacing: 0.5,
+                        ),
+                      ),
+                    ),
+                    if (match.status == 'live') ...[
+                      Container(
+                        padding: EdgeInsets.symmetric(horizontal: 6.w, vertical: 2.h),
+                        decoration: BoxDecoration(
+                          color: Colors.red.withValues(alpha: 0.12),
+                          borderRadius: BorderRadius.circular(10.r),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(Icons.circle, size: 6.sp, color: Colors.red),
+                            SizedBox(width: 4.w),
+                            Text(
+                              'LIVE',
+                              style: TextStyle(fontSize: 8.sp, fontWeight: FontWeight.w900, color: Colors.red),
                             ),
+                          ],
+                        ),
+                      ),
+                      SizedBox(width: 6.w),
+                    ],
+                    Icon(
+                      _expanded ? Icons.expand_less : Icons.expand_more,
+                      size: 20.sp,
+                      color: th.textSecondary,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            Padding(
+              padding: EdgeInsets.fromLTRB(14.w, 0, 14.w, 10.h),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Container(
+                    width: double.infinity,
+                    padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 10.h),
+                    decoration: BoxDecoration(
+                      color: Colors.teal.withValues(alpha: th.isDark ? 0.15 : 0.07),
+                      borderRadius: BorderRadius.circular(8.r),
+                      border: Border.all(color: Colors.teal.withValues(alpha: 0.3)),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Text(
+                              latest.label,
+                              style: TextStyle(fontSize: 12.sp, fontWeight: FontWeight.w800, color: th.textSecondary),
+                            ),
+                            if (latest.result.isNotEmpty) ...[
+                              SizedBox(width: 6.w),
+                              _buildResultChip(latest.result),
+                            ],
+                            const Spacer(),
+                            Text(
+                              'PAR ${latest.parScore}',
+                              style: TextStyle(fontSize: 14.sp, fontWeight: FontWeight.w900, color: teal),
+                            ),
+                          ],
+                        ),
+                        SizedBox(height: 4.h),
+                        Text(
+                          '$chaseName ${latest.team2Score}/${latest.wicketsLost} • Resources used ${latest.resourcesUsed.toStringAsFixed(1)}%',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontSize: 10.sp, color: th.textSecondary, fontWeight: FontWeight.w600),
+                        ),
+                        SizedBox(height: 6.h),
+                        FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment.centerLeft,
+                          child: Text(
+                            statusText,
+                            style: TextStyle(fontSize: 14.sp, fontWeight: FontWeight.w900, color: statusColor),
                           ),
                         ),
-                        if (match.status == 'live') ...[
-                          Container(
-                            padding: EdgeInsets.symmetric(horizontal: 6.w, vertical: 2.h),
-                            decoration: BoxDecoration(
-                              color: Colors.red.withValues(alpha: 0.12),
-                              borderRadius: BorderRadius.circular(10.r),
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(Icons.circle, size: 6.sp, color: Colors.red),
-                                SizedBox(width: 4.w),
-                                Text(
-                                  'LIVE',
-                                  style: TextStyle(fontSize: 8.sp, fontWeight: FontWeight.w900, color: Colors.red),
-                                ),
-                              ],
-                            ),
-                          ),
-                          SizedBox(width: 6.w),
-                        ],
-                        Icon(
-                          _expanded ? Icons.expand_less : Icons.expand_more,
-                          size: 20.sp,
-                          color: th.textSecondary,
+                        SizedBox(height: 2.h),
+                        Text(
+                          'Target: ${latest.target} runs to win',
+                          style: TextStyle(fontSize: 10.sp, color: th.textSecondary, fontWeight: FontWeight.w600),
                         ),
                       ],
                     ),
-                    SizedBox(height: 4.h),
+                  ),
+                  if (!_expanded) ...[
+                    SizedBox(height: 8.h),
                     Text(
-                      'Par = Team 1 score × R2 used ÷ R1 (ICC Standard Edition)',
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: 10.sp, color: th.textSecondary, fontStyle: FontStyle.italic),
+                      'Tap to see all ${equations.length} balls',
+                      style: TextStyle(fontSize: 10.sp, fontWeight: FontWeight.w700, color: teal),
                     ),
-                    SizedBox(height: 10.h),
+                  ],
+                  SizedBox(height: 6.h),
+                  GestureDetector(
+                    onTap: () => setState(() => _showHelp = !_showHelp),
+                    behavior: HitTestBehavior.opaque,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.help_outline, size: 14.sp, color: teal),
+                        SizedBox(width: 4.w),
+                        Text(
+                          'How it works',
+                          style: TextStyle(fontSize: 10.sp, fontWeight: FontWeight.w700, color: teal),
+                        ),
+                        Icon(
+                          _showHelp ? Icons.expand_less : Icons.expand_more,
+                          size: 16.sp,
+                          color: teal,
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (_showHelp) ...[
+                    SizedBox(height: 6.h),
                     Container(
                       width: double.infinity,
-                      padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 10.h),
+                      padding: EdgeInsets.all(10.w),
                       decoration: BoxDecoration(
-                        color: Colors.teal.withValues(alpha: th.isDark ? 0.15 : 0.07),
+                        color: th.isDark ? Colors.white.withValues(alpha: 0.04) : Colors.grey.shade50,
                         borderRadius: BorderRadius.circular(8.r),
-                        border: Border.all(color: Colors.teal.withValues(alpha: 0.3)),
+                        border: Border.all(color: th.dividerColor),
                       ),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Row(
-                            children: [
-                              Text(
-                                latest.label,
-                                style: TextStyle(fontSize: 12.sp, fontWeight: FontWeight.w800, color: th.textSecondary),
-                              ),
-                              if (latest.result.isNotEmpty) ...[
-                                SizedBox(width: 6.w),
-                                _buildResultChip(latest.result),
-                              ],
-                              const Spacer(),
-                              Text(
-                                'PAR ${latest.parScore}',
-                                style: TextStyle(fontSize: 13.sp, fontWeight: FontWeight.w900, color: teal),
-                              ),
-                            ],
+                          Text(
+                            'DLS gives each team resources (overs left + wickets left). The par score is the score needed to tie right now.',
+                            style: TextStyle(fontSize: 10.sp, color: th.textPrimary, height: 1.3),
                           ),
                           SizedBox(height: 4.h),
                           Text(
-                            '$chaseName ${latest.team2Score}/${latest.wicketsLost} • R2 used ${latest.resourcesUsed.toStringAsFixed(1)}%',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(fontSize: 10.sp, color: th.textSecondary, fontWeight: FontWeight.w600),
-                          ),
-                          SizedBox(height: 4.h),
-                          FittedBox(
-                            fit: BoxFit.scaleDown,
-                            alignment: Alignment.centerLeft,
-                            child: Text(
-                              latest.equation,
-                              style: TextStyle(fontSize: 13.sp, fontWeight: FontWeight.w900, color: th.textPrimary),
-                            ),
+                            'Math: Par = Team 1 score × Team 2 resources used ÷ Team 1 resources',
+                            style: TextStyle(fontSize: 10.sp, color: th.textSecondary, fontStyle: FontStyle.italic, height: 1.3),
                           ),
                           SizedBox(height: 4.h),
                           Text(
-                            latest.isAhead
-                                ? 'Ahead of par by ${latest.aheadBy}'
-                                : latest.aheadBy == 0
-                                    ? 'Level with par'
-                                    : 'Behind par by ${-latest.aheadBy}',
-                            style: TextStyle(
-                              fontSize: 10.sp,
-                              fontWeight: FontWeight.w700,
-                              color: latest.aheadBy >= 0
-                                  ? (th.isDark ? Colors.green.shade300 : Colors.green.shade700)
-                                  : (th.isDark ? Colors.red.shade300 : Colors.red.shade700),
-                            ),
+                            'This ball: ${latest.equation}',
+                            style: TextStyle(fontSize: 10.sp, color: th.textPrimary, fontWeight: FontWeight.w700),
                           ),
                         ],
                       ),
                     ),
-                    if (!_expanded) ...[
-                      SizedBox(height: 8.h),
-                      Text(
-                        'Tap to see all ${equations.length} balls',
-                        style: TextStyle(fontSize: 10.sp, fontWeight: FontWeight.w700, color: teal),
-                      ),
-                    ],
                   ],
-                ),
+                ],
               ),
             ),
             if (_expanded)
@@ -600,7 +646,7 @@ class _DlsBallByBallCardState extends State<DlsBallByBallCard> {
             Padding(
               padding: EdgeInsets.fromLTRB(14.w, 6.h, 14.w, 10.h),
               child: Text(
-                'Target = Par + 1 • Resource % from ICC DLS table',
+                'Target = Par + 1 • ICC DLS Standard Edition',
                 style: TextStyle(fontSize: 9.sp, color: th.textSecondary, fontStyle: FontStyle.italic),
               ),
             ),
@@ -672,10 +718,11 @@ class _DlsBallByBallCardState extends State<DlsBallByBallCard> {
               ],
               Expanded(
                 child: Text(
-                  eq.equation,
-                  maxLines: 2,
+                  '${eq.team2Score}/${eq.wicketsLost} • '
+                  '${eq.isAhead ? 'Ahead by ${eq.aheadBy}' : (eq.aheadBy == 0 ? 'Level' : 'Behind by ${-eq.aheadBy}')}',
+                  maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 11.sp, fontWeight: FontWeight.w700, color: th.textPrimary),
+                  style: TextStyle(fontSize: 11.sp, fontWeight: FontWeight.w700, color: marginColor),
                 ),
               ),
               SizedBox(width: 6.w),
@@ -689,11 +736,10 @@ class _DlsBallByBallCardState extends State<DlsBallByBallCard> {
           Padding(
             padding: EdgeInsets.only(left: 34.w),
             child: Text(
-              '$chaseName ${eq.team2Score}/${eq.wicketsLost} • R2 used ${eq.resourcesUsed.toStringAsFixed(1)}% • '
-              '${eq.isAhead ? 'Ahead by ${eq.aheadBy}' : (eq.aheadBy == 0 ? 'Level' : 'Behind by ${-eq.aheadBy}')}',
-              maxLines: 2,
+              '$chaseName • Resources used ${eq.resourcesUsed.toStringAsFixed(1)}%',
+              maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: TextStyle(fontSize: 9.sp, fontWeight: FontWeight.w600, color: marginColor),
+              style: TextStyle(fontSize: 9.sp, fontWeight: FontWeight.w600, color: th.textSecondary),
             ),
           ),
         ],
