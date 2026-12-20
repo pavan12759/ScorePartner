@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:scorepatner/presentation/widgets/dls_calculator_widget.dart';
+import 'package:scorepatner/data/services/dls_calculator.dart';
 
 void main() {
   group('DlsCalculator resource table', () {
@@ -114,6 +114,82 @@ void main() {
         team2WicketsLost: 10,
       );
       expect(res.currentParScore, res.parScore);
+    });
+  });
+
+  group('DlsCalculator decideChase (rain interruption result)', () {
+    test('Team 2 ahead of par wins by wickets', () {
+      final outcome = DlsCalculator.decideChase(
+        team1Score: 250,
+        matchOvers: 50,
+        team1OversPlayed: 50,
+        team1WicketsLost: 0,
+        team2Score: 177,
+        team2OversUsed: 25,
+        team2WicketsLost: 2,
+      );
+      expect(outcome, isNotNull);
+      expect(outcome!.parScore, 98);
+      expect(outcome.team2Won, isTrue);
+      expect(outcome.wicketsMargin, 8);
+    });
+
+    test('Team 2 behind par loses by runs', () {
+      final outcome = DlsCalculator.decideChase(
+        team1Score: 250,
+        matchOvers: 50,
+        team1OversPlayed: 50,
+        team1WicketsLost: 0,
+        team2Score: 80,
+        team2OversUsed: 20,
+        team2WicketsLost: 3,
+      );
+      expect(outcome, isNotNull);
+      expect(outcome!.parScore, 96);
+      expect(outcome.team1Won, isTrue);
+      expect(outcome.runsMargin, 16);
+    });
+
+    test('Team 2 level with par is a tie', () {
+      final outcome = DlsCalculator.decideChase(
+        team1Score: 100,
+        matchOvers: 20,
+        team1OversPlayed: 20,
+        team1WicketsLost: 0,
+        team2Score: 43,
+        team2OversUsed: 10,
+        team2WicketsLost: 0,
+      );
+      expect(outcome, isNotNull);
+      expect(outcome!.isTie, isTrue);
+    });
+
+    test('returns null when Team 2 has not faced minimum overs', () {
+      final outcome = DlsCalculator.decideChase(
+        team1Score: 180,
+        matchOvers: 20,
+        team1OversPlayed: 20,
+        team1WicketsLost: 0,
+        team2Score: 20,
+        team2OversUsed: 3,
+        team2WicketsLost: 0,
+      );
+      expect(outcome, isNull);
+    });
+
+    test('all out Team 2 gives a result even before minimum overs', () {
+      final outcome = DlsCalculator.decideChase(
+        team1Score: 180,
+        matchOvers: 20,
+        team1OversPlayed: 20,
+        team1WicketsLost: 0,
+        team2Score: 20,
+        team2OversUsed: 3,
+        team2WicketsLost: 10,
+      );
+      expect(outcome, isNotNull);
+      expect(outcome!.team1Won, isTrue);
+      expect(outcome.runsMargin, 160);
     });
   });
 }

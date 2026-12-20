@@ -3696,6 +3696,16 @@ class _MatchScoringTabState extends State<MatchScoringTab> {
                     await provider.endMatchManually(match, resultType: 'winner', winnerTeamId: match.team2Id);
                   },
                 ),
+                if (match.currentInnings == 2)
+                  ListTile(
+                    leading: const Icon(Icons.cloud, color: Colors.teal),
+                    title: const Text('DLS Result (Rain)'),
+                    subtitle: const Text('Decide winner by DLS par score'),
+                    onTap: () async {
+                      Navigator.pop(ctx);
+                      await provider.endMatchManually(match, resultType: 'dls');
+                    },
+                  ),
               ],
               ListTile(
                 leading: const Icon(Icons.cancel_outlined, color: Colors.red),

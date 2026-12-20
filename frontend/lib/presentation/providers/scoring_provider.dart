@@ -5,6 +5,7 @@ import '../../data/models/team_model.dart';
 import '../../data/services/api_service.dart';
 import '../../data/services/firebase_data_service.dart';
 import '../../data/services/commentary_service.dart';
+import '../../data/services/dls_calculator.dart';
 import '../../data/services/socket_service.dart';
 import '../../data/services/stats_service.dart';
 import '../../data/services/test_match_engine.dart';
@@ -1773,7 +1774,41 @@ class ScoringProvider extends ChangeNotifier {
       String winnerTeamName = '';
       String margin = customMargin ?? '';
 
-      if (resultType == 'draw') {
+      if (resultType == 'dls') {
+        final matchOvers =
+            match.oversPerSide > 0 ? match.oversPerSide.toDouble() : 50.0;
+        final team1 = match.team1Score;
+        final team2 = match.team2Score;
+        final outcome = DlsCalculator.decideChase(
+          team1Score: team1.runs,
+          matchOvers: matchOvers,
+          team1OversPlayed: DlsCalculator.ballsToOvers(team1.legalBalls),
+          team1WicketsLost: team1.wickets,
+          team2Score: team2.runs,
+          team2OversUsed: DlsCalculator.ballsToOvers(team2.legalBalls),
+          team2WicketsLost: team2.wickets,
+        );
+        if (outcome == null) {
+          _errorMessage =
+              'DLS result is not available yet. Team 2 must face enough overs.';
+          return;
+        }
+        if (outcome.isTie) {
+          winnerTeamName = 'Match Tied';
+          winnerTeamId = 'tied';
+          margin = 'DLS method';
+        } else if (outcome.team2Won) {
+          winnerTeamName = match.team2Name;
+          winnerTeamId = match.team2Id;
+          margin =
+              '${outcome.wicketsMargin} wicket${outcome.wicketsMargin == 1 ? '' : 's'} (DLS)';
+        } else {
+          winnerTeamName = match.team1Name;
+          winnerTeamId = match.team1Id;
+          margin =
+              '${outcome.runsMargin} run${outcome.runsMargin == 1 ? '' : 's'} (DLS)';
+        }
+      } else if (resultType == 'draw') {
         winnerTeamName = 'Match Drawn';
         winnerTeamId = 'drawn';
         margin = 'Draw';
