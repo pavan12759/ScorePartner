@@ -728,6 +728,10 @@ class ScoringProvider extends ChangeNotifier {
       
     } catch (e) {
       _errorMessage = e.toString();
+      // Re-align stacks if scoring failed before the ball event was pushed.
+      while (_undoStateStack.length > _undoStack.length) {
+        _undoStateStack.removeLast();
+      }
     } finally {
       _isLoading = false;
       notifyListeners();
@@ -1098,8 +1102,8 @@ class ScoringProvider extends ChangeNotifier {
     notifyListeners();
     
     try {
-      _undoStack.removeLast();
-      final lastState = _undoStateStack.removeLast();
+      // Peek the stacks; pop them only after the update succeeds.
+      final lastState = _undoStateStack.last;
       
       // Restore previous state
       final previousScore = TeamScore.fromMap(lastState['teamScore']);
@@ -1113,8 +1117,12 @@ class ScoringProvider extends ChangeNotifier {
       
       bool isTeam1Batting = match.currentBattingTeam == 'team1';
       
-      // Prepare ball-by-ball update (remove last ball)
+      // Prepare ball-by-ball update: drop any trailing system events created by
+      // the last ball (innings break/result), then drop the ball itself.
       final updatedBallByBall = List<BallEvent>.from(match.ballByBall);
+      while (updatedBallByBall.isNotEmpty && updatedBallByBall.last.isSystemEvent) {
+        updatedBallByBall.removeLast();
+      }
       if (updatedBallByBall.isNotEmpty) {
         updatedBallByBall.removeLast();
       }
@@ -1128,6 +1136,12 @@ class ScoringProvider extends ChangeNotifier {
         isTeam1Batting ? 'team1Score' : 'team2Score': previousScore.toMap(),
         isTeam1Batting ? 'team2Score' : 'team1Score': previousBowlingScore.toMap(),
         'ballByBall': updatedBallByBall.map((e) => e.toMap()).toList(),
+        if (lastState['currentInnings'] != null)
+          'currentInnings': lastState['currentInnings'],
+        if (lastState['currentBattingTeam'] != null)
+          'currentBattingTeam': lastState['currentBattingTeam'],
+        if (lastState['bowlingTeam'] != null)
+          'bowlingTeam': lastState['bowlingTeam'],
       };
 
       if (match.matchFormat == 'Test') {
@@ -1157,8 +1171,14 @@ class ScoringProvider extends ChangeNotifier {
         updateData['winningMarginField'] = '';
       }
 
-      // Update Firebase with previous state
-      await _dataService.updateMatch(match.id, updateData);
+      // Update Firebase with previous state. Do not pop stacks on failure.
+      final updated = await _dataService.updateMatch(match.id, updateData);
+      if (!updated) {
+        throw Exception('Failed to undo last ball');
+      }
+
+      _undoStack.removeLast();
+      _undoStateStack.removeLast();
 
       if (match.status == 'completed') {
         await _statsService.rollbackMatchStats(match.id);
@@ -1284,6 +1304,9 @@ class ScoringProvider extends ChangeNotifier {
       'currentNonStrikerId': _currentNonStrikerId ?? match.currentNonStrikerId,
       'currentBowlerId': _currentBowlerId ?? match.currentBowlerId,
       'lastOverBowlerId': _lastOverBowlerId,
+      'currentInnings': match.currentInnings,
+      'currentBattingTeam': match.currentBattingTeam,
+      'bowlingTeam': match.bowlingTeam,
       if (match.matchFormat == 'Test') ...{
         'testInnings': match.testInnings.map((e) => e.toMap()).toList(),
         'timelineEvents': match.timelineEvents.map((e) => e.toMap()).toList(),

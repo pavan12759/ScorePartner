@@ -247,25 +247,25 @@ router.post('/achievements', auth, async (req, res) => {
             return res.status(400).json({ error: 'targetUserId and achievements are required' });
         }
 
-        if (targetUserId !== req.user.uid) {
-            if (!matchId) {
-                return res.status(403).json({ error: 'Not authorized to update another user achievements' });
-            }
-            const matchDoc = await db.collection('matches').doc(matchId).get();
-            if (!matchDoc.exists) {
-                return res.status(404).json({ error: 'Match not found' });
-            }
-            const m = matchDoc.data() || {};
-            const uid = req.user.uid;
-            const allowed =
-                m.createdBy === uid ||
-                m.scorerId === uid ||
-                (Array.isArray(m.adminIds) && m.adminIds.includes(uid)) ||
-                (Array.isArray(m.scorerIds) && m.scorerIds.includes(uid)) ||
-                (Array.isArray(m.scorers) && m.scorers.includes(uid));
-            if (!allowed) {
-                return res.status(403).json({ error: 'Not authorized for this match' });
-            }
+        // Achievements must always be tied to a match the caller can manage.
+        // This prevents clients from awarding arbitrary badges to themselves.
+        if (!matchId) {
+            return res.status(403).json({ error: 'matchId is required to award achievements' });
+        }
+        const matchDoc = await db.collection('matches').doc(matchId).get();
+        if (!matchDoc.exists) {
+            return res.status(404).json({ error: 'Match not found' });
+        }
+        const m = matchDoc.data() || {};
+        const uid = req.user.uid;
+        const allowed =
+            m.createdBy === uid ||
+            m.scorerId === uid ||
+            (Array.isArray(m.adminIds) && m.adminIds.includes(uid)) ||
+            (Array.isArray(m.scorerIds) && m.scorerIds.includes(uid)) ||
+            (Array.isArray(m.scorers) && m.scorers.includes(uid));
+        if (!allowed) {
+            return res.status(403).json({ error: 'Not authorized for this match' });
         }
 
         const userRef = db.collection('users').doc(targetUserId);

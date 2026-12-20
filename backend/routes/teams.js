@@ -144,7 +144,12 @@ router.put('/:id', auth, async (req, res) => {
         }
 
         const teamData = teamDoc.data();
-        if (teamData.createdBy !== req.user.uid && teamData.captainId !== req.user.uid && teamData.viceCaptainId !== req.user.uid) {
+        const isTeamManager =
+            teamData.createdBy === req.user.uid ||
+            teamData.captainId === req.user.uid ||
+            (Array.isArray(teamData.adminIds) && teamData.adminIds.includes(req.user.uid));
+        const isViceCaptain = teamData.viceCaptainId === req.user.uid;
+        if (!isTeamManager && !isViceCaptain) {
             return res.status(403).json({ error: 'Not authorized' });
         }
 
@@ -154,11 +159,16 @@ router.put('/:id', auth, async (req, res) => {
             'viceCaptainId', 'viceCaptainName', 'adminIds', 'description',
             'homeGround', 'city', 'inviteLinkEnabled'
         ];
+        // Only the owner, captain, or an admin can change roster and leadership fields.
+        const managerOnlyFields = [
+            'players', 'captainId', 'captainName',
+            'viceCaptainId', 'viceCaptainName', 'adminIds'
+        ];
         const filteredUpdates = {};
         Object.keys(req.body).forEach(key => {
-            if (allowedFields.includes(key)) {
-                filteredUpdates[key] = req.body[key];
-            }
+            if (!allowedFields.includes(key)) return;
+            if (!isTeamManager && managerOnlyFields.includes(key)) return;
+            filteredUpdates[key] = req.body[key];
         });
 
         await db.collection('teams').doc(req.params.id).update(filteredUpdates);
@@ -187,8 +197,11 @@ router.post('/:id/players', auth, async (req, res) => {
         }
 
         const teamData = teamDoc.data();
-        const isAdmin = (teamData.adminIds || []).includes(req.user.uid);
-        if (teamData.createdBy !== req.user.uid && teamData.captainId !== req.user.uid && teamData.viceCaptainId !== req.user.uid && !isAdmin) {
+        const isTeamManager =
+            teamData.createdBy === req.user.uid ||
+            teamData.captainId === req.user.uid ||
+            (Array.isArray(teamData.adminIds) && teamData.adminIds.includes(req.user.uid));
+        if (!isTeamManager) {
             return res.status(403).json({ error: 'Not authorized' });
         }
 
@@ -238,7 +251,11 @@ router.delete('/:id/players/:playerId', auth, async (req, res) => {
         }
 
         const teamData = teamDoc.data();
-        if (teamData.createdBy !== req.user.uid && teamData.captainId !== req.user.uid && teamData.viceCaptainId !== req.user.uid) {
+        const isTeamManager =
+            teamData.createdBy === req.user.uid ||
+            teamData.captainId === req.user.uid ||
+            (Array.isArray(teamData.adminIds) && teamData.adminIds.includes(req.user.uid));
+        if (!isTeamManager) {
             return res.status(403).json({ error: 'Not authorized' });
         }
 

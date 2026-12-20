@@ -2,6 +2,7 @@ const express = require('express');
 const jwt = require('jsonwebtoken');
 const bcrypt = require('bcryptjs');
 const { db, auth: firebaseAuth } = require('../config/firebase');
+const { FieldValue } = require('firebase-admin/firestore');
 const { auth } = require('../middleware/auth');
 const rateLimit = require('express-rate-limit');
 const { msg91Service, formatPhoneE164 } = require('../services/msg91-service');
@@ -94,10 +95,38 @@ const buildNewUserDocument = ({
         rankTitle: 'Gully Player',
         unlockedTitles: ['Gully Player'],
     };
-    if (password !== undefined) {
-        doc.password = password;
-    }
+    // Password hashes are stored only in the private user_credentials
+    // collection (admin SDK only), never in the publicly readable user doc.
     return doc;
+};
+
+const CREDENTIALS_COLLECTION = 'user_credentials';
+
+const savePasswordHash = async (uid, hashedPassword) => {
+    await db.collection(CREDENTIALS_COLLECTION).doc(uid).set({
+        password: hashedPassword,
+        updatedAt: new Date(),
+    }, { merge: true });
+};
+
+/// Returns the password hash for a user. Legacy hashes stored on the public
+/// user document are moved to user_credentials on first successful lookup.
+const getPasswordHash = async (uid, legacyUserData) => {
+    const credDoc = await db.collection(CREDENTIALS_COLLECTION).doc(uid).get();
+    if (credDoc.exists && typeof credDoc.data().password === 'string') {
+        return credDoc.data().password;
+    }
+    const legacyHash = legacyUserData && typeof legacyUserData.password === 'string'
+        ? legacyUserData.password
+        : null;
+    if (legacyHash) {
+        await savePasswordHash(uid, legacyHash);
+        await db.collection('users').doc(uid).update({
+            password: FieldValue.delete(),
+        });
+        console.log(`🔐 Migrated password hash for user ${uid} to private storage`);
+    }
+    return legacyHash;
 };
 
 const pickBestUserDoc = (docs) => {
@@ -267,7 +296,6 @@ router.post('/register', registerLimiter, async (req, res) => {
         // Create user document
         const newUser = buildNewUserDocument({
             email: email.toLowerCase(),
-            password: hashedPassword,
             name,
             phoneNumber: phoneNumber || '',
             spPId,
@@ -275,6 +303,7 @@ router.post('/register', registerLimiter, async (req, res) => {
         });
 
         const docRef = await usersRef.add(newUser);
+        await savePasswordHash(docRef.id, hashedPassword);
 
         // Generate token
         const token = jwt.sign(
@@ -323,8 +352,12 @@ router.post('/login', loginLimiter, async (req, res) => {
         const userDoc = snapshot.docs[0];
         const userData = userDoc.data();
 
-        // Check password
-        const isMatch = await bcrypt.compare(password, userData.password);
+        // Check password from private credentials collection (migrates legacy hashes)
+        const passwordHash = await getPasswordHash(userDoc.id, userData);
+        if (!passwordHash) {
+            return res.status(401).json({ error: 'Invalid credentials' });
+        }
+        const isMatch = await bcrypt.compare(password, passwordHash);
         if (!isMatch) {
             return res.status(401).json({ error: 'Invalid credentials' });
         }
