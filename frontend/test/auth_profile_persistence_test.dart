@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:scorepatner/data/models/user_model.dart';
 import 'package:scorepatner/data/services/auth_service.dart';
+import 'package:scorepatner/firebase_options.dart';
 
 UserModel _makeTestUser({bool isProfileComplete = false}) {
   return UserModel(
@@ -220,5 +221,12 @@ void main() {
       ),
       contains('popup was blocked'),
     );
+  });
+
+  test('DefaultFirebaseOptions uses custom web authDomain without changing Android', () {
+    expect(DefaultFirebaseOptions.web.projectId, 'scorepatner');
+    expect(DefaultFirebaseOptions.web.authDomain, 'auth.scorepartner.in');
+    expect(DefaultFirebaseOptions.android.projectId, 'scorepatner');
+    expect(DefaultFirebaseOptions.android.authDomain, isNull);
   });
 }

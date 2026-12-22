@@ -38,7 +38,7 @@ class DefaultFirebaseOptions {
     appId: '1:685168729318:web:ea72a840c2a3d635976f27',
     messagingSenderId: '685168729318',
     projectId: 'scorepatner',
-    authDomain: 'scorepatner.firebaseapp.com',
+    authDomain: 'auth.scorepartner.in',
     storageBucket: 'scorepatner.firebasestorage.app',
     measurementId: 'G-KXD40X4KF2',
   );

@@ -9,7 +9,7 @@ importScripts("https://www.gstatic.com/firebasejs/10.7.0/firebase-messaging-comp
 // https://firebase.google.com/docs/web/setup#config-object
 firebase.initializeApp({
     apiKey: "AIzaSyBXcueTXGHoYEmpiD_R_f80rB6oEIY5Zdg",
-    authDomain: "scorepatner.firebaseapp.com",
+    authDomain: "auth.scorepartner.in",
     projectId: "scorepatner",
     storageBucket: "scorepatner.firebasestorage.app",
     messagingSenderId: "685168729318",
