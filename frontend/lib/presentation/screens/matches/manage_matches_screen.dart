@@ -805,7 +805,9 @@ class _ManageMatchesScreenState extends State<ManageMatchesScreen> {
                     Expanded(
                       child: Row(
                         children: [
-                          _buildInfoChip(Icons.location_on_outlined, venueText),
+                          Flexible(
+                            child: _buildInfoChip(Icons.location_on_outlined, venueText),
+                          ),
                           SizedBox(width: 10.w),
                           _buildInfoChip(
                             Icons.calendar_today_outlined,
