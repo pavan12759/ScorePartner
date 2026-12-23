@@ -437,6 +437,61 @@ class FirebaseDataService {
     }
   }
 
+  /// Fetch active players from Firestore for the global leaderboard.
+  /// Queries top Tennis and Leather stats via single-field indexes and deduplicates.
+  Future<List<UserModel>> getGlobalLeaderboardUsers({int perCategoryLimit = 50}) async {
+    try {
+      const orderFields = [
+        'tennisBallStats.runs',
+        'leatherBallStats.runs',
+        'tennisBallStats.wickets',
+        'leatherBallStats.wickets',
+      ];
+
+      final snapshots = await Future.wait(
+        orderFields.map((field) async {
+          try {
+            return await _db
+                .collection(usersCollection)
+                .orderBy(field, descending: true)
+                .limit(perCategoryLimit)
+                .get();
+          } catch (e) {
+            debugPrint('⚠️ Leaderboard query on $field failed: $e');
+            return null;
+          }
+        }),
+      );
+
+      final Map<String, UserModel> usersById = {};
+      for (final snapshot in snapshots) {
+        if (snapshot == null) continue;
+        for (final doc in snapshot.docs) {
+          final user = UserModel.fromMap({...doc.data(), 'uid': doc.id});
+          if (user.name.trim().isEmpty) continue;
+          usersById.putIfAbsent(doc.id, () => user);
+        }
+      }
+
+      if (usersById.isEmpty) {
+        final fallback = await _db
+            .collection(usersCollection)
+            .limit(perCategoryLimit)
+            .get();
+        for (final doc in fallback.docs) {
+          final user = UserModel.fromMap({...doc.data(), 'uid': doc.id});
+          if (user.name.trim().isEmpty) continue;
+          usersById.putIfAbsent(doc.id, () => user);
+        }
+      }
+
+      return usersById.values.toList();
+    } catch (e) {
+      debugPrint('❌ Error fetching global leaderboard users: $e');
+      rethrow;
+    }
+  }
+
   /// Update user stats after match
   Future<void> updateUserStats(String userId, String ballType, Map<String, dynamic> stats) async {
     try {

@@ -1,24 +1,166 @@
 import 'package:flutter/material.dart';
-import 'package:scorepatner/core/theme/app_theme.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
-import '../../../core/theme/app_theme.dart';
+import 'package:scorepatner/core/theme/app_theme.dart';
+import 'package:scorepatner/data/models/user_model.dart';
+import 'package:scorepatner/data/services/firebase_data_service.dart';
+import 'package:scorepatner/presentation/screens/profile/player_profile_screen.dart';
 
-/// Player Leaderboard Screen - Rankings by runs, wickets, etc.
+class RankedLeaderboardPlayer {
+  final UserModel user;
+  final String statLabel;
+  final String statValue;
+  final String subtitle;
+
+  const RankedLeaderboardPlayer({
+    required this.user,
+    required this.statLabel,
+    required this.statValue,
+    required this.subtitle,
+  });
+}
+
+/// Player Leaderboard Screen - Rankings by runs, wickets, strike rate, and economy.
 class LeaderboardScreen extends StatefulWidget {
-  const LeaderboardScreen({super.key});
+  final Future<List<UserModel>> Function()? playersLoader;
+
+  const LeaderboardScreen({super.key, this.playersLoader});
 
   @override
   State<LeaderboardScreen> createState() => _LeaderboardScreenState();
+
+  /// Minimum balls faced/bowled to qualify when at least one player meets it.
+  static const int minQualifiedBalls = 12;
+
+  /// Ranks [users] for a given leaderboard [type] (`runs`, `wickets`, `strikeRate`, `economy`).
+  static List<RankedLeaderboardPlayer> rankPlayers(
+    List<UserModel> users,
+    String type, {
+    int limit = 25,
+  }) {
+    final entries = users
+        .where((u) => u.name.trim().isNotEmpty)
+        .map((u) => (user: u, stats: u.combinedStats))
+        .toList();
+
+    switch (type) {
+      case 'runs':
+        final filtered = entries.where((e) => e.stats.runs > 0).toList()
+          ..sort((a, b) {
+            final runCmp = b.stats.runs.compareTo(a.stats.runs);
+            if (runCmp != 0) return runCmp;
+            final matchCmp = a.stats.matches.compareTo(b.stats.matches);
+            if (matchCmp != 0) return matchCmp;
+            return b.stats.strikeRate.compareTo(a.stats.strikeRate);
+          });
+        return filtered.take(limit).map((e) {
+          final avg = e.stats.matches > 0
+              ? e.stats.runs / e.stats.matches
+              : e.stats.runs.toDouble();
+          return RankedLeaderboardPlayer(
+            user: e.user,
+            statLabel: 'Runs',
+            statValue: '${e.stats.runs}',
+            subtitle:
+                '${e.stats.matches} matches • Avg: ${avg.toStringAsFixed(1)}',
+          );
+        }).toList();
+
+      case 'wickets':
+        final filtered = entries.where((e) => e.stats.wickets > 0).toList()
+          ..sort((a, b) {
+            final wktCmp = b.stats.wickets.compareTo(a.stats.wickets);
+            if (wktCmp != 0) return wktCmp;
+            return a.stats.economy.compareTo(b.stats.economy);
+          });
+        return filtered.take(limit).map((e) {
+          final avg = e.stats.wickets > 0
+              ? e.stats.runsConceded / e.stats.wickets
+              : 0.0;
+          return RankedLeaderboardPlayer(
+            user: e.user,
+            statLabel: 'Wickets',
+            statValue: '${e.stats.wickets}',
+            subtitle:
+                '${e.stats.matches} matches • Avg: ${avg.toStringAsFixed(1)}',
+          );
+        }).toList();
+
+      case 'strikeRate':
+        final withRuns = entries
+            .where((e) => e.stats.runs > 0 && e.stats.strikeRate > 0)
+            .toList();
+        final qualified =
+            withRuns.where((e) => e.stats.balls >= minQualifiedBalls).toList();
+        final pool = qualified.isNotEmpty ? qualified : withRuns;
+        pool.sort((a, b) {
+          final srCmp = b.stats.strikeRate.compareTo(a.stats.strikeRate);
+          if (srCmp != 0) return srCmp;
+          return b.stats.runs.compareTo(a.stats.runs);
+        });
+        return pool.take(limit).map((e) {
+          return RankedLeaderboardPlayer(
+            user: e.user,
+            statLabel: 'SR',
+            statValue: e.stats.strikeRate.toStringAsFixed(1),
+            subtitle: '${e.stats.matches} matches • ${e.stats.runs} runs',
+          );
+        }).toList();
+
+      case 'economy':
+        final withOvers = entries
+            .where((e) =>
+                e.stats.ballsBowled > 0 ||
+                (e.stats.wickets > 0 && e.stats.economy >= 0))
+            .toList();
+        final qualified = withOvers
+            .where((e) => e.stats.ballsBowled >= minQualifiedBalls)
+            .toList();
+        final pool = qualified.isNotEmpty ? qualified : withOvers;
+        pool.sort((a, b) {
+          final ecoCmp = a.stats.economy.compareTo(b.stats.economy);
+          if (ecoCmp != 0) return ecoCmp;
+          return b.stats.wickets.compareTo(a.stats.wickets);
+        });
+        return pool.take(limit).map((e) {
+          return RankedLeaderboardPlayer(
+            user: e.user,
+            statLabel: 'Eco',
+            statValue: e.stats.economy.toStringAsFixed(2),
+            subtitle: '${e.stats.matches} matches • ${e.stats.wickets} wkts',
+          );
+        }).toList();
+
+      default:
+        return const [];
+    }
+  }
 }
 
 class _LeaderboardScreenState extends State<LeaderboardScreen>
     with SingleTickerProviderStateMixin {
   late TabController _tabController;
+  late Future<List<UserModel>> _playersFuture;
 
   @override
   void initState() {
     super.initState();
     _tabController = TabController(length: 4, vsync: this);
+    _playersFuture = _fetchPlayers();
+  }
+
+  Future<List<UserModel>> _fetchPlayers() async {
+    if (widget.playersLoader != null) {
+      return widget.playersLoader!();
+    }
+    return FirebaseDataService.instance.getGlobalLeaderboardUsers();
+  }
+
+  Future<void> _refreshPlayers() async {
+    final future = _fetchPlayers();
+    setState(() {
+      _playersFuture = future;
+    });
+    await future.catchError((_) => <UserModel>[]);
   }
 
   @override
@@ -49,142 +191,134 @@ class _LeaderboardScreenState extends State<LeaderboardScreen>
           ],
         ),
       ),
-      body: TabBarView(
-        controller: _tabController,
-        children: [
-          _buildLeaderboard('runs', 'Most Runs', Icons.sports_cricket),
-          _buildLeaderboard('wickets', 'Most Wickets', Icons.sports_baseball),
-          _buildLeaderboard('strikeRate', 'Best Strike Rate', Icons.flash_on),
-          _buildLeaderboard('economy', 'Best Economy', Icons.speed),
-        ],
+      body: FutureBuilder<List<UserModel>>(
+        future: _playersFuture,
+        builder: (context, snapshot) {
+          if (snapshot.connectionState == ConnectionState.waiting) {
+            return const Center(
+              child: CircularProgressIndicator(color: AppTheme.primaryOrange),
+            );
+          }
+
+          if (snapshot.hasError) {
+            return Center(
+              child: Padding(
+                padding: EdgeInsets.all(24.w),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.cloud_off_rounded,
+                      size: 48.sp,
+                      color: ThemeHelper.of(context).textSecondary,
+                    ),
+                    SizedBox(height: 12.h),
+                    Text(
+                      'Could not load leaderboard',
+                      style: TextStyle(
+                        fontSize: 16.sp,
+                        fontWeight: FontWeight.bold,
+                        color: ThemeHelper.of(context).textPrimary,
+                      ),
+                    ),
+                    SizedBox(height: 12.h),
+                    ElevatedButton(
+                      onPressed: _refreshPlayers,
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: AppTheme.primaryOrange,
+                        foregroundColor: Colors.white,
+                      ),
+                      child: const Text('Retry'),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          }
+
+          final players = snapshot.data ?? const <UserModel>[];
+
+          return TabBarView(
+            controller: _tabController,
+            children: [
+              _buildLeaderboardList(players, 'runs'),
+              _buildLeaderboardList(players, 'wickets'),
+              _buildLeaderboardList(players, 'strikeRate'),
+              _buildLeaderboardList(players, 'economy'),
+            ],
+          );
+        },
       ),
     );
   }
 
-  Widget _buildLeaderboard(String type, String title, IconData icon) {
-    return FutureBuilder<List<Map<String, dynamic>>>(
-      future: _fetchLeaderboard(type),
-      builder: (context, snapshot) {
-        if (snapshot.connectionState == ConnectionState.waiting) {
-          return const Center(child: CircularProgressIndicator());
-        }
+  Widget _buildLeaderboardList(List<UserModel> players, String type) {
+    final ranked = LeaderboardScreen.rankPlayers(players, type);
 
-        final players = snapshot.data ?? _getMockData(type);
+    if (ranked.isEmpty) {
+      return RefreshIndicator(
+        color: AppTheme.primaryOrange,
+        onRefresh: _refreshPlayers,
+        child: ListView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          children: [
+            SizedBox(height: 120.h),
+            Icon(
+              Icons.emoji_events_outlined,
+              size: 56.sp,
+              color: ThemeHelper.of(context).textSecondary,
+            ),
+            SizedBox(height: 12.h),
+            Text(
+              'No rankings yet',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 16.sp,
+                fontWeight: FontWeight.bold,
+                color: ThemeHelper.of(context).textPrimary,
+              ),
+            ),
+            SizedBox(height: 6.h),
+            Padding(
+              padding: EdgeInsets.symmetric(horizontal: 32.w),
+              child: Text(
+                'Complete matches to appear on the ScorePartner leaderboard.',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 13.sp,
+                  color: ThemeHelper.of(context).textSecondary,
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
 
-        return ListView.builder(
-          padding: EdgeInsets.all(16.w),
-          itemCount: players.length,
-          itemBuilder: (context, index) {
-            return _buildPlayerCard(players[index], index + 1, type);
-          },
-        );
-      },
+    return RefreshIndicator(
+      color: AppTheme.primaryOrange,
+      onRefresh: _refreshPlayers,
+      child: ListView.builder(
+        padding: EdgeInsets.all(16.w),
+        itemCount: ranked.length,
+        itemBuilder: (context, index) {
+          return _buildPlayerCard(ranked[index], index + 1);
+        },
+      ),
     );
   }
 
-  Future<List<Map<String, dynamic>>> _fetchLeaderboard(String type) async {
-    // In a real app, you'd aggregate stats from matches
-    // For now, return mock data
-    return _getMockData(type);
-  }
-
-  List<Map<String, dynamic>> _getMockData(String type) {
-    if (type == 'runs') {
-      return [
-        {'name': 'Virat Kohli', 'value': 1245, 'matches': 28, 'avg': 45.5},
-        {'name': 'Rohit Sharma', 'value': 1180, 'matches': 25, 'avg': 52.3},
-        {'name': 'KL Rahul', 'value': 985, 'matches': 22, 'avg': 48.7},
-        {'name': 'Shubman Gill', 'value': 920, 'matches': 20, 'avg': 51.2},
-        {'name': 'Ishan Kishan', 'value': 875, 'matches': 24, 'avg': 38.6},
-        {'name': 'Rishabh Pant', 'value': 780, 'matches': 18, 'avg': 46.5},
-        {'name': 'Hardik Pandya', 'value': 650, 'matches': 22, 'avg': 35.8},
-        {'name': 'Suryakumar Yadav', 'value': 620, 'matches': 16, 'avg': 58.2},
-        {'name': 'Shreyas Iyer', 'value': 580, 'matches': 15, 'avg': 42.1},
-        {'name': 'Ravindra Jadeja', 'value': 485, 'matches': 20, 'avg': 32.5},
-      ];
-    } else if (type == 'wickets') {
-      return [
-        {'name': 'Jasprit Bumrah', 'value': 48, 'matches': 22, 'avg': 18.5},
-        {'name': 'Mohammed Shami', 'value': 42, 'matches': 20, 'avg': 22.3},
-        {'name': 'Ravindra Jadeja', 'value': 38, 'matches': 25, 'avg': 25.6},
-        {'name': 'Axar Patel', 'value': 35, 'matches': 18, 'avg': 27.2},
-        {'name': 'Kuldeep Yadav', 'value': 32, 'matches': 16, 'avg': 24.8},
-        {'name': 'Mohammed Siraj', 'value': 28, 'matches': 15, 'avg': 29.5},
-        {'name': 'Shardul Thakur', 'value': 25, 'matches': 14, 'avg': 32.1},
-        {'name': 'Yuzvendra Chahal', 'value': 22, 'matches': 12, 'avg': 28.4},
-        {'name': 'Arshdeep Singh', 'value': 20, 'matches': 10, 'avg': 26.7},
-        {'name': 'Mukesh Kumar', 'value': 18, 'matches': 8, 'avg': 30.2},
-      ];
-    } else if (type == 'strikeRate') {
-      return [
-        {'name': 'Suryakumar Yadav', 'value': 185.6, 'matches': 16, 'runs': 620},
-        {'name': 'Hardik Pandya', 'value': 172.3, 'matches': 22, 'runs': 650},
-        {'name': 'Rishabh Pant', 'value': 168.5, 'matches': 18, 'runs': 780},
-        {'name': 'Ishan Kishan', 'value': 155.2, 'matches': 24, 'runs': 875},
-        {'name': 'Rohit Sharma', 'value': 148.9, 'matches': 25, 'runs': 1180},
-        {'name': 'Virat Kohli', 'value': 142.5, 'matches': 28, 'runs': 1245},
-        {'name': 'Shubman Gill', 'value': 138.7, 'matches': 20, 'runs': 920},
-        {'name': 'KL Rahul', 'value': 132.4, 'matches': 22, 'runs': 985},
-        {'name': 'Shreyas Iyer', 'value': 128.6, 'matches': 15, 'runs': 580},
-        {'name': 'Ravindra Jadeja', 'value': 125.8, 'matches': 20, 'runs': 485},
-      ];
-    } else {
-      return [
-        {'name': 'Jasprit Bumrah', 'value': 4.85, 'matches': 22, 'wickets': 48},
-        {'name': 'Mohammed Shami', 'value': 5.12, 'matches': 20, 'wickets': 42},
-        {'name': 'Ravindra Jadeja', 'value': 5.45, 'matches': 25, 'wickets': 38},
-        {'name': 'Axar Patel', 'value': 5.68, 'matches': 18, 'wickets': 35},
-        {'name': 'Mohammed Siraj', 'value': 5.92, 'matches': 15, 'wickets': 28},
-        {'name': 'Kuldeep Yadav', 'value': 6.15, 'matches': 16, 'wickets': 32},
-        {'name': 'Arshdeep Singh', 'value': 6.42, 'matches': 10, 'wickets': 20},
-        {'name': 'Shardul Thakur', 'value': 6.78, 'matches': 14, 'wickets': 25},
-        {'name': 'Yuzvendra Chahal', 'value': 7.05, 'matches': 12, 'wickets': 22},
-        {'name': 'Mukesh Kumar', 'value': 7.32, 'matches': 8, 'wickets': 18},
-      ];
-    }
-  }
-
-  Widget _buildPlayerCard(Map<String, dynamic> player, int rank, String type) {
+  Widget _buildPlayerCard(RankedLeaderboardPlayer entry, int rank) {
+    final th = ThemeHelper.of(context);
     Color rankColor;
     if (rank == 1) {
       rankColor = Colors.amber;
     } else if (rank == 2) {
-      rankColor = ThemeHelper.of(context).textSecondary;
+      rankColor = const Color(0xFF94A3B8);
     } else if (rank == 3) {
       rankColor = Colors.brown[300]!;
     } else {
-      rankColor = ThemeHelper.of(context).dividerColor;
-    }
-
-    String statLabel;
-    String statValue;
-    String subtitle;
-
-    switch (type) {
-      case 'runs':
-        statLabel = 'Runs';
-        statValue = '${player['value']}';
-        subtitle = '${player['matches']} matches • Avg: ${player['avg']}';
-        break;
-      case 'wickets':
-        statLabel = 'Wickets';
-        statValue = '${player['value']}';
-        subtitle = '${player['matches']} matches • Avg: ${player['avg']}';
-        break;
-      case 'strikeRate':
-        statLabel = 'SR';
-        statValue = '${player['value']}';
-        subtitle = '${player['matches']} matches • ${player['runs']} runs';
-        break;
-      case 'economy':
-        statLabel = 'Eco';
-        statValue = '${player['value']}';
-        subtitle = '${player['matches']} matches • ${player['wickets']} wkts';
-        break;
-      default:
-        statLabel = 'Value';
-        statValue = '${player['value']}';
-        subtitle = '';
+      rankColor = th.dividerColor;
     }
 
     return Card(
@@ -192,76 +326,103 @@ class _LeaderboardScreenState extends State<LeaderboardScreen>
       elevation: rank <= 3 ? 4 : 2,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(12.r),
-        side: rank <= 3 ? BorderSide(color: rankColor, width: 2) : BorderSide.none,
+        side: rank <= 3
+            ? BorderSide(color: rankColor, width: 2)
+            : BorderSide.none,
       ),
-      child: Padding(
-        padding: EdgeInsets.all(12.w),
-        child: Row(
-          children: [
-            // Rank Badge
-            Container(
-              width: 40.w,
-              height: 40.h,
-              decoration: BoxDecoration(
-                color: rankColor,
-                shape: BoxShape.circle,
-              ),
-              child: Center(
-                child: rank <= 3
-                    ? Icon(
-                        Icons.emoji_events,
-                        color: rank == 1 ? Colors.white : ThemeHelper.of(context).textSecondary,
-                        size: 20.sp,
-                      )
-                    : Text(
-                        '$rank',
-                        style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14.sp),
-                      ),
-              ),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12.r),
+        onTap: () {
+          Navigator.push(
+            context,
+            MaterialPageRoute(
+              builder: (_) => PlayerProfileScreen(player: entry.user),
             ),
-            SizedBox(width: 12.w),
+          );
+        },
+        child: Padding(
+          padding: EdgeInsets.all(12.w),
+          child: Row(
+            children: [
+              // Rank Badge
+              Container(
+                width: 40.w,
+                height: 40.h,
+                decoration: BoxDecoration(
+                  color: rankColor,
+                  shape: BoxShape.circle,
+                ),
+                child: Center(
+                  child: rank <= 3
+                      ? Icon(
+                          Icons.emoji_events,
+                          color: Colors.white,
+                          size: 20.sp,
+                        )
+                      : Text(
+                          '$rank',
+                          style: TextStyle(
+                            fontWeight: FontWeight.bold,
+                            fontSize: 14.sp,
+                            color: th.textPrimary,
+                          ),
+                        ),
+                ),
+              ),
+              SizedBox(width: 12.w),
 
-            // Player Info
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+              // Player Info
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      entry.user.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 16.sp,
+                        color: th.textPrimary,
+                      ),
+                    ),
+                    SizedBox(height: 2.h),
+                    Text(
+                      entry.subtitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 12.sp,
+                        color: th.textSecondary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+
+              // Stat Value
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
                   Text(
-                    player['name'] as String,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16.sp),
+                    entry.statValue,
+                    style: TextStyle(
+                      fontSize: 22.sp,
+                      fontWeight: FontWeight.bold,
+                      color: AppTheme.primaryOrange,
+                    ),
                   ),
-                  SizedBox(height: 2.h),
                   Text(
-                    subtitle,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 12.sp, color: ThemeHelper.of(context).textSecondary),
+                    entry.statLabel,
+                    style: TextStyle(
+                      fontSize: 11.sp,
+                      color: th.textSecondary,
+                    ),
                   ),
                 ],
               ),
-            ),
-
-            // Stat Value
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                Text(
-                  statValue,
-                  style: TextStyle(
-                    fontSize: 22.sp,
-                    fontWeight: FontWeight.bold,
-                    color: AppTheme.primaryOrange,
-                  ),
-                ),
-                Text(
-                  statLabel,
-                  style: TextStyle(fontSize: 11.sp, color: ThemeHelper.of(context).textSecondary),
-                ),
-              ],
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );

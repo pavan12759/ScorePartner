@@ -17,6 +17,7 @@ import '../../../core/utils/location_utils.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/theme_provider.dart';
 import '../chat/chat_list_screen.dart';
+import '../main/leaderboard_screen.dart';
 import '../notifications/notifications_screen.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../widgets/get_app_sheet.dart';
@@ -433,6 +434,22 @@ class _HomeScreenState extends State<HomeScreen> {
               padding: EdgeInsets.zero,
               children: [
                 SizedBox(height: 8.h),
+
+                _buildDrawerItem(
+                  context,
+                  icon: Icons.leaderboard_rounded,
+                  title: 'Leaderboard',
+                  subtitle: 'Top runs, wickets & rankings',
+                  onTap: () {
+                    Navigator.pop(context);
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => const LeaderboardScreen(),
+                      ),
+                    );
+                  },
+                ),
 
                 Divider(height: 32.h),
 
