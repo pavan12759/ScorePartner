@@ -5,6 +5,202 @@ const { _helpers: { sanitizePublicUser } } = require('./users');
 
 const MIN_QUALIFIED_BALLS = 12;
 
+const COUNTRY_ALIASES = {
+  in: 'India',
+  ind: 'India',
+  india: 'India',
+  bharat: 'India',
+  ae: 'United Arab Emirates',
+  uae: 'United Arab Emirates',
+  'united arab emirates': 'United Arab Emirates',
+  uk: 'United Kingdom',
+  england: 'United Kingdom',
+  'united kingdom': 'United Kingdom',
+  us: 'United States',
+  usa: 'United States',
+  'united states': 'United States',
+  au: 'Australia',
+  aus: 'Australia',
+  australia: 'Australia',
+  pk: 'Pakistan',
+  pak: 'Pakistan',
+  pakistan: 'Pakistan',
+  lk: 'Sri Lanka',
+  sl: 'Sri Lanka',
+  'sri lanka': 'Sri Lanka',
+  bd: 'Bangladesh',
+  bangladesh: 'Bangladesh',
+  np: 'Nepal',
+  nepal: 'Nepal',
+};
+
+const INDIAN_STATE_ALIASES = {
+  ap: 'Andhra Pradesh',
+  'andhra pradesh': 'Andhra Pradesh',
+  ts: 'Telangana',
+  tg: 'Telangana',
+  telangana: 'Telangana',
+  ka: 'Karnataka',
+  karnataka: 'Karnataka',
+  mh: 'Maharashtra',
+  maharashtra: 'Maharashtra',
+  tn: 'Tamil Nadu',
+  'tamil nadu': 'Tamil Nadu',
+  kl: 'Kerala',
+  kerala: 'Kerala',
+  dl: 'Delhi',
+  delhi: 'Delhi',
+  'nct of delhi': 'Delhi',
+  up: 'Uttar Pradesh',
+  'uttar pradesh': 'Uttar Pradesh',
+  gj: 'Gujarat',
+  gujarat: 'Gujarat',
+  rj: 'Rajasthan',
+  rajasthan: 'Rajasthan',
+  wb: 'West Bengal',
+  'west bengal': 'West Bengal',
+  pb: 'Punjab',
+  punjab: 'Punjab',
+  hr: 'Haryana',
+  haryana: 'Haryana',
+  br: 'Bihar',
+  bihar: 'Bihar',
+  mp: 'Madhya Pradesh',
+  'madhya pradesh': 'Madhya Pradesh',
+  od: 'Odisha',
+  or: 'Odisha',
+  odisha: 'Odisha',
+  jh: 'Jharkhand',
+  jharkhand: 'Jharkhand',
+  cg: 'Chhattisgarh',
+  chhattisgarh: 'Chhattisgarh',
+  as: 'Assam',
+  assam: 'Assam',
+  uk: 'Uttarakhand',
+  uttarakhand: 'Uttarakhand',
+  ga: 'Goa',
+  goa: 'Goa',
+  hp: 'Himachal Pradesh',
+  'himachal pradesh': 'Himachal Pradesh',
+  jk: 'Jammu and Kashmir',
+  'jammu and kashmir': 'Jammu and Kashmir',
+  ch: 'Chandigarh',
+  chandigarh: 'Chandigarh',
+  py: 'Puducherry',
+  puducherry: 'Puducherry',
+};
+
+const INDIAN_CITY_LOOKUP = {
+  hyderabad: { display: 'Hyderabad', state: 'Telangana' },
+  secunderabad: { display: 'Hyderabad', state: 'Telangana' },
+  mahabubnagar: { display: 'Mahabubnagar', state: 'Telangana' },
+  warangal: { display: 'Warangal', state: 'Telangana' },
+  karimnagar: { display: 'Karimnagar', state: 'Telangana' },
+  nizamabad: { display: 'Nizamabad', state: 'Telangana' },
+  khammam: { display: 'Khammam', state: 'Telangana' },
+  nalgonda: { display: 'Nalgonda', state: 'Telangana' },
+  vijayawada: { display: 'Vijayawada', state: 'Andhra Pradesh' },
+  visakhapatnam: { display: 'Visakhapatnam', state: 'Andhra Pradesh' },
+  vizag: { display: 'Visakhapatnam', state: 'Andhra Pradesh' },
+  guntur: { display: 'Guntur', state: 'Andhra Pradesh' },
+  tirupati: { display: 'Tirupati', state: 'Andhra Pradesh' },
+  bengaluru: { display: 'Bengaluru', state: 'Karnataka' },
+  bangalore: { display: 'Bengaluru', state: 'Karnataka' },
+  mysuru: { display: 'Mysuru', state: 'Karnataka' },
+  mumbai: { display: 'Mumbai', state: 'Maharashtra' },
+  pune: { display: 'Pune', state: 'Maharashtra' },
+  nagpur: { display: 'Nagpur', state: 'Maharashtra' },
+  chennai: { display: 'Chennai', state: 'Tamil Nadu' },
+  coimbatore: { display: 'Coimbatore', state: 'Tamil Nadu' },
+  kochi: { display: 'Kochi', state: 'Kerala' },
+  delhi: { display: 'New Delhi', state: 'Delhi' },
+  'new delhi': { display: 'New Delhi', state: 'Delhi' },
+  ahmedabad: { display: 'Ahmedabad', state: 'Gujarat' },
+  surat: { display: 'Surat', state: 'Gujarat' },
+  jaipur: { display: 'Jaipur', state: 'Rajasthan' },
+  kolkata: { display: 'Kolkata', state: 'West Bengal' },
+  lucknow: { display: 'Lucknow', state: 'Uttar Pradesh' },
+  patna: { display: 'Patna', state: 'Bihar' },
+  bhopal: { display: 'Bhopal', state: 'Madhya Pradesh' },
+  indore: { display: 'Indore', state: 'Madhya Pradesh' },
+  chandigarh: { display: 'Chandigarh', state: 'Chandigarh' },
+};
+
+function locKey(v) {
+  return (v || '').toString().trim().toLowerCase().replace(/\s+/g, ' ');
+}
+
+function cleanDistrictName(raw) {
+  let s = (raw || '').toString().trim().replace(/\s+(district|dist\.?|dt\.?)$/i, '').trim();
+  const cityMatch = INDIAN_CITY_LOOKUP[locKey(s)];
+  return cityMatch ? cityMatch.display : s;
+}
+
+function resolveLocationHierarchy(user) {
+  let district = cleanDistrictName(user?.district || '');
+  let state = (user?.state || '').toString().trim();
+  if (state) state = INDIAN_STATE_ALIASES[locKey(state)] || state;
+  let country = (user?.country || '').toString().trim();
+  if (country) country = COUNTRY_ALIASES[locKey(country)] || country;
+
+  if ((!district || !state || !country) && typeof user?.location === 'string' && user.location.trim()) {
+    const parts = user.location
+      .split(',')
+      .map(p => p.trim())
+      .filter(p => p && !/^\d{4,6}$/.test(p));
+
+    let pCountry = '';
+    let pState = '';
+    let pDistrict = '';
+
+    if (parts.length > 0 && COUNTRY_ALIASES[locKey(parts[parts.length - 1])]) {
+      pCountry = COUNTRY_ALIASES[locKey(parts.pop())];
+    }
+    if (parts.length > 0 && INDIAN_STATE_ALIASES[locKey(parts[parts.length - 1])]) {
+      pState = INDIAN_STATE_ALIASES[locKey(parts.pop())];
+      if (!pCountry) pCountry = 'India';
+    } else if (parts.length >= 2) {
+      const cityLast = INDIAN_CITY_LOOKUP[locKey(parts[parts.length - 1])];
+      if (cityLast) {
+        pDistrict = cityLast.display;
+        pState = cityLast.state;
+        if (!pCountry) pCountry = 'India';
+        parts.length = 0;
+      } else {
+        pState = parts.pop();
+      }
+    }
+
+    if (!pDistrict && parts.length > 0) {
+      const last = parts[parts.length - 1];
+      const cityMatch = INDIAN_CITY_LOOKUP[locKey(last)];
+      if (cityMatch) {
+        pDistrict = cityMatch.display;
+        if (!pState) pState = cityMatch.state;
+        if (!pCountry) pCountry = 'India';
+      } else {
+        pDistrict = cleanDistrictName(last);
+      }
+    }
+
+    if (!district) district = pDistrict;
+    if (!state) state = pState;
+    if (!country) country = pCountry;
+  }
+
+  if (!state && district && INDIAN_CITY_LOOKUP[locKey(district)]) {
+    const match = INDIAN_CITY_LOOKUP[locKey(district)];
+    district = match.display;
+    state = match.state;
+    if (!country) country = 'India';
+  }
+  if (!country && state && INDIAN_STATE_ALIASES[locKey(state)]) {
+    country = 'India';
+  }
+
+  return { district, state, country };
+}
+
 function numVal(v) {
   const n = Number(v);
   return Number.isFinite(n) ? n : 0;
@@ -36,10 +232,23 @@ function combinePlayerStats(rawUser) {
   return { matches, runs, wickets, balls, ballsBowled, runsConceded, strikeRate, economy };
 }
 
-function rankLeaderboardUsers(users, type = 'runs', limit = 10) {
+function rankLeaderboardUsers(users, type = 'runs', limit = 10, { scope = 'global', region = '' } = {}) {
+  const cleanScope = ['district', 'state', 'country', 'global'].includes(scope) ? scope : 'global';
+  const cleanRegion = locKey(region);
+
   const enriched = users
     .filter(u => typeof u?.name === 'string' && u.name.trim().length > 0)
-    .map(u => ({ user: u, stats: combinePlayerStats(u) }));
+    .map(u => ({
+      user: u,
+      stats: combinePlayerStats(u),
+      resolvedLocation: resolveLocationHierarchy(u),
+    }))
+    .filter(({ resolvedLocation }) => {
+      if (cleanScope === 'global') return true;
+      const val = locKey(resolvedLocation[cleanScope]);
+      if (!val) return false;
+      return !cleanRegion || val === cleanRegion;
+    });
 
   let list;
   switch (type) {
@@ -70,13 +279,14 @@ function rankLeaderboardUsers(users, type = 'runs', limit = 10) {
       break;
   }
 
-  return list.slice(0, limit).map(({ user, stats }) => ({
+  return list.slice(0, limit).map(({ user, stats, resolvedLocation }) => ({
     ...user,
     leaderboardStats: stats,
+    resolvedLocation,
   }));
 }
 
-// Get global leaderboard (?type=runs|wickets|strikeRate|economy&limit=10)
+// Get global/regional leaderboard (?type=runs|wickets|strikeRate|economy&scope=district|state|country|global&region=...&limit=10)
 router.get('/', async (req, res) => {
   try {
     const parsedLimit = parseInt(req.query.limit, 10);
@@ -86,8 +296,12 @@ router.get('/', async (req, res) => {
     const type = ['runs', 'wickets', 'strikeRate', 'economy'].includes(req.query.type)
       ? req.query.type
       : 'runs';
+    const scope = ['district', 'state', 'country', 'global'].includes(req.query.scope)
+      ? req.query.scope
+      : 'global';
+    const region = (req.query.region || '').toString().trim();
 
-    const perQueryLimit = Math.max(safeLimit * 3, 50);
+    const perQueryLimit = Math.max(safeLimit * 3, 100);
     const orderFields = [
       'tennisBallStats.runs',
       'leatherBallStats.runs',
@@ -118,7 +332,7 @@ router.get('/', async (req, res) => {
       }
     }
 
-    const leaderboard = rankLeaderboardUsers([...byUid.values()], type, safeLimit);
+    const leaderboard = rankLeaderboardUsers([...byUid.values()], type, safeLimit, { scope, region });
     res.json(leaderboard);
   } catch (error) {
     console.error('Error fetching leaderboard:', error);
@@ -129,6 +343,7 @@ router.get('/', async (req, res) => {
 router._helpers = {
   combinePlayerStats,
   rankLeaderboardUsers,
+  resolveLocationHierarchy,
 };
 
 module.exports = router;

@@ -437,9 +437,9 @@ class FirebaseDataService {
     }
   }
 
-  /// Fetch active players from Firestore for the global leaderboard.
+  /// Fetch active players from Firestore for the leaderboard.
   /// Queries top Tennis and Leather stats via single-field indexes and deduplicates.
-  Future<List<UserModel>> getGlobalLeaderboardUsers({int perCategoryLimit = 50}) async {
+  Future<List<UserModel>> getGlobalLeaderboardUsers({int perCategoryLimit = 100}) async {
     try {
       const orderFields = [
         'tennisBallStats.runs',

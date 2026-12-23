@@ -1,4 +1,5 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import '../../core/utils/location_hierarchy.dart';
 import 'achievement_model.dart';
 
 /// Helper to convert Firestore Timestamp to DateTime
@@ -24,6 +25,9 @@ class UserModel {
   final String bowlingStyle;
   final int age;
   final String location;
+  final String district;
+  final String state;
+  final String country;
   final String profileImageUrl;
   final String instagramUrl;
   final String bio;
@@ -48,6 +52,15 @@ class UserModel {
   /// Combined career stats across Tennis and Leather formats.
   PlayerStats get combinedStats => tennisBallStats.combineWith(leatherBallStats);
 
+  /// Hierarchical location (`district`, `state`, `country`) resolved from
+  /// explicit fields and/or free-form [location].
+  LocationHierarchy get resolvedLocation => LocationHierarchy.resolve(
+        location: location,
+        district: district,
+        state: state,
+        country: country,
+      );
+
   const UserModel({
     required this.uid,
     this.email = '',
@@ -62,6 +75,9 @@ class UserModel {
     required this.bowlingStyle,
     required this.age,
     required this.location,
+    this.district = '',
+    this.state = '',
+    this.country = '',
     required this.profileImageUrl,
     required this.instagramUrl,
     this.bio = '',
@@ -93,6 +109,9 @@ class UserModel {
       bowlingStyle: data['bowlingStyle'] ?? '',
       age: (data['age'] as num?)?.toInt() ?? 18,
       location: data['location'] ?? '',
+      district: (data['district'] ?? '').toString().trim(),
+      state: (data['state'] ?? '').toString().trim(),
+      country: (data['country'] ?? '').toString().trim(),
       profileImageUrl: data['profileImageUrl'] ?? '',
       instagramUrl: data['instagramUrl'] ?? '',
       bio: data['bio'] ?? '',
@@ -128,6 +147,9 @@ class UserModel {
       'bowlingStyle': bowlingStyle,
       'age': age,
       'location': location,
+      if (district.isNotEmpty) 'district': district,
+      if (state.isNotEmpty) 'state': state,
+      if (country.isNotEmpty) 'country': country,
       'profileImageUrl': profileImageUrl,
       'instagramUrl': instagramUrl,
       'bio': bio,
@@ -161,6 +183,9 @@ class UserModel {
       'bowlingStyle': bowlingStyle,
       'age': age,
       'location': location,
+      'district': district,
+      'state': state,
+      'country': country,
       'profileImageUrl': profileImageUrl,
       'instagramUrl': instagramUrl,
       'bio': bio,
@@ -186,6 +211,9 @@ class UserModel {
     String? bowlingStyle,
     int? age,
     String? location,
+    String? district,
+    String? state,
+    String? country,
     String? profileImageUrl,
     String? instagramUrl,
     String? bio,
@@ -214,6 +242,9 @@ class UserModel {
       bowlingStyle: bowlingStyle ?? this.bowlingStyle,
       age: age ?? this.age,
       location: location ?? this.location,
+      district: district ?? this.district,
+      state: state ?? this.state,
+      country: country ?? this.country,
       profileImageUrl: profileImageUrl ?? this.profileImageUrl,
       instagramUrl: instagramUrl ?? this.instagramUrl,
       bio: bio ?? this.bio,

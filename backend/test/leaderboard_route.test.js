@@ -2,7 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const leaderboardRouter = require('../routes/leaderboard');
 
-const { combinePlayerStats, rankLeaderboardUsers } = leaderboardRouter._helpers;
+const { combinePlayerStats, rankLeaderboardUsers, resolveLocationHierarchy } = leaderboardRouter._helpers;
 
 test('combinePlayerStats merges tennisBallStats and leatherBallStats accurately', () => {
   const combined = combinePlayerStats({
@@ -62,4 +62,59 @@ test('rankLeaderboardUsers ranks runs, wickets, strikeRate, and economy with qua
   // Cameo (6 balls bowled) is filtered out from Best Eco when >=12-ball bowlers qualify
   const byEco = rankLeaderboardUsers(users, 'economy', 10);
   assert.deepEqual(byEco.map(u => u.uid), ['u2', 'u1']);
+});
+
+test('resolveLocationHierarchy & rankLeaderboardUsers filter by district, state, and country', () => {
+  const players = [
+    {
+      uid: 'u1',
+      name: 'Ravi',
+      location: 'Mahabubnagar, Telangana, India',
+      tennisBallStats: { matches: 3, runs: 220, balls: 140 },
+    },
+    {
+      uid: 'u2',
+      name: 'Kiran',
+      location: 'Hyderabad',
+      tennisBallStats: { matches: 4, runs: 180, balls: 110 },
+    },
+    {
+      uid: 'u3',
+      name: 'Sahil',
+      location: 'Mumbai, Maharashtra, India',
+      tennisBallStats: { matches: 5, runs: 310, balls: 200 },
+    },
+    {
+      uid: 'u4',
+      name: 'Liam',
+      district: 'London',
+      state: 'Greater London',
+      country: 'United Kingdom',
+      tennisBallStats: { matches: 3, runs: 190, balls: 130 },
+    },
+  ];
+
+  assert.deepEqual(resolveLocationHierarchy(players[1]), {
+    district: 'Hyderabad',
+    state: 'Telangana',
+    country: 'India',
+  });
+
+  const districtRanked = rankLeaderboardUsers(players, 'runs', 10, {
+    scope: 'district',
+    region: 'Mahabubnagar',
+  });
+  assert.deepEqual(districtRanked.map(u => u.uid), ['u1']);
+
+  const stateRanked = rankLeaderboardUsers(players, 'runs', 10, {
+    scope: 'state',
+    region: 'Telangana',
+  });
+  assert.deepEqual(stateRanked.map(u => u.uid), ['u1', 'u2']);
+
+  const countryRanked = rankLeaderboardUsers(players, 'runs', 10, {
+    scope: 'country',
+    region: 'India',
+  });
+  assert.deepEqual(countryRanked.map(u => u.uid), ['u3', 'u1', 'u2']);
 });

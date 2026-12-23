@@ -7,6 +7,7 @@ import 'package:provider/provider.dart';
 import '../../../data/services/api_service.dart';
 import '../../../data/services/stats_service.dart';
 import '../../../core/utils/instagram_utils.dart';
+import '../../../core/utils/location_hierarchy.dart';
 import 'followers_list_screen.dart';
 import 'umpire_profile_screen.dart';
 import 'package:firebase_auth/firebase_auth.dart' show FirebaseAuth;
@@ -942,9 +943,20 @@ class _ProfileScreenState extends State<ProfileScreen> {
     setState(() => _isUpdating = true);
     
     try {
+      final locationText = _locationController.text.trim();
+      final locationChanged = locationText != user.location.trim();
+      final resolvedLoc = LocationHierarchy.resolve(
+        location: locationText,
+        district: locationChanged ? '' : user.district,
+        state: locationChanged ? '' : user.state,
+        country: locationChanged ? '' : user.country,
+      );
       final updatedUser = user.copyWith(
         name: _nameController.text.trim(),
-        location: _locationController.text.trim(),
+        location: locationText,
+        district: resolvedLoc.district,
+        state: resolvedLoc.state,
+        country: resolvedLoc.country,
         instagramUrl: _instagramController.text.trim(),
         bio: _bioController.text.trim(),
         age: int.tryParse(_ageController.text.trim()) ?? 0,

@@ -6,6 +6,7 @@ import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/image_utils.dart';
+import '../../../core/utils/location_hierarchy.dart';
 import '../../../data/models/user_model.dart';
 import '../../../data/services/storage_service.dart';
 import '../../providers/auth_provider.dart';
@@ -84,6 +85,9 @@ class _UserOnboardingScreenState extends State<UserOnboardingScreen> {
   bool _isUploadingPhoto = false;
   bool _isSaving = false;
   bool _hasExistingPhone = false;
+  String _selectedDistrict = '';
+  String _selectedState = '';
+  String _selectedCountry = '';
 
   static const List<({String label, IconData icon})> _genders = [
     (label: 'Male', icon: Icons.male_rounded),
@@ -112,6 +116,9 @@ class _UserOnboardingScreenState extends State<UserOnboardingScreen> {
     if (user != null) {
       if (user.name.isNotEmpty) _nameController.text = user.name;
       if (user.location.isNotEmpty) _locationController.text = user.location;
+      _selectedDistrict = user.district;
+      _selectedState = user.state;
+      _selectedCountry = user.country;
       if (user.instagramUrl.isNotEmpty) {
         _instagramController.text = user.instagramUrl;
       }
@@ -344,6 +351,13 @@ class _UserOnboardingScreenState extends State<UserOnboardingScreen> {
     setState(() => _isSaving = true);
     try {
       final age = UserOnboardingScreen.calculateAge(_selectedDate!);
+      final locationText = _locationController.text.trim();
+      final resolvedLoc = LocationHierarchy.resolve(
+        location: locationText,
+        district: _selectedDistrict,
+        state: _selectedState,
+        country: _selectedCountry,
+      );
       final updatedUser = currentUserModel.copyWith(
         name: _nameController.text.trim(),
         phoneNumber: finalPhone,
@@ -353,7 +367,10 @@ class _UserOnboardingScreenState extends State<UserOnboardingScreen> {
         battingStyle: _selectedBattingStyle.toLowerCase(),
         bowlingStyle: _selectedBowlingStyle.toLowerCase(),
         age: age,
-        location: _locationController.text.trim(),
+        location: locationText,
+        district: resolvedLoc.district,
+        state: resolvedLoc.state,
+        country: resolvedLoc.country,
         instagramUrl: _instagramController.text.trim(),
         bio: _bioController.text.trim(),
         profileImageUrl: _profileImageUrl,
@@ -857,6 +874,15 @@ class _UserOnboardingScreenState extends State<UserOnboardingScreen> {
             hint: 'Search your city or home ground',
             controller: _locationController,
             validator: UserOnboardingScreen.validateLocation,
+            onPlaceSelected: (mainText, secondaryText, _, _) {
+              final combined = secondaryText.trim().isEmpty
+                  ? mainText
+                  : '$mainText, $secondaryText';
+              final parsed = LocationHierarchy.resolve(location: combined);
+              _selectedDistrict = parsed.district;
+              _selectedState = parsed.state;
+              _selectedCountry = parsed.country;
+            },
           ),
         ],
       ),
