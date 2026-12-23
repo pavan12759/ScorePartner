@@ -7,7 +7,6 @@ import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
 import 'package:scorepatner/core/theme/app_theme.dart';
 import 'package:scorepatner/data/models/team_model.dart';
-import 'package:scorepatner/data/services/ai_service.dart';
 import 'package:scorepatner/data/services/firebase_data_service.dart';
 import 'package:scorepatner/presentation/providers/auth_provider.dart';
 import 'package:scorepatner/presentation/widgets/player_avatar_widget.dart';
@@ -169,7 +168,7 @@ class TournamentBadgesPostersTab extends StatelessWidget {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           const Text(
-                            'AI PERFORMER POSTER STUDIO',
+                            'PERFORMER POSTER STUDIO',
                             style: TextStyle(
                               color: Color(0xFFFFD166),
                               fontSize: 12,
@@ -179,7 +178,7 @@ class TournamentBadgesPostersTab extends StatelessWidget {
                           ),
                           const SizedBox(height: 2),
                           Text(
-                            'Add any player photo & create a ChatGPT-style award poster',
+                            'Add any player photo & create a custom studio award poster',
                             style: TextStyle(
                               color: Colors.white.withValues(alpha: 0.85),
                               fontSize: 12.5,
@@ -966,13 +965,10 @@ class _PerformerPosterCreatorSheetState
   String _selectedPlayerId = '';
   String? _profilePhotoUrl;
   Uint8List? _addedPhotoBytes;
-  String _addedPhotoMime = 'image/jpeg';
 
   PerformerPosterStyle _selectedStyle = PerformerPosterStyle.magazine;
-  Uint8List? _aiGeneratedBytes;
-  String? _aiModelUsed;
   String? _statusNotice;
-  bool _isGeneratingAi = false;
+  bool _isGeneratingPoster = false;
   bool _isSaving = false;
 
   @override
@@ -1042,16 +1038,10 @@ class _PerformerPosterCreatorSheetState
       );
       if (picked == null) return;
       final bytes = await picked.readAsBytes();
-      final lower = picked.name.toLowerCase();
-      final mime = lower.endsWith('.png')
-          ? 'image/png'
-          : (lower.endsWith('.webp') ? 'image/webp' : 'image/jpeg');
 
       if (!mounted) return;
       setState(() {
         _addedPhotoBytes = bytes;
-        _addedPhotoMime = mime;
-        _aiGeneratedBytes = null;
         _statusNotice = null;
       });
     } catch (e) {
@@ -1063,32 +1053,7 @@ class _PerformerPosterCreatorSheetState
     }
   }
 
-  Future<Uint8List?> _resolveInputPhotoBytes() async {
-    if (_addedPhotoBytes != null && _addedPhotoBytes!.isNotEmpty) {
-      return _addedPhotoBytes;
-    }
-    final url = _profilePhotoUrl?.trim() ?? '';
-    if (url.isEmpty) return null;
-    if (url.startsWith('data:image')) {
-      final commaIdx = url.indexOf(',');
-      if (commaIdx != -1) {
-        try {
-          return base64Decode(url.substring(commaIdx + 1).trim());
-        } catch (_) {}
-      }
-    }
-    if (url.startsWith('http://') || url.startsWith('https://')) {
-      try {
-        final res = await http
-            .get(Uri.parse(url))
-            .timeout(const Duration(seconds: 10));
-        if (res.statusCode == 200) return res.bodyBytes;
-      } catch (_) {}
-    }
-    return null;
-  }
-
-  Future<void> _generateAiPoster() async {
+  Future<void> _generateStudioPoster() async {
     final playerName = _playerNameCtrl.text.trim();
     if (playerName.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -1098,50 +1063,29 @@ class _PerformerPosterCreatorSheetState
     }
 
     setState(() {
-      _isGeneratingAi = true;
+      _isGeneratingPoster = true;
       _statusNotice = null;
     });
 
     try {
-      final inputBytes = await _resolveInputPhotoBytes();
-      final mime = _addedPhotoBytes != null ? _addedPhotoMime : 'image/png';
-      final result = await ScorePartnerAIService.instance.generatePerformerPoster(
-        playerName: playerName,
-        teamName: _teamNameCtrl.text.trim(),
-        tournamentName: widget.tournament.name,
-        location: widget.tournament.location,
-        awardTitle: _selectedAwardTitle,
-        statText: _statTextCtrl.text.trim(),
-        style: _selectedStyle.id,
-        photoBytes: inputBytes,
-        mimeType: mime,
-      );
-
+      final bytes = await capturePosterBoundaryPng(_studioBoundaryKey, pixelRatio: 3.0);
       if (!mounted) return;
       setState(() {
-        _aiGeneratedBytes = result.imageBytes;
-        _aiModelUsed = result.model;
-        _isGeneratingAi = false;
-        _statusNotice = 'AI poster generated in ChatGPT style!';
+        _isGeneratingPoster = false;
+        _statusNotice = bytes != null
+            ? 'Studio poster ready! Save to gallery or share below.'
+            : 'Studio preview ready below!';
       });
-    } catch (e) {
-      // Seamless fallback to local studio render if AI image endpoint is
-      // unconfigured, rate-limited, or offline.
+    } catch (_) {
       if (!mounted) return;
       setState(() {
-        _aiGeneratedBytes = null;
-        _aiModelUsed = null;
-        _isGeneratingAi = false;
-        _statusNotice =
-            'AI image unavailable right now — Instant Studio Poster is ready below!';
+        _isGeneratingPoster = false;
+        _statusNotice = 'Studio preview ready below!';
       });
     }
   }
 
   Future<Uint8List?> _getActivePosterPng() async {
-    if (_aiGeneratedBytes != null && _aiGeneratedBytes!.isNotEmpty) {
-      return _aiGeneratedBytes;
-    }
     return capturePosterBoundaryPng(_studioBoundaryKey, pixelRatio: 3.0);
   }
 
@@ -1231,7 +1175,7 @@ class _PerformerPosterCreatorSheetState
         statText: _statTextCtrl.text.trim(),
         style: _selectedStyle.id,
         imageUrl: '',
-        isAiGenerated: _aiGeneratedBytes != null,
+        isAiGenerated: false,
         createdBy: uid,
         createdAt: DateTime.now(),
       );
@@ -1321,85 +1265,29 @@ class _PerformerPosterCreatorSheetState
 
               const SizedBox(height: 8),
 
-              // 3:4 Live / AI Poster Preview
+              // 3:4 Studio Poster Preview
               Center(
                 child: ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 270),
                   child: Stack(
                     children: [
-                      if (_aiGeneratedBytes != null)
-                        ClipRRect(
-                          borderRadius: BorderRadius.circular(16),
-                          child: AspectRatio(
-                            aspectRatio: 3 / 4,
-                            child: Image.memory(
-                              _aiGeneratedBytes!,
-                              fit: BoxFit.cover,
-                            ),
-                          ),
-                        )
-                      else
-                        RepaintBoundary(
-                          key: _studioBoundaryKey,
-                          child: PerformerPosterArtwork(
-                            playerName: _playerNameCtrl.text,
-                            teamName: _teamNameCtrl.text,
-                            tournamentName: widget.tournament.name,
-                            location: widget.tournament.location,
-                            awardTitle: _selectedAwardTitle,
-                            statText: _statTextCtrl.text,
-                            style: _selectedStyle,
-                            photoBytes: _addedPhotoBytes,
-                            fallbackPhotoUrl: _profilePhotoUrl,
-                            year: widget.tournament.startDate.year,
-                          ),
+                      RepaintBoundary(
+                        key: _studioBoundaryKey,
+                        child: PerformerPosterArtwork(
+                          playerName: _playerNameCtrl.text,
+                          teamName: _teamNameCtrl.text,
+                          tournamentName: widget.tournament.name,
+                          location: widget.tournament.location,
+                          awardTitle: _selectedAwardTitle,
+                          statText: _statTextCtrl.text,
+                          style: _selectedStyle,
+                          photoBytes: _addedPhotoBytes,
+                          fallbackPhotoUrl: _profilePhotoUrl,
+                          year: widget.tournament.startDate.year,
                         ),
+                      ),
 
-                      if (_aiGeneratedBytes != null)
-                        Positioned(
-                          top: 8,
-                          right: 8,
-                          child: GestureDetector(
-                            onTap: () => setState(() {
-                              _aiGeneratedBytes = null;
-                              _aiModelUsed = null;
-                            }),
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 9,
-                                vertical: 4,
-                              ),
-                              decoration: BoxDecoration(
-                                color: Colors.black87,
-                                borderRadius: BorderRadius.circular(20),
-                                border: Border.all(color: const Color(0xFFFFD700)),
-                              ),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  const Icon(
-                                    Icons.auto_awesome,
-                                    size: 12,
-                                    color: Color(0xFFFFD700),
-                                  ),
-                                  const SizedBox(width: 4),
-                                  Text(
-                                    _aiModelUsed?.contains('flash') == true
-                                        ? 'AI • Studio Switch'
-                                        : 'AI • Studio',
-                                    style: const TextStyle(
-                                      color: Colors.white,
-                                      fontSize: 10,
-                                      fontWeight: FontWeight.w700,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ),
-
-                      if (_isGeneratingAi)
+                      if (_isGeneratingPoster)
                         Positioned.fill(
                           child: Container(
                             decoration: BoxDecoration(
@@ -1414,7 +1302,7 @@ class _PerformerPosterCreatorSheetState
                                 ),
                                 SizedBox(height: 12),
                                 Text(
-                                  'Crafting ChatGPT-Style AI Poster...',
+                                  'Rendering Studio Poster...',
                                   textAlign: TextAlign.center,
                                   style: TextStyle(
                                     color: Colors.white,
@@ -1499,7 +1387,6 @@ class _PerformerPosterCreatorSheetState
                     IconButton(
                       onPressed: () => setState(() {
                         _addedPhotoBytes = null;
-                        _aiGeneratedBytes = null;
                       }),
                       icon: const Icon(Icons.delete_outline, color: Colors.red),
                       tooltip: 'Remove custom photo',
@@ -1512,7 +1399,7 @@ class _PerformerPosterCreatorSheetState
                 Padding(
                   padding: const EdgeInsets.only(top: 6),
                   child: Text(
-                    'Tip: Add a gallery/camera photo of the player for the best ChatGPT-style poster.',
+                    'Tip: Add a gallery or camera photo of the player for a sharper studio poster.',
                     style: TextStyle(fontSize: 11, color: th.textSecondary),
                   ),
                 ),
@@ -1545,7 +1432,6 @@ class _PerformerPosterCreatorSheetState
                         onSelected: (_) {
                           setState(() {
                             _selectedStyle = style;
-                            _aiGeneratedBytes = null;
                           });
                         },
                       ),
@@ -1583,7 +1469,6 @@ class _PerformerPosterCreatorSheetState
                           setState(() {
                             _selectedAwardKey = item['key']!;
                             _selectedAwardTitle = item['title']!;
-                            _aiGeneratedBytes = null;
                           });
                         },
                       ),
@@ -1625,7 +1510,6 @@ class _PerformerPosterCreatorSheetState
                               _playerNameCtrl.text = pick.playerName;
                               _teamNameCtrl.text = pick.teamName;
                               _profilePhotoUrl = null;
-                              _aiGeneratedBytes = null;
                             });
                             if (pick.playerId.isNotEmpty) {
                               _loadProfilePhoto(pick.playerId);
@@ -1643,7 +1527,7 @@ class _PerformerPosterCreatorSheetState
               // Text Fields
               TextField(
                 controller: _playerNameCtrl,
-                onChanged: (_) => setState(() => _aiGeneratedBytes = null),
+                onChanged: (_) => setState(() {}),
                 decoration: InputDecoration(
                   labelText: 'Player Name',
                   filled: true,
@@ -1660,7 +1544,7 @@ class _PerformerPosterCreatorSheetState
                   Expanded(
                     child: TextField(
                       controller: _teamNameCtrl,
-                      onChanged: (_) => setState(() => _aiGeneratedBytes = null),
+                      onChanged: (_) => setState(() {}),
                       decoration: InputDecoration(
                         labelText: 'Team Name',
                         filled: true,
@@ -1676,7 +1560,7 @@ class _PerformerPosterCreatorSheetState
                   Expanded(
                     child: TextField(
                       controller: _statTextCtrl,
-                      onChanged: (_) => setState(() => _aiGeneratedBytes = null),
+                      onChanged: (_) => setState(() {}),
                       decoration: InputDecoration(
                         labelText: 'Highlight Stat',
                         hintText: 'e.g. 412 RUNS',
@@ -1694,15 +1578,13 @@ class _PerformerPosterCreatorSheetState
 
               const SizedBox(height: 16),
 
-              // Primary AI Generation Button
+              // Primary Studio Generation Button
               ElevatedButton.icon(
-                onPressed: _isGeneratingAi ? null : _generateAiPoster,
+                onPressed: _isGeneratingPoster ? null : _generateStudioPoster,
                 icon: const Icon(Icons.auto_awesome_rounded),
-                label: Text(
-                  _aiGeneratedBytes == null
-                      ? 'Generate AI Poster (ChatGPT Style)'
-                      : 'Regenerate AI Poster',
-                  style: const TextStyle(fontWeight: FontWeight.w800),
+                label: const Text(
+                  'Create Studio Poster',
+                  style: TextStyle(fontWeight: FontWeight.w800),
                 ),
                 style: ElevatedButton.styleFrom(
                   backgroundColor: AppTheme.primaryOrange,

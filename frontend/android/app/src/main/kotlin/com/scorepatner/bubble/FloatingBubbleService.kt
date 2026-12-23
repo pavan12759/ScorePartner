@@ -6,6 +6,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.ServiceInfo
 import android.graphics.PixelFormat
 import android.net.ConnectivityManager
 import android.net.Network
@@ -19,6 +20,7 @@ import android.provider.Settings
 import android.util.DisplayMetrics
 import android.util.Log
 import android.util.TypedValue
+import android.view.ContextThemeWrapper
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
@@ -27,6 +29,8 @@ import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.ListenerRegistration
 import com.scorepatner.MainActivity
+import java.util.Locale
+import kotlin.math.roundToInt
 
 /**
  * Foreground service that manages the floating live score bubble overlay.
@@ -117,22 +121,50 @@ class FloatingBubbleService : Service() {
         setupNetworkMonitoring()
     }
 
+    private fun startForegroundCompat() {
+        val notification = notificationHelper.buildNotification()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            startForeground(
+                BubbleNotificationHelper.NOTIFICATION_ID,
+                notification,
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+            )
+        } else {
+            startForeground(BubbleNotificationHelper.NOTIFICATION_ID, notification)
+        }
+    }
+
+    private fun stopForegroundCompat() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            stopForeground(STOP_FOREGROUND_REMOVE)
+        } else {
+            @Suppress("DEPRECATION")
+            stopForeground(true)
+        }
+    }
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_STOP -> {
+                stopForegroundCompat()
                 stopSelf()
                 return START_NOT_STICKY
             }
             ACTION_UPDATE_SETTINGS -> {
                 // Reload settings and refresh bubble
                 refreshBubbleAppearance()
-                return START_STICKY
+                return if (isRunning) START_STICKY else START_NOT_STICKY
             }
         }
+
+        // Enter foreground promptly before any early stopSelf() so startForegroundService()
+        // cannot trigger ForegroundServiceDidNotStartInTimeException on Android 8+.
+        startForegroundCompat()
 
         val matchId = intent?.getStringExtra(EXTRA_MATCH_ID)
         if (matchId.isNullOrEmpty()) {
             Log.e(TAG, "No match ID provided")
+            stopForegroundCompat()
             stopSelf()
             return START_NOT_STICKY
         }
@@ -140,23 +172,17 @@ class FloatingBubbleService : Service() {
         // Check overlay permission
         if (!Settings.canDrawOverlays(this)) {
             Log.e(TAG, "Overlay permission not granted")
+            stopForegroundCompat()
             stopSelf()
             return START_NOT_STICKY
-        }
-
-        // Start foreground with notification
-        val notification = notificationHelper.buildNotification()
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            startForeground(BubbleNotificationHelper.NOTIFICATION_ID, notification, android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
-        } else {
-            startForeground(BubbleNotificationHelper.NOTIFICATION_ID, notification)
         }
 
         isRunning = true
         currentMatchId = matchId
         settings.pinnedMatchId = matchId
 
-        // Create bubble overlay
+        // Recreate bubble overlay safely without leaking any prior view
+        removeBubbleViews()
         createBubbleView()
 
         // Start listening to Firestore
@@ -168,6 +194,8 @@ class FloatingBubbleService : Service() {
 
     override fun onDestroy() {
         Log.d(TAG, "Service destroyed")
+
+        handler.removeCallbacksAndMessages(null)
 
         // Remove views
         removeBubbleViews()
@@ -183,9 +211,12 @@ class FloatingBubbleService : Service() {
 
         // Remove network callback
         connectivityCallback?.let {
-            val cm = getSystemService(CONNECTIVITY_SERVICE) as? ConnectivityManager
-            cm?.unregisterNetworkCallback(it)
+            try {
+                val cm = getSystemService(CONNECTIVITY_SERVICE) as? ConnectivityManager
+                cm?.unregisterNetworkCallback(it)
+            } catch (e: Exception) { /* ignore */ }
         }
+        connectivityCallback = null
 
         isRunning = false
         currentMatchId = null
@@ -293,6 +324,7 @@ class FloatingBubbleService : Service() {
 
     private fun expandCard() {
         if (isExpanded) return
+        removeExpandedCard(expandedCard)
 
         val overlayType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
@@ -323,36 +355,47 @@ class FloatingBubbleService : Service() {
             y = by
         }
 
-        expandedCard = ExpandedScoreCardView(this) { collapseCard() }
-        expandedCard?.updateMatchData(lastMatchData)
+        lateinit var card: ExpandedScoreCardView
+        card = ExpandedScoreCardView(this) {
+            removeExpandedCard(card)
+        }
+        expandedCard = card
+        card.updateMatchData(lastMatchData)
 
         try {
-            windowManager.addView(expandedCard, cardParams)
-            expandedCard?.animateIn()
+            windowManager.addView(card, cardParams)
+            card.animateIn()
             isExpanded = true
         } catch (e: Exception) {
+            expandedCard = null
             Log.e(TAG, "Failed to add expanded card", e)
         }
     }
 
     private fun collapseCard() {
+        val card = expandedCard ?: return
         if (!isExpanded) return
-        expandedCard?.dismiss()
-        // The dismiss animation will call onDismiss which removes the view
-        handler.postDelayed({
-            try {
-                expandedCard?.let { windowManager.removeView(it) }
-            } catch (e: Exception) { /* ignore */ }
+        isExpanded = false
+        card.dismiss()
+    }
+
+    private fun removeExpandedCard(card: ExpandedScoreCardView?) {
+        if (card == null) return
+        try {
+            windowManager.removeView(card)
+        } catch (e: Exception) { /* ignore */ }
+        if (expandedCard === card) {
             expandedCard = null
             isExpanded = false
-        }, 250)
+        }
     }
 
     // ── Context Menu (Long Press) ───────────────────────────
 
     private fun showContextMenu(anchor: View) {
         try {
-            val popup = PopupMenu(this, anchor)
+            val themedContext = ContextThemeWrapper(this, android.R.style.Theme_Material_Light)
+            val popup = PopupMenu(themedContext, anchor)
             popup.menu.add(0, 1, 0, "🏏 Open Match")
             popup.menu.add(0, 2, 1, "📌 Unpin Match")
             popup.menu.add(0, 3, 2, "✕ Close Bubble")
@@ -607,7 +650,7 @@ class FloatingBubbleService : Service() {
         expandedCard?.showReconnecting(!isNetworkAvailable)
 
         // Update notification
-        val scoreText = "$battingRuns/$battingWickets (${formatOvers(battingOvers)}) • CRR: ${String.format("%.2f", crr)}"
+        val scoreText = "$battingRuns/$battingWickets (${formatOvers(battingOvers)}) • CRR: ${String.format(Locale.US, "%.2f", crr)}"
         notificationHelper.updateNotification(team1Name, team2Name, scoreText)
 
         // Auto-close on match end
@@ -706,13 +749,13 @@ class FloatingBubbleService : Service() {
 
     private fun oversToTotalBalls(overs: Double): Int {
         val completed = overs.toInt()
-        val balls = ((overs - completed) * 10).toInt()
+        val balls = ((overs - completed) * 10).roundToInt()
         return (completed * 6) + balls
     }
 
     private fun formatOvers(overs: Double): String {
         val completed = overs.toInt()
-        val balls = ((overs - completed) * 10).toInt()
+        val balls = ((overs - completed) * 10).roundToInt()
         return if (balls > 0) "$completed.$balls" else "$completed.0"
     }
 

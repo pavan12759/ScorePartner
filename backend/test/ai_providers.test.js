@@ -1,12 +1,8 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
 const { getGroqService, getOpenRouterService, getNvidiaService, getZhipuService } = require('../services/ai/openAICompatService');
-const {
-  getGeminiService,
-  GeminiAIService,
-  buildPerformerPosterPrompt,
-  stripBase64DataUrl,
-} = require('../services/ai/geminiService');
 const { routeRequest } = require('../services/ai/aiRouter');
 const { checkUsageLimit } = require('../services/ai/usageLimit');
 
@@ -133,7 +129,6 @@ test('aiRouter routes to groq and falls back to openrouter when groq fails upstr
     process.env.OPENROUTER_API_KEY = 'sk-or-test-key';
     delete process.env.NVIDIA_API_KEY;
     delete process.env.ZHIPU_API_KEY;
-    delete process.env.GEMINI_API_KEY;
     process.env.AI_FREE_DAILY_LIMIT = '50';
 
     const res = await routeRequest('Explain powerplay batting tactics in T20', [], 'test_user_router_or');
@@ -170,7 +165,6 @@ test('aiRouter disconnects Gemini from AI chat even when AI_PROVIDER=gemini', as
 
   try {
     process.env.AI_PROVIDER = 'gemini';
-    process.env.GEMINI_API_KEY = 'test-gemini-key';
     process.env.GROQ_API_KEY = 'gsk_test_key';
     delete process.env.NVIDIA_API_KEY;
     delete process.env.ZHIPU_API_KEY;
@@ -335,44 +329,16 @@ test('GET /api/ai/news route invokes getNews without ReferenceError', async () =
   }
 });
 
-test('GeminiAIService falls back to gemini-3.5-flash-lite when configured model hits 429', async () => {
-  const originalEnv = { ...process.env };
-  const calledModels = [];
+test('Gemini SDK and service files are completely removed from backend', () => {
+  const backendRoot = path.join(__dirname, '..');
+  const pkg = JSON.parse(fs.readFileSync(path.join(backendRoot, 'package.json'), 'utf8'));
+  assert.equal(pkg.dependencies['@google/genai'], undefined);
+  assert.equal(fs.existsSync(path.join(backendRoot, 'services', 'ai', 'geminiService.js')), false);
+  assert.equal(fs.existsSync(path.join(backendRoot, 'services', 'ai-service.js')), false);
 
-  try {
-    process.env.GEMINI_API_KEY = 'test-gemini-key';
-    process.env.GEMINI_MODEL = 'gemini-3.6-flash';
-    process.env.AI_FREE_DAILY_LIMIT = '50';
-
-    const gemini = new GeminiAIService();
-    gemini.client = {
-      models: {
-        async generateContent({ model }) {
-          calledModels.push(model);
-          if (model === 'gemini-3.6-flash') {
-            const err = new Error('429 RESOURCE_EXHAUSTED quota exceeded');
-            err.status = 429;
-            throw err;
-          }
-          return {
-            candidates: [{ content: { parts: [{ text: 'Answered by lite fallback.' }] } }],
-          };
-        },
-      },
-    };
-
-    const res = await gemini.chat(
-      [{ role: 'user', content: 'Explain NRR briefly' }],
-      [],
-      'System',
-      'test_gemini_model_fallback'
-    );
-    assert.equal(res.text, 'Answered by lite fallback.');
-    assert.equal(res._model, 'gemini-3.5-flash-lite');
-    assert.deepEqual(calledModels, ['gemini-3.6-flash', 'gemini-3.5-flash-lite']);
-  } finally {
-    process.env = originalEnv;
-  }
+  const aiRouteSource = fs.readFileSync(path.join(backendRoot, 'routes', 'ai.js'), 'utf8');
+  assert.doesNotMatch(aiRouteSource, /gemini/i);
+  assert.doesNotMatch(aiRouteSource, /@google\/genai/);
 });
 
 test('newsService filters [Removed] entries, cleans content, and falls back to cricket RSS on NewsAPI error', async () => {
@@ -443,78 +409,25 @@ test('newsService filters [Removed] entries, cleans content, and falls back to c
   }
 });
 
-test('GeminiAIService.generatePerformerPoster strips data URL, retries on 404/429, and returns generated image', async () => {
-  const originalKey = process.env.GEMINI_API_KEY;
-  const originalImageModel = process.env.GEMINI_IMAGE_MODEL;
-  delete process.env.GEMINI_API_KEY;
-  delete process.env.GEMINI_IMAGE_MODEL;
+test('POST /api/ai/generate-poster returns 410 cleanly without Gemini', async () => {
+  const aiRouter = require('../routes/ai');
+  const layer = aiRouter.stack.find(
+    (l) => l.route && l.route.path === '/generate-poster' && l.route.methods.post
+  );
+  assert.ok(layer, 'Expected /generate-poster route handler');
 
-  try {
-    assert.equal(stripBase64DataUrl('data:image/jpeg;base64,ABC123 '), 'ABC123');
-    const prompt = buildPerformerPosterPrompt({
-      playerName: 'Virat Kohli',
-      teamName: 'Royal Challengers',
-      tournamentName: 'Champions Cup',
-      location: 'Bengaluru',
-      awardTitle: 'ORANGE CAP',
-      statText: '512 RUNS',
-      style: 'collectible_3d',
-      hasPhoto: true,
-    });
-    assert.match(prompt, /Virat Kohli/);
-    assert.match(prompt, /ORANGE CAP/);
-    assert.match(prompt, /512 RUNS/);
-
-    const attemptedModels = [];
-    let sentParts = null;
-    const service = new GeminiAIService();
-    service.client = {
-      models: {
-        generateContent: async ({ model, contents, config }) => {
-          attemptedModels.push(model);
-          sentParts = contents[0].parts;
-          assert.deepEqual(config.responseModalities, ['TEXT', 'IMAGE']);
-          if (model === 'gemini-2.5-flash-image') {
-            const err = new Error('429 RESOURCE_EXHAUSTED quota');
-            err.status = 429;
-            throw err;
-          }
-          return {
-            candidates: [{
-              content: {
-                parts: [
-                  { text: 'Poster ready' },
-                  { inlineData: { data: 'POSTER_PNG_BASE64', mimeType: 'image/png' } },
-                ],
-              },
-            }],
-          };
-        },
-      },
-    };
-
-    const result = await service.generatePerformerPoster({
-      playerName: 'Virat Kohli',
-      teamName: 'Royal Challengers',
-      tournamentName: 'Champions Cup',
-      awardTitle: 'ORANGE CAP',
-      statText: '512 RUNS',
-      style: 'collectible_3d',
-      imageBase64: 'data:image/png;base64,RAW_PHOTO_B64',
-      mimeType: 'image/png',
-    }, 'poster_test_user');
-
-    assert.deepEqual(attemptedModels, ['gemini-2.5-flash-image', 'gemini-3-pro-image-preview']);
-    assert.equal(sentParts[1].inlineData.data, 'RAW_PHOTO_B64');
-    assert.equal(result.imageBase64, 'POSTER_PNG_BASE64');
-    assert.equal(result.mimeType, 'image/png');
-    assert.equal(result.model, 'gemini-3-pro-image-preview');
-  } finally {
-    if (originalKey === undefined) delete process.env.GEMINI_API_KEY;
-    else process.env.GEMINI_API_KEY = originalKey;
-    if (originalImageModel === undefined) delete process.env.GEMINI_IMAGE_MODEL;
-    else process.env.GEMINI_IMAGE_MODEL = originalImageModel;
-  }
+  const handler = layer.route.stack[layer.route.stack.length - 1].handle;
+  let statusCode = null;
+  let jsonBody = null;
+  await handler(
+    { body: { playerName: 'Virat Kohli' }, user: { uid: 'u1' } },
+    {
+      status(code) { statusCode = code; return this; },
+      json(body) { jsonBody = body; return this; },
+    }
+  );
+  assert.equal(statusCode, 410);
+  assert.match(jsonBody.error, /Instant Studio Poster/i);
 });
 
 test('classifyIntent sends general non-cricket questions to COMPLEX_AI without DB/RAG hijacking', () => {

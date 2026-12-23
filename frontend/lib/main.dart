@@ -15,6 +15,7 @@ import 'presentation/screens/main/main_navigation.dart';
 import 'data/services/notification_service.dart';
 import 'data/services/api_service.dart';
 import 'data/services/firebase_data_service.dart';
+import 'data/services/floating_bubble_channel.dart';
 import 'presentation/screens/tournament/tournament_details_screen.dart';
 import 'presentation/screens/matches/match_detail_screen.dart';
 import 'presentation/providers/theme_provider.dart';
@@ -72,6 +73,40 @@ class _ScorePartnerAppState extends State<ScorePartnerApp> {
     });
     _initNotifications();
     _initDeepLinks();
+    _initBubbleNavigation();
+  }
+
+  void _initBubbleNavigation() {
+    if (kIsWeb) return;
+    FloatingBubbleChannel.instance.onOpenMatch = _openMatchFromBubble;
+    unawaited(
+      FloatingBubbleChannel.instance.consumePendingBubbleMatchId().then((id) {
+        if (id != null && id.isNotEmpty) {
+          _openMatchFromBubble(id);
+        }
+      }),
+    );
+  }
+
+  void _pushScreen(Widget screen) {
+    if (!mounted) return;
+    final nav = _navigatorKey.currentState;
+    if (nav != null) {
+      nav.push(MaterialPageRoute(builder: (_) => screen));
+    } else {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          _navigatorKey.currentState?.push(
+            MaterialPageRoute(builder: (_) => screen),
+          );
+        }
+      });
+    }
+  }
+
+  void _openMatchFromBubble(String matchId) {
+    if (!mounted || matchId.isEmpty) return;
+    _pushScreen(MatchDetailScreen(matchId: matchId));
   }
 
   @override
@@ -142,20 +177,7 @@ class _ScorePartnerAppState extends State<ScorePartnerApp> {
 
     final target = parseDeepLinkUri(uri);
     if (target == null || !mounted) return;
-    final screen = _buildDeepLinkScreen(target);
-
-    final nav = _navigatorKey.currentState;
-    if (nav != null) {
-      nav.push(MaterialPageRoute(builder: (_) => screen));
-    } else {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) {
-          _navigatorKey.currentState?.push(
-            MaterialPageRoute(builder: (_) => screen),
-          );
-        }
-      });
-    }
+    _pushScreen(_buildDeepLinkScreen(target));
   }
 
   Widget _buildRootHome() {

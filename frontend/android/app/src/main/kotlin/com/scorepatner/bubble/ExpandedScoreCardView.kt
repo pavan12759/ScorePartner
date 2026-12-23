@@ -10,6 +10,8 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.view.animation.AccelerateDecelerateInterpolator
+import java.util.Locale
+import kotlin.math.roundToInt
 
 /**
  * Horizontal floating card that shows detailed live score info.
@@ -41,6 +43,8 @@ class ExpandedScoreCardView(
 
     // Card container
     private val cardContainer: LinearLayout
+    private var isDismissed = false
+    private val autoDismissRunnable = Runnable { dismiss() }
 
     // Colors
     private val primaryOrange = Color.parseColor("#FF8D48")
@@ -56,7 +60,7 @@ class ExpandedScoreCardView(
         clipToPadding = false
 
         // Auto-dismiss after 15 seconds
-        postDelayed({ dismiss() }, 15000)
+        postDelayed(autoDismissRunnable, 15000)
 
         // Card container with glassmorphism styling
         cardContainer = LinearLayout(context).apply {
@@ -221,9 +225,9 @@ class ExpandedScoreCardView(
         tvTeam2Score.paint.isFakeBoldText = !isTeam1Batting
 
         if (targetInfo.isNotEmpty()) {
-            tvStats.text = "CRR: ${String.format("%.2f", crr)}  •  $targetInfo"
+            tvStats.text = "CRR: ${String.format(Locale.US, "%.2f", crr)}  •  $targetInfo"
         } else {
-            tvStats.text = "CRR: ${String.format("%.2f", crr)}"
+            tvStats.text = "CRR: ${String.format(Locale.US, "%.2f", crr)}"
         }
 
         tvBatter1.text = "🏏 $batter1*"
@@ -284,6 +288,9 @@ class ExpandedScoreCardView(
     }
 
     fun dismiss() {
+        if (isDismissed) return
+        isDismissed = true
+        removeCallbacks(autoDismissRunnable)
         animate()
             .alpha(0f)
             .scaleX(0.5f)
@@ -292,6 +299,12 @@ class ExpandedScoreCardView(
             .setInterpolator(AccelerateDecelerateInterpolator())
             .withEndAction { onDismiss() }
             .start()
+    }
+
+    override fun onDetachedFromWindow() {
+        removeCallbacks(autoDismissRunnable)
+        animate().cancel()
+        super.onDetachedFromWindow()
     }
 
     // ── Helper methods ──────────────────────────────────────
@@ -363,7 +376,7 @@ class ExpandedScoreCardView(
 
     private fun formatOvers(overs: Double): String {
         val completed = overs.toInt()
-        val balls = ((overs - completed) * 10).toInt()
+        val balls = ((overs - completed) * 10).roundToInt()
         return if (balls > 0) "$completed.$balls" else "$completed.0"
     }
 

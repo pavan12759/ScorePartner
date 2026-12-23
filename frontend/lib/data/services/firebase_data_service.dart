@@ -4305,15 +4305,41 @@ class FirebaseDataService {
     }
   }
 
+  Future<TournamentJoinRequestModel?> _findMyPendingRequestForTournament({
+    required String requesterUid,
+    required String teamId,
+    required String tournamentId,
+  }) async {
+    final snapshot = await _db
+        .collection(tournamentJoinRequestsCollection)
+        .where('requestedByUserId', isEqualTo: requesterUid)
+        .get();
+
+    for (final doc in snapshot.docs) {
+      final data = doc.data();
+      if (data['tournamentId'] == tournamentId &&
+          data['teamId'] == teamId &&
+          data['status'] == TournamentJoinRequestStatus.pending.name) {
+        return TournamentJoinRequestModel.fromMap(data, doc.id);
+      }
+    }
+    return null;
+  }
+
   Future<String?> createTournamentJoinRequest(TournamentJoinRequestModel request) async {
     try {
+      final authUid = FirebaseAuth.instance.currentUser?.uid;
+      if (authUid == null || authUid.isEmpty) {
+        return 'Your session expired. Please login again.';
+      }
+
       // 1. Check if tournament exists and has slots
       final tournamentDoc = await _db.collection(tournamentsCollection).doc(request.tournamentId).get();
       if (!tournamentDoc.exists) return 'Tournament not found';
       
       final tData = tournamentDoc.data()!;
       final registeredTeams = List<String>.from(tData['registeredTeamIds'] ?? []);
-      final maxTeams = tData['maxTeams'] ?? 8;
+      final maxTeams = (tData['maxTeams'] as num?)?.toInt() ?? 8;
       
       if (registeredTeams.length >= maxTeams) {
         return 'Tournament is full';
@@ -4323,20 +4349,25 @@ class FirebaseDataService {
         return 'Team is already registered for this tournament';
       }
 
-      // 2. Check for existing pending request
-      final existingReqs = await _db.collection(tournamentJoinRequestsCollection)
-          .where('tournamentId', isEqualTo: request.tournamentId)
-          .where('teamId', isEqualTo: request.teamId)
-          .where('status', isEqualTo: TournamentJoinRequestStatus.pending.name)
-          .limit(1)
-          .get();
-          
-      if (existingReqs.docs.isNotEmpty) {
+      // 2. Check for existing pending request scoped to the signed-in requester so
+      // Firestore security rules (`request.auth.uid == resource.data.requestedByUserId`)
+      // can authorize the query without requiring a composite index.
+      final existingPending = await _findMyPendingRequestForTournament(
+        requesterUid: authUid,
+        teamId: request.teamId,
+        tournamentId: request.tournamentId,
+      );
+      if (existingPending != null) {
         return 'A request is already pending for this team';
       }
 
-      // 3. Create the request
-      final docRef = await _db.collection(tournamentJoinRequestsCollection).add(request.toMap());
+      // 3. Create the request (ensure requestedByUserId matches FirebaseAuth UID)
+      final normalizedRequest = request.requestedByUserId == authUid
+          ? request
+          : request.copyWith(requestedByUserId: authUid);
+      final docRef = await _db
+          .collection(tournamentJoinRequestsCollection)
+          .add(normalizedRequest.toMap());
 
       // 4. Notify Tournament Organizer and Co-Admins
       final adminRecipients = <String>{
@@ -4352,10 +4383,10 @@ class FirebaseDataService {
             userId: recipientId,
             type: NotificationType.teamJoinRequest,
             title: 'New Tournament Registration Request',
-            body: '${request.teamName} has requested to join ${request.tournamentName}.',
+            body: '${normalizedRequest.teamName} has requested to join ${normalizedRequest.tournamentName}.',
             data: {
-              'tournamentId': request.tournamentId,
-              'teamId': request.teamId,
+              'tournamentId': normalizedRequest.tournamentId,
+              'teamId': normalizedRequest.teamId,
               'requestId': docRef.id,
             },
             createdAt: DateTime.now(),
@@ -4364,6 +4395,12 @@ class FirebaseDataService {
       }
 
       return null; // Success
+    } on FirebaseException catch (e) {
+      debugPrint('❌ Firebase error creating tournament join request [${e.code}]: ${e.message}');
+      if (e.code == 'permission-denied') {
+        return 'Permission denied while submitting request. Please login again.';
+      }
+      return 'An error occurred while submitting the request';
     } catch (e) {
       debugPrint('❌ Error creating tournament join request: $e');
       return 'An error occurred while submitting the request';
@@ -4441,18 +4478,14 @@ class FirebaseDataService {
 
   Future<TournamentJoinRequestModel?> getTeamPendingRequestForTournament(String teamId, String tournamentId) async {
     try {
-      final snapshot = await _db.collection(tournamentJoinRequestsCollection)
-          .where('tournamentId', isEqualTo: tournamentId)
-          .where('teamId', isEqualTo: teamId)
-          .where('status', isEqualTo: TournamentJoinRequestStatus.pending.name)
-          .limit(1)
-          .get();
+      final authUid = FirebaseAuth.instance.currentUser?.uid;
+      if (authUid == null || authUid.isEmpty) return null;
 
-      if (snapshot.docs.isNotEmpty) {
-        final doc = snapshot.docs.first;
-        return TournamentJoinRequestModel.fromMap(doc.data(), doc.id);
-      }
-      return null;
+      return await _findMyPendingRequestForTournament(
+        requesterUid: authUid,
+        teamId: teamId,
+        tournamentId: tournamentId,
+      );
     } catch (e) {
       debugPrint('❌ Error getting team pending request for tournament: $e');
       return null;

@@ -6,7 +6,7 @@
 
 const { db } = require('../../config/firebase');
 
-// ==================== Tool Definitions (for Gemini function calling) ====================
+// ==================== Tool Definitions (for LLM function calling) ====================
 
 const toolDefinitions = [
   {

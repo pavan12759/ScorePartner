@@ -24,10 +24,20 @@ class MainActivity : FlutterActivity() {
     }
 
     private var pendingResult: MethodChannel.Result? = null
+    private var pendingBubbleMatchId: String? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         createNotificationAlertChannel()
+        captureBubbleMatchIntent(intent)
+    }
+
+    private fun captureBubbleMatchIntent(intent: Intent?) {
+        val matchId = intent?.getStringExtra("matchId")
+        val route = intent?.getStringExtra("route")
+        if (!matchId.isNullOrEmpty() && !route.isNullOrEmpty()) {
+            pendingBubbleMatchId = matchId
+        }
     }
 
     private fun createNotificationAlertChannel() {
@@ -78,19 +88,24 @@ class MainActivity : FlutterActivity() {
                         val intent = Intent(this, FloatingBubbleService::class.java).apply {
                             putExtra(FloatingBubbleService.EXTRA_MATCH_ID, matchId)
                         }
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                            startForegroundService(intent)
-                        } else {
-                            startService(intent)
+                        try {
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                                startForegroundService(intent)
+                            } else {
+                                startService(intent)
+                            }
+                            result.success(true)
+                        } catch (e: Exception) {
+                            result.error("SERVICE_START_FAILED", e.message, null)
                         }
-                        result.success(true)
                     }
 
                     "stopBubble" -> {
-                        val intent = Intent(this, FloatingBubbleService::class.java).apply {
-                            action = FloatingBubbleService.ACTION_STOP
+                        try {
+                            stopService(Intent(this, FloatingBubbleService::class.java))
+                        } catch (_: Exception) {
+                            // Ignore if service is not running
                         }
-                        startService(intent)
                         result.success(true)
                     }
 
@@ -102,6 +117,12 @@ class MainActivity : FlutterActivity() {
                         result.success(FloatingBubbleService.currentMatchId)
                     }
 
+                    "consumePendingBubbleMatchId" -> {
+                        val matchId = pendingBubbleMatchId
+                        pendingBubbleMatchId = null
+                        result.success(matchId)
+                    }
+
                     "checkOverlayPermission" -> {
                         result.success(Settings.canDrawOverlays(this))
                     }
@@ -111,6 +132,7 @@ class MainActivity : FlutterActivity() {
                             result.success(true)
                             return@setMethodCallHandler
                         }
+                        pendingResult?.success(false)
                         pendingResult = result
                         val intent = Intent(
                             Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
@@ -130,7 +152,11 @@ class MainActivity : FlutterActivity() {
                             val intent = Intent(this, FloatingBubbleService::class.java).apply {
                                 action = FloatingBubbleService.ACTION_UPDATE_SETTINGS
                             }
-                            startService(intent)
+                            try {
+                                startService(intent)
+                            } catch (_: Exception) {
+                                // Settings are saved in SharedPreferences and will apply on next start
+                            }
                         }
                         result.success(true)
                     }
@@ -157,15 +183,18 @@ class MainActivity : FlutterActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        setIntent(intent)
         // Handle deep link from bubble double-tap
         val matchId = intent.getStringExtra("matchId")
         val route = intent.getStringExtra("route")
-        if (matchId != null && route != null) {
-            // Forward to Flutter via MethodChannel
-            flutterEngine?.dartExecutor?.binaryMessenger?.let { messenger ->
+        if (!matchId.isNullOrEmpty() && !route.isNullOrEmpty()) {
+            val messenger = flutterEngine?.dartExecutor?.binaryMessenger
+            if (messenger != null) {
                 MethodChannel(messenger, CHANNEL).invokeMethod(
                     "openMatch", mapOf("matchId" to matchId)
                 )
+            } else {
+                pendingBubbleMatchId = matchId
             }
         }
     }

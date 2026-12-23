@@ -78,6 +78,16 @@ class FloatingBubbleChannel {
     }
   }
 
+  /// Consume any match ID that launched the app from the floating bubble.
+  Future<String?> consumePendingBubbleMatchId() async {
+    try {
+      return await _channel.invokeMethod<String?>('consumePendingBubbleMatchId');
+    } catch (e) {
+      debugPrint('❌ FloatingBubble consumePendingBubbleMatchId error: $e');
+      return null;
+    }
+  }
+
   /// Check if overlay permission is granted.
   Future<bool> checkOverlayPermission() async {
     try {

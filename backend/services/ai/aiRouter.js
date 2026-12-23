@@ -1,6 +1,6 @@
 /**
  * Smart AI Router for ScorePartner.
- * Intercepts AI requests, classifies intent, and routes to local, DB, RAG, or Gemini endpoints.
+ * Intercepts AI requests, classifies intent, and routes to local, DB, RAG, or LLM endpoints.
  */
 
 const { classifyIntent } = require('./intentClassifier');
