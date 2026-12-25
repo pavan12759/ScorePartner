@@ -143,11 +143,13 @@ UmpireCareerSummary computeUmpireCareerSummary({
 class UmpireProfileScreen extends StatefulWidget {
   final MatchUmpire umpire;
   final UserModel? initialUser;
+  final List<MatchModel>? initialMatches;
 
   const UmpireProfileScreen({
     super.key,
     required this.umpire,
     this.initialUser,
+    this.initialMatches,
   });
 
   @override
@@ -163,7 +165,15 @@ class _UmpireProfileScreenState extends State<UmpireProfileScreen> {
   void initState() {
     super.initState();
     _user = widget.initialUser;
-    _loadUmpireProfile();
+    if (widget.initialMatches != null) {
+      _summary = computeUmpireCareerSummary(
+        umpire: widget.umpire,
+        matches: widget.initialMatches!,
+      );
+      _isLoading = false;
+    } else {
+      _loadUmpireProfile();
+    }
   }
 
   Future<void> _loadUmpireProfile() async {

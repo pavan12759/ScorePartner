@@ -444,7 +444,7 @@ class _LeaderboardScreenState extends State<LeaderboardScreen>
   String _headerSubtitle(UserModel? currentUser) {
     final activeExplicit = _selectedRegions[_selectedScope];
     if (_selectedScope == LeaderboardScope.global) {
-      return 'Global Rankings • District → State → Country';
+      return 'Global Rankings • District · State · Country';
     }
     if (activeExplicit != null && activeExplicit.isNotEmpty) {
       return '${_selectedScope.label} • $activeExplicit';

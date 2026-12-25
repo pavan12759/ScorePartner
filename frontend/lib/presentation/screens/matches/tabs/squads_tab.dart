@@ -124,13 +124,26 @@ List<PlayerInfo> buildMatchTeamSquad({
     }
   }
 
+  final captainId = (isTeam1 ? match.team1CaptainId : match.team2CaptainId) ?? '';
+  final vcId = (isTeam1 ? match.team1VCId : match.team2VCId) ?? '';
+
   // 2. Match participants (batters & bowlers from current + main + Test innings)
   void addFromTeamScore(TeamScore score) {
     for (final b in score.batters) {
-      addOrMerge(id: b.playerId, name: b.playerName);
+      addOrMerge(
+        id: b.playerId,
+        name: b.playerName,
+        isCaptain: captainId.isNotEmpty && b.playerId == captainId,
+        isViceCaptain: vcId.isNotEmpty && b.playerId == vcId,
+      );
     }
     for (final bw in score.bowlers) {
-      addOrMerge(id: bw.playerId, name: bw.playerName);
+      addOrMerge(
+        id: bw.playerId,
+        name: bw.playerName,
+        isCaptain: captainId.isNotEmpty && bw.playerId == captainId,
+        isViceCaptain: vcId.isNotEmpty && bw.playerId == vcId,
+      );
     }
   }
 
@@ -191,11 +204,12 @@ class _SquadsTabState extends State<SquadsTab> {
   }
 
   Future<void> _fetchTeams() async {
-    final service = FirebaseDataService.instance;
+    FirebaseDataService? service;
     TeamModel? team1;
     TeamModel? team2;
 
     try {
+      service = FirebaseDataService.instance;
       final fetched = await Future.wait([
         widget.match.team1Id.isNotEmpty
             ? service.getTeamById(widget.match.team1Id)
@@ -207,7 +221,7 @@ class _SquadsTabState extends State<SquadsTab> {
       team1 = fetched[0];
       team2 = fetched[1];
     } catch (_) {
-      // Fallback to match score players below if team fetch fails
+      // Fallback to match score players below if team fetch or Firebase fails
     }
 
     final squad1 = buildMatchTeamSquad(
@@ -230,18 +244,25 @@ class _SquadsTabState extends State<SquadsTab> {
           !p.id.startsWith('p_') &&
           !p.id.startsWith('manual_') &&
           !p.id.startsWith('player_')) {
-        lookupIds.add(p.id);
+        final cached = PlayerAvatarWidget.getCachedPhoto(p.id);
+        if (cached != null && cached.isNotEmpty) {
+          photos[p.id] = cached;
+        } else {
+          lookupIds.add(p.id);
+        }
       }
     }
 
-    await Future.wait(lookupIds.map((id) async {
-      try {
-        final user = await service.findUserByAnyId(id);
-        if (user != null && user.profileImageUrl.isNotEmpty) {
-          photos[id] = user.profileImageUrl;
-        }
-      } catch (_) {}
-    }));
+    if (service != null && lookupIds.isNotEmpty) {
+      await Future.wait(lookupIds.map((id) async {
+        try {
+          final user = await service!.findUserByAnyId(id);
+          if (user != null && user.profileImageUrl.isNotEmpty) {
+            photos[id] = user.profileImageUrl;
+          }
+        } catch (_) {}
+      }));
+    }
 
     if (mounted) {
       setState(() {

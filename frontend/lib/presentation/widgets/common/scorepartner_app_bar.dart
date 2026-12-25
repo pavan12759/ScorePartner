@@ -280,8 +280,11 @@ class ScorePartnerAppBar extends StatelessWidget implements PreferredSizeWidget 
               )
             : null);
 
+    final appFont = Theme.of(context).appBarTheme.titleTextStyle?.fontFamily ??
+        Theme.of(context).textTheme.titleLarge?.fontFamily;
+
     return AppBar(
-      title: title ?? _buildDefaultTitle(),
+      title: title ?? _buildDefaultTitle(appFont),
       centerTitle: centerTitle,
       toolbarHeight: toolbarHeight,
       leadingWidth: resolvedLeading != null ? 54 : null,
@@ -299,7 +302,8 @@ class ScorePartnerAppBar extends StatelessWidget implements PreferredSizeWidget 
       iconTheme: ScorePartnerHeaderPalette.whiteIconTheme,
       actionsIconTheme: ScorePartnerHeaderPalette.whiteIconTheme,
       systemOverlayStyle: SystemUiOverlayStyle.light,
-      titleTextStyle: const TextStyle(
+      titleTextStyle: TextStyle(
+        fontFamily: appFont,
         color: Colors.white,
         fontSize: 19,
         fontWeight: FontWeight.w800,
@@ -314,13 +318,14 @@ class ScorePartnerAppBar extends StatelessWidget implements PreferredSizeWidget 
     );
   }
 
-  Widget _buildDefaultTitle() {
+  Widget _buildDefaultTitle(String? appFont) {
     if (subtitle == null || subtitle!.isEmpty) {
       return Text(
         titleText!,
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
-        style: const TextStyle(
+        style: TextStyle(
+          fontFamily: appFont,
           color: Colors.white,
           fontSize: 19,
           fontWeight: FontWeight.w800,
@@ -338,7 +343,8 @@ class ScorePartnerAppBar extends StatelessWidget implements PreferredSizeWidget 
           titleText!,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
-          style: const TextStyle(
+          style: TextStyle(
+            fontFamily: appFont,
             color: Colors.white,
             fontSize: 18,
             fontWeight: FontWeight.w800,
@@ -350,6 +356,7 @@ class ScorePartnerAppBar extends StatelessWidget implements PreferredSizeWidget 
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
           style: TextStyle(
+            fontFamily: appFont,
             color: Colors.white.withValues(alpha: 0.88),
             fontSize: 12,
             fontWeight: FontWeight.w500,
