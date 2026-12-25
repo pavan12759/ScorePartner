@@ -15,6 +15,7 @@ import '../../matches/match_highlights_generator_screen.dart';
 import '../../../widgets/dialogs/super_over_tie_dialog.dart';
 import '../poster/match_summary_poster_screen.dart';
 import '../match_summary_screen.dart';
+import 'scoring_theme.dart';
 
 
 class MatchScoringTab extends StatefulWidget {
@@ -27,6 +28,8 @@ class MatchScoringTab extends StatefulWidget {
 }
 
 class _MatchScoringTabState extends State<MatchScoringTab> {
+  ScoringTheme get _scoringTheme => ScoringThemeController.instance.current;
+
   bool _hasCheckedInitialization = false;
   int _lastCompletedOver = -1;
   bool _inningsEndDialogShown = false;
@@ -158,62 +161,68 @@ class _MatchScoringTabState extends State<MatchScoringTab> {
         .where((b) => b.overNumber == match.currentOver)
         .toList();
 
-    return SingleChildScrollView(
-      child: Column(
-        children: [
-          // Score Card Area with Options Button
-          Stack(
-            alignment: Alignment.topRight,
+    return ListenableBuilder(
+      listenable: ScoringThemeController.instance,
+      builder: (context, _) {
+        final st = _scoringTheme;
+        return SingleChildScrollView(
+          child: Column(
             children: [
-              _buildScoreHeader(match, battingTeamName, bowlingTeamName, score),
-              Padding(
-                padding: EdgeInsets.all(8.0.w),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    IconButton(
-                      icon: Icon(Icons.swap_horiz, color: Colors.white70),
-                      tooltip: 'Swap Strike',
-                      onPressed: () {
-                        context.read<ScoringProvider>().swapStrike();
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(content: Text('Strike swapped'), duration: Duration(seconds: 1)),
-                        );
-                      },
+              // Score Card Area with Options Button
+              Stack(
+                alignment: Alignment.topRight,
+                children: [
+                  _buildScoreHeader(match, battingTeamName, bowlingTeamName, score),
+                  Padding(
+                    padding: EdgeInsets.all(8.0.w),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        IconButton(
+                          icon: Icon(Icons.swap_horiz, color: st.headerTextSecondary),
+                          tooltip: 'Swap Strike',
+                          onPressed: () {
+                            context.read<ScoringProvider>().swapStrike();
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(content: Text('Strike swapped'), duration: Duration(seconds: 1)),
+                            );
+                          },
+                        ),
+                        IconButton(
+                          icon: Icon(Icons.more_vert, color: st.headerTextSecondary),
+                          onPressed: () => _showMoreOptions(context, matchService),
+                        ),
+                      ],
                     ),
-                    IconButton(
-                      icon: Icon(Icons.more_vert, color: Colors.white70),
-                      onPressed: () => _showMoreOptions(context, matchService),
-                    ),
-                  ],
-                ),
+                  ),
+                ],
+              ),
+
+              if (match.matchFormat == 'Test' && match.status != 'completed')
+                _buildTestScorerControlStrip(context, match),
+              
+              // Current Players Section
+              _buildPlayersSection(context, match, striker, nonStriker, currentBowler, score, bowlingScore, thisOverBalls),
+
+              SizedBox(height: 12.h),
+
+              // Scoring Keypad
+              Consumer<ScoringProvider>(
+                builder: (context, provider, _) {
+                  if (provider.isLoading) {
+                    return Center(child: Padding(
+                      padding: EdgeInsets.all(32.0.w),
+                      child: const CircularProgressIndicator(),
+                    ));
+                  }
+                  
+                  return _buildScoringKeypad(context, provider, match, score, bowlingScore);
+                },
               ),
             ],
           ),
-
-          if (match.matchFormat == 'Test' && match.status != 'completed')
-            _buildTestScorerControlStrip(context, match),
-          
-          // Current Players Section
-          _buildPlayersSection(context, match, striker, nonStriker, currentBowler, score, bowlingScore, thisOverBalls),
-
-          SizedBox(height: 12.h),
-
-          // Scoring Keypad
-          Consumer<ScoringProvider>(
-            builder: (context, provider, _) {
-              if (provider.isLoading) {
-                return Center(child: Padding(
-                  padding: EdgeInsets.all(32.0.w),
-                  child: CircularProgressIndicator(),
-                ));
-              }
-              
-              return _buildScoringKeypad(context, provider, match, score, bowlingScore);
-            },
-          ),
-        ],
-      ),
+        );
+      },
     );
   }
   
@@ -962,6 +971,7 @@ class _MatchScoringTabState extends State<MatchScoringTab> {
 
   Widget _buildScoreHeader(MatchModel match, String battingTeamName, String bowlingTeamName, TeamScore score) {
     final crr = match.currentRunRate;
+    final st = _scoringTheme;
     
     return Padding(
       padding: EdgeInsets.fromLTRB(12, 8, 12, 0),
@@ -976,7 +986,7 @@ class _MatchScoringTabState extends State<MatchScoringTab> {
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
-                color: ThemeHelper.of(context).cardBg,
+                color: st.headerTextPrimary,
                 fontSize: 15.sp,
                 fontWeight: FontWeight.bold,
                 letterSpacing: 0.5,
@@ -989,7 +999,7 @@ class _MatchScoringTabState extends State<MatchScoringTab> {
                 ? TestMatchEngine.daySessionLabel(match).toUpperCase()
                 : match.matchType.toUpperCase(),
             textAlign: TextAlign.center,
-            style: TextStyle(color: Colors.white.withOpacity(0.9), fontSize: 11.sp, fontWeight: FontWeight.w600, letterSpacing: 1),
+            style: TextStyle(color: st.headerTextSecondary, fontSize: 11.sp, fontWeight: FontWeight.w600, letterSpacing: 1),
           ),
           if (match.matchFormat == 'Test') ...[
             SizedBox(height: 4.h),
@@ -998,9 +1008,9 @@ class _MatchScoringTabState extends State<MatchScoringTab> {
               child: Container(
                 padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 3.h),
                 decoration: BoxDecoration(
-                  color: Colors.black38,
+                  color: st.testPillBg,
                   borderRadius: BorderRadius.circular(10.r),
-                  border: Border.all(color: Colors.amberAccent.withOpacity(0.35)),
+                  border: Border.all(color: st.panelAccent.withOpacity(0.45)),
                 ),
                 child: Text(
                   'Day ${match.currentDay} of ${match.maxScheduledDays} • ${TestMatchEngine.computeSituation(match).headline}',
@@ -1016,19 +1026,19 @@ class _MatchScoringTabState extends State<MatchScoringTab> {
             Container(
               padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 4.h),
               decoration: BoxDecoration(
-                color: const Color(0xFF063A2D).withOpacity(0.6),
+                color: st.powerplayBg,
                 borderRadius: BorderRadius.circular(12.r),
-                border: Border.all(color: Colors.green.withOpacity(0.3), width: 1.w),
+                border: Border.all(color: st.powerplayBorder, width: 1.w),
               ),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Icon(Icons.bolt, size: 14.sp, color: Colors.green),
+                  Icon(Icons.bolt, size: 14.sp, color: st.scoreRunsColor),
                   SizedBox(width: 6.w),
                   Text(
                     '${match.currentPowerplay!.name.toUpperCase()} (${match.currentPowerplay!.startOver}-${match.currentPowerplay!.endOver})',
                     style: TextStyle(
-                      color: ThemeHelper.of(context).cardBg,
+                      color: st.powerplayText,
                       fontSize: 11.sp,
                       fontWeight: FontWeight.w600,
                     ),
@@ -1049,10 +1059,11 @@ class _MatchScoringTabState extends State<MatchScoringTab> {
                 margin: EdgeInsets.only(bottom: 12.h),
                 padding: EdgeInsets.fromLTRB(14, 18, 14, 24),
                 decoration: BoxDecoration(
-                  color: ThemeHelper.of(context).cardBg,
+                  color: st.cardBg,
                   borderRadius: BorderRadius.circular(16.r),
+                  border: Border.all(color: st.cardBorder),
                   boxShadow: [
-                    BoxShadow(color: Colors.black.withOpacity(0.1), blurRadius: 8, offset: Offset(0, 4)),
+                    BoxShadow(color: Colors.black.withOpacity(st.isDark ? 0.25 : 0.08), blurRadius: 8, offset: Offset(0, 4)),
                   ],
                 ),
                 child: Row(
@@ -1061,18 +1072,18 @@ class _MatchScoringTabState extends State<MatchScoringTab> {
                     Expanded(
                       child: Column(
                         children: [
-                          Text(battingTeamName, style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14.sp, color: ThemeHelper.of(context).textPrimary)),
+                          Text(battingTeamName, style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14.sp, color: st.cardTextPrimary)),
                           SizedBox(height: 8.h),
                           Row(
                             mainAxisAlignment: MainAxisAlignment.center,
                             crossAxisAlignment: CrossAxisAlignment.baseline,
                             textBaseline: TextBaseline.alphabetic,
                             children: [
-                              Text('${score.runs}', style: TextStyle(color: Colors.green, fontSize: 44.sp, fontWeight: FontWeight.bold, height: 1.1)),
-                              Text('/${score.wickets}${score.isDeclared ? 'd' : ''}', style: TextStyle(color: ThemeHelper.of(context).textPrimary, fontSize: 24.sp, fontWeight: FontWeight.bold)),
+                              Text('${score.runs}', style: TextStyle(color: st.scoreRunsColor, fontSize: 44.sp, fontWeight: FontWeight.bold, height: 1.1)),
+                              Text('/${score.wickets}${score.isDeclared ? 'd' : ''}', style: TextStyle(color: st.cardTextPrimary, fontSize: 24.sp, fontWeight: FontWeight.bold)),
                             ],
                           ),
-                          Text('${score.oversDisplay} Overs', style: TextStyle(color: Colors.green, fontWeight: FontWeight.bold, fontSize: 12.sp)),
+                          Text('${score.oversDisplay} Overs', style: TextStyle(color: st.scoreRunsColor, fontWeight: FontWeight.bold, fontSize: 12.sp)),
                           SizedBox(height: 6.h),
                           if (match.matchFormat == 'Test') ...[
                             Builder(builder: (_) {
@@ -1080,15 +1091,15 @@ class _MatchScoringTabState extends State<MatchScoringTab> {
                                   .where((i) => i.teamKey == match.currentBattingTeam && i.inningsNumber < match.currentInnings)
                                   .toList();
                               if (teamInn.isEmpty) {
-                                return Text('CRR ${crr.toStringAsFixed(2)}', style: TextStyle(color: ThemeHelper.of(context).textSecondary, fontSize: 11.sp, fontWeight: FontWeight.w600));
+                                return Text('CRR ${crr.toStringAsFixed(2)}', style: TextStyle(color: st.cardTextSecondary, fontSize: 11.sp, fontWeight: FontWeight.w600));
                               }
                               return Text(
                                 '1st Inn: ${teamInn.first.scoreWithDeclared}',
-                                style: TextStyle(color: ThemeHelper.of(context).textSecondary, fontSize: 11.sp, fontWeight: FontWeight.w600),
+                                style: TextStyle(color: st.cardTextSecondary, fontSize: 11.sp, fontWeight: FontWeight.w600),
                               );
                             }),
                           ] else
-                            Text('CRR ${crr.toStringAsFixed(2)}', style: TextStyle(color: ThemeHelper.of(context).textSecondary, fontSize: 11.sp, fontWeight: FontWeight.w600)),
+                            Text('CRR ${crr.toStringAsFixed(2)}', style: TextStyle(color: st.cardTextSecondary, fontSize: 11.sp, fontWeight: FontWeight.w600)),
                         ],
                       ),
                     ),
@@ -1098,13 +1109,13 @@ class _MatchScoringTabState extends State<MatchScoringTab> {
                       width: 32.w,
                       height: 32.h,
                       decoration: BoxDecoration(
-                        color: ThemeHelper.of(context).cardBg,
+                        color: st.cardBg,
                         shape: BoxShape.circle,
-                        border: Border.all(color: ThemeHelper.of(context).dividerColor, width: 1.w),
-                        boxShadow: [BoxShadow(color: ThemeHelper.of(context).isDark ? Colors.transparent : Colors.black.withOpacity(0.05), blurRadius: 4)],
+                        border: Border.all(color: st.cardDivider, width: 1.w),
+                        boxShadow: [BoxShadow(color: st.isDark ? Colors.transparent : Colors.black.withOpacity(0.05), blurRadius: 4)],
                       ),
                       child: Center(
-                        child: Text('VS', style: TextStyle(fontSize: 10.sp, fontWeight: FontWeight.w800, color: ThemeHelper.of(context).textSecondary)),
+                        child: Text('VS', style: TextStyle(fontSize: 10.sp, fontWeight: FontWeight.w800, color: st.cardTextSecondary)),
                       ),
                     ),
                     
@@ -1112,7 +1123,7 @@ class _MatchScoringTabState extends State<MatchScoringTab> {
                     Expanded(
                       child: Column(
                         children: [
-                          Text(bowlingTeamName, style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14.sp, color: ThemeHelper.of(context).textPrimary)),
+                          Text(bowlingTeamName, style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14.sp, color: st.cardTextPrimary)),
                           SizedBox(height: 8.h),
                           if (match.matchFormat == 'Test') ...[
                             Builder(builder: (_) {
@@ -1122,8 +1133,8 @@ class _MatchScoringTabState extends State<MatchScoringTab> {
                               if (bowlInns.isEmpty) {
                                 return Column(
                                   children: [
-                                    Text('--', style: TextStyle(color: ThemeHelper.of(context).textPrimary, fontSize: 36.sp, fontWeight: FontWeight.bold, height: 1.1, letterSpacing: -1)),
-                                    Text('Yet to bat', style: TextStyle(color: ThemeHelper.of(context).textSecondary, fontSize: 12.sp, fontWeight: FontWeight.w600)),
+                                    Text('--', style: TextStyle(color: st.cardTextPrimary, fontSize: 36.sp, fontWeight: FontWeight.bold, height: 1.1, letterSpacing: -1)),
+                                    Text('Yet to bat', style: TextStyle(color: st.cardTextSecondary, fontSize: 12.sp, fontWeight: FontWeight.w600)),
                                   ],
                                 );
                               }
@@ -1135,36 +1146,36 @@ class _MatchScoringTabState extends State<MatchScoringTab> {
                                     fit: BoxFit.scaleDown,
                                     child: Text(
                                       summary,
-                                      style: TextStyle(color: ThemeHelper.of(context).textPrimary, fontSize: 26.sp, fontWeight: FontWeight.bold, height: 1.2),
+                                      style: TextStyle(color: st.cardTextPrimary, fontSize: 26.sp, fontWeight: FontWeight.bold, height: 1.2),
                                     ),
                                   ),
-                                  Text('${latestBowlInn.score.oversDisplay} Overs', style: TextStyle(color: ThemeHelper.of(context).textSecondary, fontWeight: FontWeight.bold, fontSize: 12.sp)),
+                                  Text('${latestBowlInn.score.oversDisplay} Overs', style: TextStyle(color: st.cardTextSecondary, fontWeight: FontWeight.bold, fontSize: 12.sp)),
                                   SizedBox(height: 6.h),
                                   Text(
                                     'Inn: ${latestBowlInn.score.runs}',
-                                    style: TextStyle(color: ThemeHelper.of(context).textSecondary, fontSize: 11.sp, fontWeight: FontWeight.w600),
+                                    style: TextStyle(color: st.cardTextSecondary, fontSize: 11.sp, fontWeight: FontWeight.w600),
                                   ),
                                 ],
                               );
                             }),
                           ] else if (match.currentInnings == 1) ...[
-                            Text('--', style: TextStyle(color: ThemeHelper.of(context).textPrimary, fontSize: 36.sp, fontWeight: FontWeight.bold, height: 1.1, letterSpacing: -1)),
-                            Text('Yet to bat', style: TextStyle(color: ThemeHelper.of(context).textSecondary, fontSize: 12.sp, fontWeight: FontWeight.w600)),
+                            Text('--', style: TextStyle(color: st.cardTextPrimary, fontSize: 36.sp, fontWeight: FontWeight.bold, height: 1.1, letterSpacing: -1)),
+                            Text('Yet to bat', style: TextStyle(color: st.cardTextSecondary, fontSize: 12.sp, fontWeight: FontWeight.w600)),
                             SizedBox(height: 8.h),
-                            Text('RRR -', style: TextStyle(color: ThemeHelper.of(context).textSecondary, fontSize: 11.sp, fontWeight: FontWeight.w600)),
+                            Text('RRR -', style: TextStyle(color: st.cardTextSecondary, fontSize: 11.sp, fontWeight: FontWeight.w600)),
                           ] else ...[
                             Row(
                               mainAxisAlignment: MainAxisAlignment.center,
                               crossAxisAlignment: CrossAxisAlignment.baseline,
                               textBaseline: TextBaseline.alphabetic,
                               children: [
-                                Text('${match.currentBattingTeam == 'team1' ? match.team2Score.runs : match.team1Score.runs}', style: TextStyle(color: ThemeHelper.of(context).textPrimary, fontSize: 36.sp, fontWeight: FontWeight.bold, height: 1.1)),
-                                Text('/${match.currentBattingTeam == 'team1' ? match.team2Score.wickets : match.team1Score.wickets}', style: TextStyle(color: ThemeHelper.of(context).textPrimary, fontSize: 16.sp, fontWeight: FontWeight.bold)),
+                                Text('${match.currentBattingTeam == 'team1' ? match.team2Score.runs : match.team1Score.runs}', style: TextStyle(color: st.cardTextPrimary, fontSize: 36.sp, fontWeight: FontWeight.bold, height: 1.1)),
+                                Text('/${match.currentBattingTeam == 'team1' ? match.team2Score.wickets : match.team1Score.wickets}', style: TextStyle(color: st.cardTextPrimary, fontSize: 16.sp, fontWeight: FontWeight.bold)),
                               ],
                             ),
-                            Text('${match.currentBattingTeam == 'team1' ? match.team2Score.oversDisplay : match.team1Score.oversDisplay} Overs', style: TextStyle(color: ThemeHelper.of(context).textSecondary, fontWeight: FontWeight.bold, fontSize: 12.sp)),
+                            Text('${match.currentBattingTeam == 'team1' ? match.team2Score.oversDisplay : match.team1Score.oversDisplay} Overs', style: TextStyle(color: st.cardTextSecondary, fontWeight: FontWeight.bold, fontSize: 12.sp)),
                             SizedBox(height: 8.h),
-                            Text('RRR ${match.requiredRunRate.toStringAsFixed(2)}', style: TextStyle(color: ThemeHelper.of(context).textSecondary, fontSize: 11.sp, fontWeight: FontWeight.w600)),
+                            Text('RRR ${match.requiredRunRate.toStringAsFixed(2)}', style: TextStyle(color: st.cardTextSecondary, fontSize: 11.sp, fontWeight: FontWeight.w600)),
                           ],
                         ],
                       ),
@@ -1179,7 +1190,7 @@ class _MatchScoringTabState extends State<MatchScoringTab> {
                 child: Container(
                   padding: EdgeInsets.symmetric(horizontal: 16.w, vertical: 6.h),
                   decoration: BoxDecoration(
-                    color: const Color(0xFF064132),
+                    color: st.inningsBadgeBg,
                     borderRadius: BorderRadius.circular(12.r),
                     boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.15), blurRadius: 4, offset: Offset(0, 2))],
                   ),
@@ -1187,7 +1198,7 @@ class _MatchScoringTabState extends State<MatchScoringTab> {
                     match.matchFormat == 'Test'
                         ? TestMatchEngine.currentInningsLabel(match).toUpperCase()
                         : _getInningsLabel(match.currentInnings, match.matchFormat).toUpperCase(),
-                    style: TextStyle(color: ThemeHelper.of(context).cardBg, fontSize: 11.sp, fontWeight: FontWeight.bold, letterSpacing: 0.5),
+                    style: TextStyle(color: st.inningsBadgeText, fontSize: 11.sp, fontWeight: FontWeight.bold, letterSpacing: 0.5),
                   ),
                 ),
               ),
@@ -1205,13 +1216,13 @@ class _MatchScoringTabState extends State<MatchScoringTab> {
                  return Container(
                    padding: EdgeInsets.symmetric(horizontal: 16.w, vertical: 8.h),
                    decoration: BoxDecoration(
-                     color: Colors.white.withOpacity(0.9),
+                     color: st.chasePillBg,
                      borderRadius: BorderRadius.circular(20.r),
                    ),
                    child: Text(
                      '$battingTeamName needs $runsNeeded runs to win',
                      style: TextStyle(
-                       color: Color(0xFF064132),
+                       color: st.chasePillText,
                        fontSize: 14.sp,
                        fontWeight: FontWeight.bold,
                      ),
@@ -1234,13 +1245,13 @@ class _MatchScoringTabState extends State<MatchScoringTab> {
                return Container(
                  padding: EdgeInsets.symmetric(horizontal: 16.w, vertical: 8.h),
                  decoration: BoxDecoration(
-                   color: Colors.white.withOpacity(0.9),
+                   color: st.chasePillBg,
                    borderRadius: BorderRadius.circular(20.r),
                  ),
                  child: Text(
                    '$battingTeamName needs $runsNeeded runs in $ballsRemaining balls',
                    style: TextStyle(
-                     color: Color(0xFF064132),
+                     color: st.chasePillText,
                      fontSize: 14.sp,
                      fontWeight: FontWeight.bold,
                    ),
@@ -1255,16 +1266,17 @@ class _MatchScoringTabState extends State<MatchScoringTab> {
           Container(
             padding: EdgeInsets.symmetric(horizontal: 8.w, vertical: 12.h),
             decoration: BoxDecoration(
-              color: ThemeHelper.of(context).cardBg,
+              color: st.cardBg,
               borderRadius: BorderRadius.circular(12.r),
+              border: Border.all(color: st.cardBorder),
               boxShadow: [
-                BoxShadow(color: ThemeHelper.of(context).isDark ? Colors.transparent : Colors.black.withOpacity(0.05), blurRadius: 8, offset: Offset(0, 4)),
+                BoxShadow(color: st.isDark ? Colors.transparent : Colors.black.withOpacity(0.05), blurRadius: 8, offset: Offset(0, 4)),
               ],
             ),
             child: Row(
               children: [
                 Expanded(child: _buildStatColumnCricbuzz('CRR', crr.toStringAsFixed(2))),
-                Container(height: 36.h, width: 1.w, color: ThemeHelper.of(context).dividerColor),
+                Container(height: 36.h, width: 1.w, color: st.cardDivider),
                 Expanded(
                   flex: 2,
                   child: _buildStatColumnCricbuzz(
@@ -1273,7 +1285,7 @@ class _MatchScoringTabState extends State<MatchScoringTab> {
                     subtext: '(B ${score.extras.byes}, LB ${score.extras.legByes}, WD ${score.extras.wides}, NB ${score.extras.noBalls})',
                   ),
                 ),
-                Container(height: 36.h, width: 1.w, color: ThemeHelper.of(context).dividerColor),
+                Container(height: 36.h, width: 1.w, color: st.cardDivider),
                 Expanded(
                   child: match.matchFormat == 'Test'
                       ? _buildTestMatchStatus(match)
@@ -1290,14 +1302,15 @@ class _MatchScoringTabState extends State<MatchScoringTab> {
   }
 
   Widget _buildStatColumnCricbuzz(String label, String value, {String? subtext}) {
+    final st = _scoringTheme;
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Text(label, style: TextStyle(color: ThemeHelper.of(context).textSecondary, fontSize: 10.sp, fontWeight: FontWeight.w600, letterSpacing: 0.5)),
+        Text(label, style: TextStyle(color: st.cardTextSecondary, fontSize: 10.sp, fontWeight: FontWeight.w600, letterSpacing: 0.5)),
         SizedBox(height: 2.h),
         FittedBox(
           fit: BoxFit.scaleDown,
-          child: Text(value, style: TextStyle(color: ThemeHelper.of(context).textPrimary, fontSize: 16.sp, fontWeight: FontWeight.bold)),
+          child: Text(value, style: TextStyle(color: st.cardTextPrimary, fontSize: 16.sp, fontWeight: FontWeight.bold)),
         ),
         if (subtext != null) ...[
           SizedBox(height: 2.h),
@@ -1305,7 +1318,7 @@ class _MatchScoringTabState extends State<MatchScoringTab> {
             padding: EdgeInsets.symmetric(horizontal: 4.w),
             child: FittedBox(
               fit: BoxFit.scaleDown,
-              child: Text(subtext, style: TextStyle(color: ThemeHelper.of(context).textSecondary, fontSize: 9.sp, fontWeight: FontWeight.w500)),
+              child: Text(subtext, style: TextStyle(color: st.cardTextSecondary, fontSize: 9.sp, fontWeight: FontWeight.w500)),
             ),
           ),
         ]
@@ -1359,6 +1372,7 @@ class _MatchScoringTabState extends State<MatchScoringTab> {
   }
 
   Widget _buildTestScorerControlStrip(BuildContext context, MatchModel match) {
+    final st = _scoringTheme;
     final provider = context.read<ScoringProvider>();
     final isStumps = match.playState == 'stumps';
     final isPaused = match.playState == 'lunch' ||
@@ -1372,9 +1386,9 @@ class _MatchScoringTabState extends State<MatchScoringTab> {
       margin: EdgeInsets.fromLTRB(12.w, 4.h, 12.w, 8.h),
       padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 8.h),
       decoration: BoxDecoration(
-        color: _cardDark,
+        color: st.testStripBg,
         borderRadius: BorderRadius.circular(12.r),
-        border: Border.all(color: Colors.white24),
+        border: Border.all(color: st.testStripBorder),
       ),
       child: Wrap(
         spacing: 8.w,
@@ -1383,7 +1397,7 @@ class _MatchScoringTabState extends State<MatchScoringTab> {
         crossAxisAlignment: WrapCrossAlignment.center,
         children: [
           Material(
-            color: const Color(0xFF23322E),
+            color: st.testPillBg,
             borderRadius: BorderRadius.circular(20.r),
             child: InkWell(
               onTap: () => _showDaySessionSheet(context, match),
@@ -1406,7 +1420,7 @@ class _MatchScoringTabState extends State<MatchScoringTab> {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                          color: Colors.white,
+                          color: st.testPillText,
                           fontSize: 11.sp,
                           fontWeight: FontWeight.w700,
                         ),
@@ -1815,14 +1829,16 @@ class _MatchScoringTabState extends State<MatchScoringTab> {
     TeamScore bowlingScore,
     List<BallEvent> thisOverBalls,
   ) {
+    final st = _scoringTheme;
     return Container(
       margin: EdgeInsets.symmetric(horizontal: 12.w),
       padding: EdgeInsets.all(16.w),
       decoration: BoxDecoration(
-        color: ThemeHelper.of(context).cardBg,
+        color: st.cardBg,
         borderRadius: BorderRadius.circular(12.r),
+        border: Border.all(color: st.cardBorder),
         boxShadow: [
-          BoxShadow(color: ThemeHelper.of(context).isDark ? Colors.transparent : Colors.black.withOpacity(0.05), blurRadius: 8, offset: Offset(0, 4)),
+          BoxShadow(color: st.isDark ? Colors.transparent : Colors.black.withOpacity(0.05), blurRadius: 8, offset: Offset(0, 4)),
         ],
       ),
       child: IntrinsicHeight(
@@ -1839,17 +1855,13 @@ class _MatchScoringTabState extends State<MatchScoringTab> {
                       Icon(
                         Icons.sports_cricket,
                         size: 14.sp,
-                        color: ThemeHelper.of(context).isDark
-                            ? const Color(0xFF6EE7B7)
-                            : const Color(0xFF064132),
+                        color: st.sectionAccent,
                       ),
                       SizedBox(width: 6.w),
                       Text(
                         'BATSMEN',
                         style: TextStyle(
-                          color: ThemeHelper.of(context).isDark
-                              ? const Color(0xFF6EE7B7)
-                              : const Color(0xFF064132),
+                          color: st.sectionAccent,
                           fontSize: 11.sp,
                           fontWeight: FontWeight.bold,
                           letterSpacing: 1,
@@ -1861,13 +1873,13 @@ class _MatchScoringTabState extends State<MatchScoringTab> {
                   _buildBatsmanRowCricbuzz(striker, isStriker: true, onTap: () => _showBatterSelector(context, match, battingScore, 'striker')),
                   Padding(
                     padding: EdgeInsets.symmetric(vertical: 8.h),
-                    child: Divider(height: 1.h, color: ThemeHelper.of(context).dividerColor),
+                    child: Divider(height: 1.h, color: st.cardDivider),
                   ),
                   _buildBatsmanRowCricbuzz(nonStriker, isStriker: false, onTap: () => _showBatterSelector(context, match, battingScore, 'non-striker')),
                 ],
               ),
             ),
-            Container(width: 1.w, color: ThemeHelper.of(context).dividerColor, margin: EdgeInsets.symmetric(horizontal: 12.w)),
+            Container(width: 1.w, color: st.cardDivider, margin: EdgeInsets.symmetric(horizontal: 12.w)),
             // Bowler Panel
             Expanded(
               child: Column(
@@ -1878,17 +1890,13 @@ class _MatchScoringTabState extends State<MatchScoringTab> {
                       Icon(
                         Icons.sports_baseball,
                         size: 14.sp,
-                        color: ThemeHelper.of(context).isDark
-                            ? const Color(0xFF6EE7B7)
-                            : const Color(0xFF064132),
+                        color: st.sectionAccent,
                       ),
                       SizedBox(width: 6.w),
                       Text(
                         'BOWLER',
                         style: TextStyle(
-                          color: ThemeHelper.of(context).isDark
-                              ? const Color(0xFF6EE7B7)
-                              : const Color(0xFF064132),
+                          color: st.sectionAccent,
                           fontSize: 11.sp,
                           fontWeight: FontWeight.bold,
                           letterSpacing: 1,
@@ -1903,7 +1911,7 @@ class _MatchScoringTabState extends State<MatchScoringTab> {
                   // This Over inline
                   Row(
                     children: [
-                      Text('This Over:', style: TextStyle(color: ThemeHelper.of(context).textSecondary, fontSize: 10.sp, fontWeight: FontWeight.w600)),
+                      Text('This Over:', style: TextStyle(color: st.cardTextSecondary, fontSize: 10.sp, fontWeight: FontWeight.w600)),
                       SizedBox(width: 4.w),
                       Expanded(
                         child: SingleChildScrollView(
@@ -1925,6 +1933,7 @@ class _MatchScoringTabState extends State<MatchScoringTab> {
   }
 
   Widget _buildBatsmanRowCricbuzz(BatterStats batter, {required bool isStriker, VoidCallback? onTap}) {
+    final st = _scoringTheme;
     return GestureDetector(
       onTap: onTap,
       behavior: HitTestBehavior.opaque,
@@ -1934,8 +1943,8 @@ class _MatchScoringTabState extends State<MatchScoringTab> {
             Container(
               margin: EdgeInsets.only(right: 6.w),
               padding: EdgeInsets.all(2.w),
-              decoration: BoxDecoration(color: Colors.green, shape: BoxShape.circle),
-              child: Icon(Icons.star, size: 10.sp, color: Colors.white),
+              decoration: BoxDecoration(color: st.sixBtnBg, shape: BoxShape.circle),
+              child: Icon(Icons.star, size: 10.sp, color: st.sixBtnText),
             )
           else
             SizedBox(width: 20.w),
@@ -1943,7 +1952,7 @@ class _MatchScoringTabState extends State<MatchScoringTab> {
             child: Text(
               batter.playerName,
               style: TextStyle(
-                color: ThemeHelper.of(context).textPrimary,
+                color: st.cardTextPrimary,
                 fontSize: 13.sp,
                 fontWeight: isStriker ? FontWeight.bold : FontWeight.w600,
               ),
@@ -1956,11 +1965,11 @@ class _MatchScoringTabState extends State<MatchScoringTab> {
             children: [
               Text(
                 '${batter.runs}',
-                style: TextStyle(color: ThemeHelper.of(context).textPrimary, fontSize: 14.sp, fontWeight: FontWeight.bold),
+                style: TextStyle(color: st.cardTextPrimary, fontSize: 14.sp, fontWeight: FontWeight.bold),
               ),
               Text(
                 ' (${batter.balls})',
-                style: TextStyle(color: ThemeHelper.of(context).textSecondary, fontSize: 10.sp, fontWeight: FontWeight.w600),
+                style: TextStyle(color: st.cardTextSecondary, fontSize: 10.sp, fontWeight: FontWeight.w600),
               ),
             ],
           ),
@@ -1970,6 +1979,7 @@ class _MatchScoringTabState extends State<MatchScoringTab> {
   }
 
   Widget _buildBowlerRowCricbuzz(BowlerStats bowler, {VoidCallback? onTap}) {
+    final st = _scoringTheme;
     return GestureDetector(
       onTap: onTap,
       behavior: HitTestBehavior.opaque,
@@ -1979,13 +1989,13 @@ class _MatchScoringTabState extends State<MatchScoringTab> {
           Expanded(
             child: Text(
               bowler.playerName,
-              style: TextStyle(color: ThemeHelper.of(context).textPrimary, fontSize: 13.sp, fontWeight: FontWeight.bold),
+              style: TextStyle(color: st.cardTextPrimary, fontSize: 13.sp, fontWeight: FontWeight.bold),
               overflow: TextOverflow.ellipsis,
             ),
           ),
           Text(
             '${bowler.oversDisplay}-${bowler.maidens}-${bowler.runs}-${bowler.wickets}',
-            style: TextStyle(color: Colors.green, fontSize: 12.sp, fontWeight: FontWeight.bold),
+            style: TextStyle(color: st.bowlerFigureColor, fontSize: 12.sp, fontWeight: FontWeight.bold),
           ),
         ],
       ),
@@ -1993,13 +2003,14 @@ class _MatchScoringTabState extends State<MatchScoringTab> {
   }
 
   Widget _buildMiniBallCircle(BallEvent ball) {
-    Color bgColor = ThemeHelper.of(context).dividerColor;
-    Color textColor = ThemeHelper.of(context).textPrimary;
+    final st = _scoringTheme;
+    Color bgColor = st.miniDotBg;
+    Color textColor = st.miniDotText;
     String label = '${ball.runs}';
     
     if (ball.wicket != null) {
-      bgColor = Colors.red;
-      textColor = Colors.white;
+      bgColor = st.wicketBtnBg;
+      textColor = st.wicketBtnText;
       label = 'W';
     } else if (ball.extraType == 'wide') {
       bgColor = Colors.orange;
@@ -2014,12 +2025,12 @@ class _MatchScoringTabState extends State<MatchScoringTab> {
       textColor = Colors.purple.shade800;
       label = '${ball.totalRuns}${ball.extraType == 'leg-bye' ? 'LB' : 'B'}';
     } else if (ball.runs == 4) {
-      bgColor = Colors.blue;
-      textColor = Colors.white;
+      bgColor = st.fourBtnBg;
+      textColor = st.fourBtnText;
       label = '4';
     } else if (ball.runs == 6) {
-      bgColor = Colors.green;
-      textColor = Colors.white;
+      bgColor = st.sixBtnBg;
+      textColor = st.sixBtnText;
       label = '6';
     }
 
@@ -2499,6 +2510,13 @@ class _MatchScoringTabState extends State<MatchScoringTab> {
     final matchFinished = match.status == 'completed';
     final isSuperOver = !isTestMatch && match.currentInnings >= 3;
 
+    final st = _scoringTheme;
+    final panelGradient = LinearGradient(
+      colors: [st.panelBg, _stadiumBlack],
+      begin: Alignment.topCenter,
+      end: Alignment.bottomCenter,
+    );
+
     if (isTestMatch && !matchFinished && match.playState == 'stumps') {
       final sDay = match.stumpsDay ?? match.currentDay;
       final sit = TestMatchEngine.computeSituation(match);
@@ -2506,7 +2524,7 @@ class _MatchScoringTabState extends State<MatchScoringTab> {
         margin: EdgeInsets.all(12.w),
         padding: EdgeInsets.all(20.w),
         decoration: BoxDecoration(
-          gradient: LinearGradient(colors: [_cardDark, _stadiumBlack], begin: Alignment.topCenter, end: Alignment.bottomCenter),
+          gradient: panelGradient,
           borderRadius: BorderRadius.circular(16.r),
           border: Border.all(color: Colors.amberAccent.withOpacity(0.4)),
         ),
@@ -2569,7 +2587,7 @@ class _MatchScoringTabState extends State<MatchScoringTab> {
         margin: EdgeInsets.all(12.w),
         padding: EdgeInsets.all(20.w),
         decoration: BoxDecoration(
-          gradient: LinearGradient(colors: [_cardDark, _stadiumBlack], begin: Alignment.topCenter, end: Alignment.bottomCenter),
+          gradient: panelGradient,
           borderRadius: BorderRadius.circular(16.r),
           border: Border.all(color: Colors.amber.withOpacity(0.5)),
         ),
@@ -2619,7 +2637,7 @@ class _MatchScoringTabState extends State<MatchScoringTab> {
         margin: EdgeInsets.all(12.w),
         padding: EdgeInsets.all(20.w),
         decoration: BoxDecoration(
-          gradient: LinearGradient(colors: [_cardDark, _stadiumBlack], begin: Alignment.topCenter, end: Alignment.bottomCenter),
+          gradient: panelGradient,
           borderRadius: BorderRadius.circular(16.r),
           border: Border.all(color: Colors.lightBlueAccent.withOpacity(0.4)),
         ),
@@ -2657,7 +2675,7 @@ class _MatchScoringTabState extends State<MatchScoringTab> {
       return Container(
         padding: EdgeInsets.all(24.w),
         decoration: BoxDecoration(
-          gradient: LinearGradient(colors: [_cardDark, _stadiumBlack], begin: Alignment.topCenter, end: Alignment.bottomCenter),
+          gradient: panelGradient,
         ),
         child: Column(
           children: [
@@ -2672,7 +2690,7 @@ class _MatchScoringTabState extends State<MatchScoringTab> {
               child: _buildNeonButton(
                 'START $nextOrd'.toUpperCase(),
                 () => provider.startNextInnings(match),
-                _glowOrange,
+                st.panelAccent,
               ),
             ),
           ],
@@ -2691,8 +2709,8 @@ class _MatchScoringTabState extends State<MatchScoringTab> {
         return Container(
           padding: EdgeInsets.all(24.w),
           decoration: BoxDecoration(
-            gradient: LinearGradient(colors: [_cardDark, _stadiumBlack], begin: Alignment.topCenter, end: Alignment.bottomCenter),
-            boxShadow: [BoxShadow(color: _glowOrange.withOpacity(0.1), blurRadius: 20, offset: Offset(0, -5))],
+            gradient: panelGradient,
+            boxShadow: [BoxShadow(color: st.panelAccent.withOpacity(0.1), blurRadius: 20, offset: Offset(0, -5))],
           ),
           child: Column(
             children: [
@@ -2704,7 +2722,7 @@ class _MatchScoringTabState extends State<MatchScoringTab> {
                 child: _buildNeonButton(
                   'START 2ND INNINGS',
                   () => _showInningsEndDialog(context, match, battingScore),
-                  _glowOrange,
+                  st.panelAccent,
                 ),
               ),
             ],
@@ -2720,8 +2738,8 @@ class _MatchScoringTabState extends State<MatchScoringTab> {
         return Container(
           padding: EdgeInsets.all(24.w),
           decoration: BoxDecoration(
-            gradient: LinearGradient(colors: [_cardDark, _stadiumBlack], begin: Alignment.topCenter, end: Alignment.bottomCenter),
-            boxShadow: [BoxShadow(color: _glowOrange.withOpacity(0.1), blurRadius: 20, offset: Offset(0, -5))],
+            gradient: panelGradient,
+            boxShadow: [BoxShadow(color: st.panelAccent.withOpacity(0.1), blurRadius: 20, offset: Offset(0, -5))],
           ),
           child: Column(
             children: [
@@ -2744,7 +2762,7 @@ class _MatchScoringTabState extends State<MatchScoringTab> {
                 child: _buildNeonButton(
                   'START 3RD INNINGS',
                   () => _showInningsEndDialog(context, match, battingScore),
-                  _glowOrange,
+                  st.panelAccent,
                 ),
               ),
             ],
@@ -2759,8 +2777,8 @@ class _MatchScoringTabState extends State<MatchScoringTab> {
         return Container(
           padding: EdgeInsets.all(24.w),
           decoration: BoxDecoration(
-            gradient: LinearGradient(colors: [_cardDark, _stadiumBlack], begin: Alignment.topCenter, end: Alignment.bottomCenter),
-            boxShadow: [BoxShadow(color: _glowOrange.withOpacity(0.1), blurRadius: 20, offset: Offset(0, -5))],
+            gradient: panelGradient,
+            boxShadow: [BoxShadow(color: st.panelAccent.withOpacity(0.1), blurRadius: 20, offset: Offset(0, -5))],
           ),
           child: Column(
             children: [
@@ -2772,7 +2790,7 @@ class _MatchScoringTabState extends State<MatchScoringTab> {
                 child: _buildNeonButton(
                   'START 4TH INNINGS (CHASE)',
                   () => provider.changeInnings(match),
-                  _glowOrange,
+                  st.panelAccent,
                 ),
               ),
             ],
@@ -2787,7 +2805,7 @@ class _MatchScoringTabState extends State<MatchScoringTab> {
         return Container(
           padding: EdgeInsets.all(24.w),
           decoration: BoxDecoration(
-            gradient: LinearGradient(colors: [_cardDark, _stadiumBlack], begin: Alignment.topCenter, end: Alignment.bottomCenter),
+            gradient: panelGradient,
             boxShadow: [BoxShadow(color: Colors.amber.withOpacity(0.2), blurRadius: 20, offset: Offset(0, -5))],
           ),
           child: Column(
@@ -2839,8 +2857,8 @@ class _MatchScoringTabState extends State<MatchScoringTab> {
       return Container(
         padding: EdgeInsets.all(24.w),
         decoration: BoxDecoration(
-          gradient: LinearGradient(colors: [_cardDark, _stadiumBlack], begin: Alignment.topCenter, end: Alignment.bottomCenter),
-          boxShadow: [BoxShadow(color: _glowOrange.withOpacity(0.1), blurRadius: 20, offset: Offset(0, -5))],
+          gradient: panelGradient,
+          boxShadow: [BoxShadow(color: st.panelAccent.withOpacity(0.1), blurRadius: 20, offset: Offset(0, -5))],
         ),
         child: Column(
           children: [
@@ -2852,7 +2870,7 @@ class _MatchScoringTabState extends State<MatchScoringTab> {
               child: _buildNeonButton(
                 'VIEW RESULT',
                 () => _showMatchEndDialog(context, match),
-                _glowOrange,
+                st.panelAccent,
               ),
             ),
             if (FirebaseAuth.instance.currentUser != null &&
@@ -2883,9 +2901,10 @@ class _MatchScoringTabState extends State<MatchScoringTab> {
     return Container(
       padding: EdgeInsets.all(16.w),
       decoration: BoxDecoration(
-        color: ThemeHelper.of(context).cardBg,
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-        boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.1), blurRadius: 20, offset: Offset(0, -5))],
+        color: st.keypadBg,
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+        border: Border(top: BorderSide(color: st.keypadBorder)),
+        boxShadow: [BoxShadow(color: Colors.black.withOpacity(st.isDark ? 0.35 : 0.1), blurRadius: 20, offset: const Offset(0, -5))],
       ),
       child: SafeArea(
         top: false,
@@ -2894,35 +2913,35 @@ class _MatchScoringTabState extends State<MatchScoringTab> {
             // Row 1: Singles/Dots
             Row(
               children: [
-                Expanded(child: _buildPillBtn('0', () => provider.scoreBall(match, runs: 0), bgColor: Colors.white, textColor: ThemeHelper.of(context).textPrimary, borderColor: ThemeHelper.of(context).dividerColor)),
+                Expanded(child: _buildPillBtn('0', () => provider.scoreBall(match, runs: 0), bgColor: st.runBtnBg, textColor: st.runBtnText, borderColor: st.runBtnBorder)),
                 SizedBox(width: 8.w),
-                Expanded(child: _buildPillBtn('1', () => provider.scoreBall(match, runs: 1), bgColor: Colors.white, textColor: ThemeHelper.of(context).textPrimary, borderColor: ThemeHelper.of(context).dividerColor)),
+                Expanded(child: _buildPillBtn('1', () => provider.scoreBall(match, runs: 1), bgColor: st.runBtnBg, textColor: st.runBtnText, borderColor: st.runBtnBorder)),
                 SizedBox(width: 8.w),
-                Expanded(child: _buildPillBtn('2', () => provider.scoreBall(match, runs: 2), bgColor: Colors.white, textColor: ThemeHelper.of(context).textPrimary, borderColor: ThemeHelper.of(context).dividerColor)),
+                Expanded(child: _buildPillBtn('2', () => provider.scoreBall(match, runs: 2), bgColor: st.runBtnBg, textColor: st.runBtnText, borderColor: st.runBtnBorder)),
                 SizedBox(width: 8.w),
-                Expanded(child: _buildPillBtn('3', () => provider.scoreBall(match, runs: 3), bgColor: Colors.white, textColor: ThemeHelper.of(context).textPrimary, borderColor: ThemeHelper.of(context).dividerColor)),
+                Expanded(child: _buildPillBtn('3', () => provider.scoreBall(match, runs: 3), bgColor: st.runBtnBg, textColor: st.runBtnText, borderColor: st.runBtnBorder)),
               ],
             ),
             SizedBox(height: 12.h),
             // Row 2: Boundaries
             Row(
               children: [
-                Expanded(child: _buildPillBtn('4', () => provider.scoreBall(match, runs: 4), bgColor: Colors.blue, textColor: Colors.white)),
+                Expanded(child: _buildPillBtn('4', () => provider.scoreBall(match, runs: 4), bgColor: st.fourBtnBg, textColor: st.fourBtnText)),
                 SizedBox(width: 8.w),
-                Expanded(child: _buildPillBtn('6', () => provider.scoreBall(match, runs: 6), bgColor: Colors.green, textColor: Colors.white)),
+                Expanded(child: _buildPillBtn('6', () => provider.scoreBall(match, runs: 6), bgColor: st.sixBtnBg, textColor: st.sixBtnText)),
               ],
             ),
             SizedBox(height: 12.h),
             // Row 2: Extras
             Row(
               children: [
-                Expanded(child: _buildPillBtn('WIDE', () => _showWideDialog(context, provider, match), bgColor: Colors.orange.shade50, textColor: Colors.orange.shade800, borderColor: Colors.orange.shade200)),
+                Expanded(child: _buildPillBtn('WIDE', () => _showWideDialog(context, provider, match), bgColor: st.extraBtnBg, textColor: st.extraBtnText, borderColor: st.extraBtnBorder)),
                 SizedBox(width: 8.w),
-                Expanded(child: _buildPillBtn('NO BALL', () => _showNoBallDialog(context, provider, match), bgColor: Colors.orange.shade50, textColor: Colors.orange.shade800, borderColor: Colors.orange.shade200)),
+                Expanded(child: _buildPillBtn('NO BALL', () => _showNoBallDialog(context, provider, match), bgColor: st.extraBtnBg, textColor: st.extraBtnText, borderColor: st.extraBtnBorder)),
                 SizedBox(width: 8.w),
-                Expanded(child: _buildPillBtn('BYES', () => _showByeDialog(context, provider, match, false), bgColor: Colors.orange.shade50, textColor: Colors.orange.shade800, borderColor: Colors.orange.shade200)),
+                Expanded(child: _buildPillBtn('BYES', () => _showByeDialog(context, provider, match, false), bgColor: st.extraBtnBg, textColor: st.extraBtnText, borderColor: st.extraBtnBorder)),
                 SizedBox(width: 8.w),
-                Expanded(child: _buildPillBtn('LEG BYES', () => _showByeDialog(context, provider, match, true), bgColor: Colors.orange.shade50, textColor: Colors.orange.shade800, borderColor: Colors.orange.shade200)),
+                Expanded(child: _buildPillBtn('LEG BYES', () => _showByeDialog(context, provider, match, true), bgColor: st.extraBtnBg, textColor: st.extraBtnText, borderColor: st.extraBtnBorder)),
               ],
             ),
             SizedBox(height: 12.h),
@@ -2931,7 +2950,7 @@ class _MatchScoringTabState extends State<MatchScoringTab> {
               children: [
                 Expanded(
                   flex: 2,
-                  child: _buildPillBtn('WICKET', () => _showWicketDialog(context, provider, match, battingScore, bowlingScore), bgColor: Colors.red, textColor: Colors.white),
+                  child: _buildPillBtn('WICKET', () => _showWicketDialog(context, provider, match, battingScore, bowlingScore), bgColor: st.wicketBtnBg, textColor: st.wicketBtnText),
                 ),
                 SizedBox(width: 12.w),
                 Expanded(
@@ -2945,9 +2964,9 @@ class _MatchScoringTabState extends State<MatchScoringTab> {
                         );
                       }
                     },
-                    bgColor: Colors.white,
-                    textColor: provider.canUndo ? ThemeHelper.of(context).textPrimary : Colors.grey,
-                    borderColor: ThemeHelper.of(context).dividerColor,
+                    bgColor: st.undoBtnBg,
+                    textColor: provider.canUndo ? st.undoBtnText : st.cardTextSecondary,
+                    borderColor: st.undoBtnBorder,
                     icon: Icons.undo,
                   ),
                 ),
@@ -3484,6 +3503,15 @@ class _MatchScoringTabState extends State<MatchScoringTab> {
           child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
+            ListTile(
+              leading: Icon(Icons.palette_outlined, color: AppTheme.primaryOrange),
+              title: Text('Scoring Theme', style: TextStyle(color: th.textPrimary, fontWeight: FontWeight.w600)),
+              subtitle: Text('Active: ${_scoringTheme.name}', style: TextStyle(color: th.textSecondary)),
+              onTap: () {
+                Navigator.pop(ctx);
+                showScoringThemePickerSheet(context);
+              },
+            ),
             ListTile(
               leading: Icon(Icons.repeat, color: AppTheme.primaryOrange),
               title: Text('End Over', style: TextStyle(color: th.textPrimary, fontWeight: FontWeight.w600)),

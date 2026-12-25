@@ -32,15 +32,18 @@ void main() {
         'Hyderabad',
       );
       for (final scene in TournamentBannerScene.values) {
-        final bytes = await TournamentBannerGenerator.renderBannerToBytes(
-          tournamentName: 'Super League',
-          location: 'Hyderabad',
-          style: style,
-          scene: scene,
+        final bytes = await tester.runAsync(
+          () => TournamentBannerGenerator.renderBannerToBytes(
+            tournamentName: 'Super League',
+            location: 'Hyderabad',
+            style: style,
+            scene: scene,
+          ),
         );
 
         // PNG magic bytes: 89 50 4E 47
-        expect(bytes.length, greaterThan(1000));
+        expect(bytes, isNotNull);
+        expect(bytes!.length, greaterThan(1000));
         expect(bytes.sublist(0, 4), [0x89, 0x50, 0x4E, 0x47]);
 
         await tester.pumpWidget(
