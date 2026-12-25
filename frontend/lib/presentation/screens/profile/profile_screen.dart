@@ -289,7 +289,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 final sppId = user.spPId.isNotEmpty
                     ? user.spPId
                     : 'SPP${user.uid.length >= 8 ? user.uid.substring(0, 8).toUpperCase() : user.uid.toUpperCase()}';
-                final profileUrl = buildPlayerProfileUrl(user);
                 return GenZProfileHero(
                   player: user,
                   followerCount: _followerCount.toString(),
@@ -300,7 +299,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   primaryActionIcon: Icons.edit_rounded,
                   secondaryActionIcon: Icons.share_rounded,
                   displaySpPId: sppId,
-                  profileUrl: profileUrl,
                   formLabel: _getFormText(user),
                   formIcon: _getFormIcon(user),
                   formColor: _getFormColor(user),
@@ -312,22 +310,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     followerCount: _followerCount,
                     followingCount: _followingCount,
                   ),
-                  onShareProfileCard: () => showPlayerCardShareSheet(
-                    context,
-                    user,
-                    followerCount: _followerCount,
-                    followingCount: _followingCount,
-                  ),
-                  onCopyProfileUrl: () async {
-                    await Clipboard.setData(ClipboardData(text: profileUrl));
-                    if (!context.mounted) return;
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                        content: Text('Player profile link copied!'),
-                        duration: Duration(seconds: 2),
-                      ),
-                    );
-                  },
                   onFollowersTap: () {
                     Navigator.push(
                       context,

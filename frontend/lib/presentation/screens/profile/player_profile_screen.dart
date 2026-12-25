@@ -282,7 +282,6 @@ class _PlayerProfileScreenState extends State<PlayerProfileScreen> {
       isFollowing: _isFollowing,
       followsYou: _followsMe,
     );
-    final profileUrl = buildPlayerProfileUrl(player);
     return GenZProfileHero(
       player: player,
       followerCount: '$_followerCount',
@@ -296,24 +295,7 @@ class _PlayerProfileScreenState extends State<PlayerProfileScreen> {
       followsYou: _followsMe,
       secondaryActionIcon: Icons.message_outlined,
       displaySpPId: player.spPId,
-      profileUrl: profileUrl,
       onPrimaryAction: _toggleFollow,
-      onShareProfileCard: () => showPlayerCardShareSheet(
-        context,
-        player,
-        followerCount: _followerCount,
-        followingCount: _followingCount,
-      ),
-      onCopyProfileUrl: () async {
-        final messenger = ScaffoldMessenger.of(context);
-        await Clipboard.setData(ClipboardData(text: profileUrl));
-        messenger.showSnackBar(
-          const SnackBar(
-            content: Text('Player profile link copied!'),
-            duration: Duration(seconds: 2),
-          ),
-        );
-      },
       onSecondaryAction: () async {
         final currentUser = context.read<AuthProvider>().user;
         if (currentUser == null) {

@@ -185,16 +185,14 @@ void main() {
     );
 
     testWidgets(
-      'GenZProfileHero shows PLAYER PROFILE LINK bar and Copy/Share Card actions when profileUrl is supplied',
+      'GenZProfileHero keeps profile section clean without inline profile link bar',
       (tester) async {
         tester.view.physicalSize = const Size(320, 568);
         tester.view.devicePixelRatio = 1.0;
         addTearDown(tester.view.reset);
 
         final player = _makeShareTestPlayer();
-        final url = buildPlayerProfileUrl(player);
-        var copyCount = 0;
-        var shareCardCount = 0;
+        var shareSheetTriggerCount = 0;
 
         await tester.pumpWidget(
           _wrapApp(
@@ -207,13 +205,11 @@ void main() {
                   followingCount: '5',
                   thirdStatCount: '2',
                   thirdStatLabel: 'MATCHES',
-                  primaryActionLabel: 'FOLLOW',
-                  primaryActionIcon: Icons.person_add_alt_1_rounded,
-                  secondaryActionIcon: Icons.message_outlined,
+                  primaryActionLabel: 'EDIT PROFILE',
+                  primaryActionIcon: Icons.edit_rounded,
+                  secondaryActionIcon: Icons.share_rounded,
                   displaySpPId: player.spPId,
-                  profileUrl: url,
-                  onCopyProfileUrl: () => copyCount++,
-                  onShareProfileCard: () => shareCardCount++,
+                  onSecondaryAction: () => shareSheetTriggerCount++,
                 ),
               ),
             ),
@@ -222,19 +218,12 @@ void main() {
         await tester.pump();
 
         expect(tester.takeException(), isNull);
-        expect(find.text('PLAYER PROFILE LINK'), findsOneWidget);
-        expect(find.text(url), findsOneWidget);
+        expect(find.text('PLAYER PROFILE LINK'), findsNothing);
+        expect(find.text(buildPlayerProfileUrl(player)), findsNothing);
 
-        await tester.tap(
-          find.byKey(const ValueKey<String>('profile_hero_copy_link_btn')),
-        );
-        await tester.tap(
-          find.byKey(const ValueKey<String>('profile_hero_share_card_btn')),
-        );
+        await tester.tap(find.byIcon(Icons.share_rounded));
         await tester.pump();
-
-        expect(copyCount, 1);
-        expect(shareCardCount, 1);
+        expect(shareSheetTriggerCount, 1);
       },
     );
   });
