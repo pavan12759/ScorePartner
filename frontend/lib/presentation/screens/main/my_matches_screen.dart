@@ -965,17 +965,15 @@ class _MyMatchesScreenState extends State<MyMatchesScreen> {
                 _buildMatchEquationStrip(match, isLive, isUpcoming, isCompleted),
                 SizedBox(height: 8.h),
 
-                // 4. Downside: Tournament Name (prominent and fully visible)
-                if (match.tournamentName != null && match.tournamentName!.trim().isNotEmpty) ...[
+                // 4. Downside: Tournament Name (prominent and without duplication)
+                if (match.resolvedTournamentDisplayLabel != null) ...[
                   Row(
                     children: [
                       Icon(Icons.emoji_events, size: 13.sp, color: Colors.amber[700]),
                       SizedBox(width: 4.w),
                       Expanded(
                         child: Text(
-                          (match.matchName.isNotEmpty && match.matchName != '${match.team1Name} vs ${match.team2Name}')
-                              ? '${match.tournamentName!.trim()} • ${match.matchName}'
-                              : match.tournamentName!.trim(),
+                          match.resolvedTournamentDisplayLabel!,
                           style: TextStyle(
                             fontSize: 11.5.sp,
                             fontWeight: FontWeight.w700,

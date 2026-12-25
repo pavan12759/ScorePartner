@@ -205,6 +205,38 @@ void main() {
       final directMatch = legacyMatch.copyWith(tournamentName: 'Explicit Cup');
       expect(directMatch.resolvedTournamentName, 'Explicit Cup');
     });
+
+    test('MatchModel.resolvedTournamentDisplayLabel deduplicates repeated tournament names', () {
+      final repeatedPrefixMatch = MatchModel.empty().copyWith(
+        tournamentId: 'tour_1',
+        tournamentName: 'T20 WORLD CUP 2029',
+        matchName: 'T20 WORLD CUP 2029 - Semi-Final 1',
+        team1Name: 'Royal Challengers',
+        team2Name: 'Srirangapur',
+      );
+      expect(
+        repeatedPrefixMatch.resolvedTournamentDisplayLabel,
+        'T20 WORLD CUP 2029 • Semi-Final 1',
+      );
+
+      final identicalMatch = repeatedPrefixMatch.copyWith(
+        matchName: 't20 world cup 2029',
+      );
+      expect(identicalMatch.resolvedTournamentDisplayLabel, 'T20 WORLD CUP 2029');
+
+      final teamVsMatch = repeatedPrefixMatch.copyWith(
+        matchName: 'Royal Challengers vs Srirangapur',
+      );
+      expect(teamVsMatch.resolvedTournamentDisplayLabel, 'T20 WORLD CUP 2029');
+
+      final distinctRoundMatch = repeatedPrefixMatch.copyWith(
+        matchName: 'Final',
+      );
+      expect(
+        distinctRoundMatch.resolvedTournamentDisplayLabel,
+        'T20 WORLD CUP 2029 • Final',
+      );
+    });
   });
 
   group('TournamentFlowchartView widget', () {

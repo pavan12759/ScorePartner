@@ -18,6 +18,7 @@ import '../../../data/services/firebase_data_service.dart';
 import '../../widgets/genz_badge_widget.dart';
 import '../../widgets/profile/gender_badge.dart';
 import '../../widgets/profile/genz_profile_hero.dart';
+import '../../widgets/profile/player_card_share_sheet.dart';
 import '../../widgets/profile/player_characteristics_strip.dart';
 import '../../widgets/key_moment_poster_card.dart';
 import '../../providers/auth_provider.dart';
@@ -288,6 +289,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 final sppId = user.spPId.isNotEmpty
                     ? user.spPId
                     : 'SPP${user.uid.length >= 8 ? user.uid.substring(0, 8).toUpperCase() : user.uid.toUpperCase()}';
+                final profileUrl = buildPlayerProfileUrl(user);
                 return GenZProfileHero(
                   player: user,
                   followerCount: _followerCount.toString(),
@@ -298,14 +300,34 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   primaryActionIcon: Icons.edit_rounded,
                   secondaryActionIcon: Icons.share_rounded,
                   displaySpPId: sppId,
+                  profileUrl: profileUrl,
                   formLabel: _getFormText(user),
                   formIcon: _getFormIcon(user),
                   formColor: _getFormColor(user),
                   onAvatarTap: () => _showPhotoOptions(context, user),
                   onPrimaryAction: () => _showEditProfileSheet(context, user),
-                  onSecondaryAction: () => Share.share(
-                    '${user.name.isNotEmpty ? user.name : 'ScorePartner Player'} ($sppId) • ${user.role.isNotEmpty ? user.role.toUpperCase() : 'CRICKETER'} | Stars: ${user.stars} ★',
+                  onSecondaryAction: () => showPlayerCardShareSheet(
+                    context,
+                    user,
+                    followerCount: _followerCount,
+                    followingCount: _followingCount,
                   ),
+                  onShareProfileCard: () => showPlayerCardShareSheet(
+                    context,
+                    user,
+                    followerCount: _followerCount,
+                    followingCount: _followingCount,
+                  ),
+                  onCopyProfileUrl: () async {
+                    await Clipboard.setData(ClipboardData(text: profileUrl));
+                    if (!context.mounted) return;
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(
+                        content: Text('Player profile link copied!'),
+                        duration: Duration(seconds: 2),
+                      ),
+                    );
+                  },
                   onFollowersTap: () {
                     Navigator.push(
                       context,

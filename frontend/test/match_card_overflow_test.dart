@@ -262,4 +262,38 @@ void main() {
       findsOneWidget,
     );
   });
+
+  testWidgets(
+      'MatchCard shows tournament name once when matchName already includes it',
+      (tester) async {
+    final match = _makeWorstCaseCompletedMatch().copyWith(
+      tournamentName: 'T20 WORLD CUP 2029',
+      matchName: 'T20 WORLD CUP 2029 - Semi-Final 1',
+    );
+
+    await tester.pumpWidget(
+      ScreenUtilInit(
+        designSize: const Size(390, 844),
+        minTextAdapt: true,
+        splitScreenMode: true,
+        builder: (_, _) => MaterialApp(
+          theme: AppTheme.lightTheme,
+          home: Scaffold(
+            body: MatchCard(
+              match: match,
+              onTap: () {},
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    expect(find.text('T20 WORLD CUP 2029 • Semi-Final 1'), findsOneWidget);
+    expect(
+      find.text('T20 WORLD CUP 2029 • T20 WORLD CUP 2029 - Semi-Final 1'),
+      findsNothing,
+    );
+    expect(tester.takeException(), isNull);
+  });
 }

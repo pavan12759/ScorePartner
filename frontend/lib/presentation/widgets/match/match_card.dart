@@ -293,17 +293,15 @@ class MatchCard extends StatelessWidget {
 
                 SizedBox(height: 4.h),
 
-                // 4. Downside: Tournament Name (prominent and fully visible)
-                if (m.resolvedTournamentName != null) ...[
+                // 4. Downside: Tournament Name (prominent and without duplication)
+                if (m.resolvedTournamentDisplayLabel != null) ...[
                   Row(
                     children: [
                       Icon(Icons.emoji_events, size: 12.sp, color: Colors.amber[700]),
                       SizedBox(width: 4.w),
                       Expanded(
                         child: Text(
-                          hasCustomName && m.tournamentName != null && m.tournamentName!.trim().isNotEmpty
-                              ? '${m.resolvedTournamentName!} • ${m.matchName}'
-                              : m.resolvedTournamentName!,
+                          m.resolvedTournamentDisplayLabel!,
                           style: TextStyle(
                             fontSize: 10.5.sp,
                             fontWeight: FontWeight.w700,

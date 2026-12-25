@@ -35,6 +35,7 @@ import '../../../data/models/achievement_model.dart';
 import '../../widgets/genz_badge_widget.dart';
 import '../../widgets/profile/follow_status_button.dart';
 import '../../widgets/profile/genz_profile_hero.dart';
+import '../../widgets/profile/player_card_share_sheet.dart';
 import '../../widgets/key_moment_poster_card.dart';
 
 class PlayerProfileScreen extends StatefulWidget {
@@ -207,6 +208,20 @@ class _PlayerProfileScreenState extends State<PlayerProfileScreen> {
                 elevation: 0,
                 title: Text(player.name, style: TextStyle(fontWeight: FontWeight.bold), maxLines: 1, overflow: TextOverflow.ellipsis),
                 actions: [
+                  IconButton(
+                    key: const ValueKey<String>('player_profile_share_card_button'),
+                    tooltip: 'Share Player Card',
+                    icon: Icon(
+                      Icons.share_rounded,
+                      color: ThemeHelper.of(context).textPrimary,
+                    ),
+                    onPressed: () => showPlayerCardShareSheet(
+                      context,
+                      player,
+                      followerCount: _followerCount,
+                      followingCount: _followingCount,
+                    ),
+                  ),
                   TextButton.icon(
                     onPressed: () {
                       Navigator.push(
@@ -267,6 +282,7 @@ class _PlayerProfileScreenState extends State<PlayerProfileScreen> {
       isFollowing: _isFollowing,
       followsYou: _followsMe,
     );
+    final profileUrl = buildPlayerProfileUrl(player);
     return GenZProfileHero(
       player: player,
       followerCount: '$_followerCount',
@@ -280,7 +296,24 @@ class _PlayerProfileScreenState extends State<PlayerProfileScreen> {
       followsYou: _followsMe,
       secondaryActionIcon: Icons.message_outlined,
       displaySpPId: player.spPId,
+      profileUrl: profileUrl,
       onPrimaryAction: _toggleFollow,
+      onShareProfileCard: () => showPlayerCardShareSheet(
+        context,
+        player,
+        followerCount: _followerCount,
+        followingCount: _followingCount,
+      ),
+      onCopyProfileUrl: () async {
+        final messenger = ScaffoldMessenger.of(context);
+        await Clipboard.setData(ClipboardData(text: profileUrl));
+        messenger.showSnackBar(
+          const SnackBar(
+            content: Text('Player profile link copied!'),
+            duration: Duration(seconds: 2),
+          ),
+        );
+      },
       onSecondaryAction: () async {
         final currentUser = context.read<AuthProvider>().user;
         if (currentUser == null) {

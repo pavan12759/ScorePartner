@@ -59,6 +59,7 @@ class AppConstants {
 
   static String matchUrl(String matchId) => '$webBaseUrl/match/$matchId';
   static String teamUrl(String spTIdOrId) => '$webBaseUrl/team/$spTIdOrId';
+  static String playerUrl(String spPIdOrId) => '$webBaseUrl/player/$spPIdOrId';
   static String tournamentUrl(String tournamentId) =>
       '$webBaseUrl/tournament/$tournamentId';
   static String teamInviteUrl(String teamId, String token) =>

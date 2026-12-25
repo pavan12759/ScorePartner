@@ -10,12 +10,14 @@ import 'firebase_options.dart';
 import 'core/theme/app_theme.dart';
 import 'core/utils/deep_link_parser.dart';
 import 'data/models/team_model.dart';
+import 'data/models/user_model.dart';
 import 'presentation/providers/auth_provider.dart';
 import 'presentation/screens/main/main_navigation.dart';
 import 'data/services/notification_service.dart';
 import 'data/services/api_service.dart';
 import 'data/services/firebase_data_service.dart';
 import 'data/services/floating_bubble_channel.dart';
+import 'presentation/screens/profile/player_profile_screen.dart';
 import 'presentation/screens/tournament/tournament_details_screen.dart';
 import 'presentation/screens/matches/match_detail_screen.dart';
 import 'presentation/providers/theme_provider.dart';
@@ -156,6 +158,8 @@ class _ScorePartnerAppState extends State<ScorePartnerApp> {
         return _TeamDeepLinkLoader(teamKey: target.id);
       case DeepLinkType.tournament:
         return _TournamentDeepLinkLoader(tournamentId: target.id);
+      case DeepLinkType.player:
+        return _PlayerDeepLinkLoader(playerKey: target.id);
       case DeepLinkType.teamInvite:
         return TeamInvitationScreen(
           teamId: target.id,
@@ -399,6 +403,46 @@ class _TournamentDeepLinkLoader extends StatelessWidget {
           );
         }
         return TournamentDetailsScreen(tournament: tournament);
+      },
+    );
+  }
+}
+
+class _PlayerDeepLinkLoader extends StatelessWidget {
+  final String playerKey;
+
+  const _PlayerDeepLinkLoader({required this.playerKey});
+
+  Future<UserModel?> _resolvePlayer() async {
+    final normalized = playerKey.trim();
+    if (normalized.isEmpty) return null;
+    if (normalized.toUpperCase().startsWith('SPP')) {
+      final bySpp = await FirebaseDataService.instance.getUserBySppId(normalized);
+      if (bySpp != null) return bySpp;
+    }
+    return await FirebaseDataService.instance.findUserByAnyId(normalized);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<UserModel?>(
+      future: _resolvePlayer(),
+      builder: (context, snapshot) {
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return const Scaffold(
+            body: Center(
+              child: CircularProgressIndicator(color: Color(0xFFFF8D48)),
+            ),
+          );
+        }
+        final player = snapshot.data;
+        if (player == null) {
+          return Scaffold(
+            appBar: AppBar(title: const Text('Player Profile')),
+            body: const Center(child: Text('Player not found')),
+          );
+        }
+        return PlayerProfileScreen(player: player);
       },
     );
   }

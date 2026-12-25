@@ -27,6 +27,9 @@ class GenZProfileHero extends StatelessWidget {
   final VoidCallback? onInstagramTap;
   final VoidCallback? onCopySpPId;
   final String displaySpPId;
+  final String? profileUrl;
+  final VoidCallback? onCopyProfileUrl;
+  final VoidCallback? onShareProfileCard;
   final String? formLabel;
   final IconData? formIcon;
   final Color? formColor;
@@ -43,6 +46,9 @@ class GenZProfileHero extends StatelessWidget {
     required this.primaryActionIcon,
     required this.secondaryActionIcon,
     required this.displaySpPId,
+    this.profileUrl,
+    this.onCopyProfileUrl,
+    this.onShareProfileCard,
     this.isPrimaryLoading = false,
     this.isPrimaryMuted = false,
     this.onAvatarTap,
@@ -592,7 +598,104 @@ class GenZProfileHero extends StatelessWidget {
               ),
             ],
           ),
+
+          if (profileUrl != null && profileUrl!.trim().isNotEmpty) ...[
+            SizedBox(height: 10.h),
+            _buildProfileLinkBar(
+              th,
+              url: profileUrl!.trim(),
+            ),
+          ],
         ],
+      ),
+    );
+  }
+
+  Widget _buildProfileLinkBar(
+    ThemeHelper th, {
+    required String url,
+  }) {
+    const accent = Color(0xFF0EA5E9);
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onCopyProfileUrl ?? onShareProfileCard,
+        borderRadius: BorderRadius.circular(16.r),
+        child: Ink(
+          padding: EdgeInsets.symmetric(horizontal: 11.w, vertical: 9.h),
+          decoration: BoxDecoration(
+            color: accent.withValues(alpha: th.isDark ? 0.12 : 0.06),
+            borderRadius: BorderRadius.circular(16.r),
+            border: Border.all(color: accent.withValues(alpha: 0.24)),
+          ),
+          child: Row(
+            children: [
+              Container(
+                padding: EdgeInsets.all(6.w),
+                decoration: BoxDecoration(
+                  color: accent.withValues(alpha: 0.15),
+                  borderRadius: BorderRadius.circular(10.r),
+                ),
+                child: Icon(Icons.link_rounded, size: 15.sp, color: accent),
+              ),
+              SizedBox(width: 8.w),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'PLAYER PROFILE LINK',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 8.5.sp,
+                        fontWeight: FontWeight.w800,
+                        color: th.textSecondary,
+                        letterSpacing: 0.5,
+                      ),
+                    ),
+                    SizedBox(height: 2.h),
+                    Text(
+                      url,
+                      key: const ValueKey<String>('profile_hero_link_text'),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 11.sp,
+                        fontWeight: FontWeight.w700,
+                        color: accent,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              if (onCopyProfileUrl != null)
+                IconButton(
+                  key: const ValueKey<String>('profile_hero_copy_link_btn'),
+                  tooltip: 'Copy profile link',
+                  visualDensity: VisualDensity.compact,
+                  padding: EdgeInsets.zero,
+                  constraints: BoxConstraints(minWidth: 32.w, minHeight: 32.w),
+                  icon: Icon(Icons.copy_rounded, size: 15.sp, color: accent),
+                  onPressed: onCopyProfileUrl,
+                ),
+              if (onShareProfileCard != null)
+                IconButton(
+                  key: const ValueKey<String>('profile_hero_share_card_btn'),
+                  tooltip: 'View & share player card',
+                  visualDensity: VisualDensity.compact,
+                  padding: EdgeInsets.zero,
+                  constraints: BoxConstraints(minWidth: 32.w, minHeight: 32.w),
+                  icon: Icon(
+                    Icons.qr_code_2_rounded,
+                    size: 17.sp,
+                    color: AppTheme.primaryOrange,
+                  ),
+                  onPressed: onShareProfileCard,
+                ),
+            ],
+          ),
+        ),
       ),
     );
   }

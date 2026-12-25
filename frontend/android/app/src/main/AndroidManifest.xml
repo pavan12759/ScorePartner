@@ -59,6 +59,9 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="scorepartner" android:host="tournament" />
+                <data android:scheme="scorepartner" android:host="player" />
+                <data android:scheme="scorepartner" android:host="team" />
+                <data android:scheme="scorepartner" android:host="match" />
             </intent-filter>
         </activity>
         <activity

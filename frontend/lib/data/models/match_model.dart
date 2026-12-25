@@ -978,6 +978,36 @@ class MatchModel {
     return null;
   }
 
+  /// Formats tournament + match/round label for match cards without repeating
+  /// the tournament name when [matchName] already includes it (e.g., `"Cup - Semi-Final 1"`).
+  String? get resolvedTournamentDisplayLabel {
+    final tName = resolvedTournamentName;
+    if (tName == null) return null;
+
+    final rawMatch = matchName.trim();
+    final isGenericMatchName = rawMatch.isEmpty ||
+        rawMatch.toLowerCase() ==
+            '${team1Name.trim()} vs ${team2Name.trim()}'.toLowerCase() ||
+        rawMatch.toLowerCase() == 'match';
+    if (isGenericMatchName) return tName;
+
+    final tLower = tName.toLowerCase();
+    final mLower = rawMatch.toLowerCase();
+    if (mLower == tLower) return tName;
+
+    if (mLower.startsWith(tLower)) {
+      var remainder = rawMatch.substring(tName.length).trim();
+      remainder = remainder.replaceFirst(RegExp(r'^[-–—:|•]+\s*'), '').trim();
+      return remainder.isEmpty ? tName : '$tName • $remainder';
+    }
+
+    if (mLower.contains(tLower)) {
+      return rawMatch;
+    }
+
+    return '$tName • $rawMatch';
+  }
+
   static MatchModel empty() {
     return MatchModel(
       id: '',
