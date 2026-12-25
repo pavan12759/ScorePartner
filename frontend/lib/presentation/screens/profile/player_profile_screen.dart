@@ -416,7 +416,7 @@ class _PlayerProfileScreenState extends State<PlayerProfileScreen> {
   Widget _buildQuickStats(UserModel player) {
     final stats = player.combinedStats;
     return Container(
-      margin: EdgeInsets.symmetric(horizontal: 16.w),
+      margin: EdgeInsets.fromLTRB(16.w, 8.h, 16.w, 12.h),
       padding: EdgeInsets.all(16.w),
       decoration: BoxDecoration(
         color: ThemeHelper.of(context).cardBg,
@@ -896,7 +896,7 @@ class _PlayerProfileScreenState extends State<PlayerProfileScreen> {
         children: [
           // Floating Tab Bar
           Container(
-            margin: EdgeInsets.symmetric(horizontal: 16.w, vertical: 20.h),
+            margin: EdgeInsets.fromLTRB(16.w, 4.h, 16.w, 14.h),
             padding: EdgeInsets.all(4.w),
             decoration: BoxDecoration(
               color: ThemeHelper.of(context).cardBg,

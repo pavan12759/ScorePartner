@@ -243,6 +243,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
         color: Colors.transparent,
       ),
       child: SafeArea(
+        bottom: false,
         child: Column(
           children: [
             // Top Bar with Settings
@@ -1096,7 +1097,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
   Widget _buildQuickStats(UserModel user) {
     final stats = user.combinedStats;
     return Container(
-      margin: EdgeInsets.all(16.w),
+      margin: EdgeInsets.fromLTRB(16.w, 8.h, 16.w, 12.h),
       padding: EdgeInsets.all(20.w),
       decoration: BoxDecoration(
         color: ThemeHelper.of(context).cardBg,
@@ -1962,7 +1963,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
         children: [
           // Floating Tab Bar
           Container(
-            margin: EdgeInsets.symmetric(horizontal: 16.w, vertical: 20.h),
+            margin: EdgeInsets.fromLTRB(16.w, 4.h, 16.w, 14.h),
             padding: EdgeInsets.all(4.w),
             decoration: BoxDecoration(
               color: ThemeHelper.of(context).cardBg,

@@ -216,5 +216,71 @@ void main() {
         expect(find.text('MATCHES'), findsOneWidget);
       }
     });
+
+    testWidgets(
+      'header SafeArea(bottom: false) avoids injecting floating nav height above Quick Stats',
+      (tester) async {
+        tester.view.physicalSize = const Size(412, 915);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.reset);
+
+        final player = _makeHeroPlayer(stars: 12);
+
+        await tester.pumpWidget(
+          ScreenUtilInit(
+            designSize: const Size(390, 844),
+            minTextAdapt: true,
+            splitScreenMode: true,
+            builder: (_, _) => MaterialApp(
+              theme: AppTheme.lightTheme,
+              home: Builder(
+                builder: (ctx) => MediaQuery(
+                  data: MediaQuery.of(ctx).copyWith(
+                    padding: const EdgeInsets.only(top: 24, bottom: 90),
+                  ),
+                  child: Scaffold(
+                    body: CustomScrollView(
+                      slivers: [
+                        SliverToBoxAdapter(
+                          child: SafeArea(
+                            bottom: false,
+                            child: GenZProfileHero(
+                              player: player,
+                              followerCount: '4',
+                              followingCount: '4',
+                              thirdStatCount: '1',
+                              thirdStatLabel: 'TEAMS',
+                              primaryActionLabel: 'EDIT PROFILE',
+                              primaryActionIcon: Icons.edit_rounded,
+                              secondaryActionIcon: Icons.share_rounded,
+                              displaySpPId: player.spPId,
+                            ),
+                          ),
+                        ),
+                        SliverToBoxAdapter(
+                          child: Container(
+                            key: const ValueKey<String>('quick_stats_probe'),
+                            margin: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+                            height: 80,
+                            color: Colors.white,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+
+        final heroBottom = tester.getBottomLeft(find.byType(GenZProfileHero)).dy;
+        final statsTop = tester
+            .getTopLeft(find.byKey(const ValueKey<String>('quick_stats_probe')))
+            .dy;
+        expect(statsTop - heroBottom, lessThanOrEqualTo(16.0));
+      },
+    );
   });
 }
