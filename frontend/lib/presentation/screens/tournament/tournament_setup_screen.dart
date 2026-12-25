@@ -48,6 +48,8 @@ class _TournamentSetupScreenState extends State<TournamentSetupScreen>
             pinned: true,
             backgroundColor: const Color(0xFF1A1A2E),
             foregroundColor: Colors.white,
+            iconTheme: const IconThemeData(color: Colors.white),
+            actionsIconTheme: const IconThemeData(color: Colors.white),
             flexibleSpace: FlexibleSpaceBar(
               title: Text(
                 widget.tournamentName,

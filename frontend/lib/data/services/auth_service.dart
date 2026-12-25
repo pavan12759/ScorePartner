@@ -482,6 +482,18 @@ class AuthService {
     return _emailFormatRegex.hasMatch(trimmed);
   }
 
+  /// Validates email input for sending a password reset link.
+  static String? validatePasswordResetEmail(String email) {
+    final trimmedEmail = email.trim();
+    if (trimmedEmail.isEmpty) {
+      return 'Please enter your email address';
+    }
+    if (!isValidEmail(trimmedEmail)) {
+      return 'Please enter a valid email address';
+    }
+    return null;
+  }
+
   /// Validates email, password, and confirm-password inputs for login and signup.
   static String? validateEmailAuthInputs({
     required String email,
@@ -489,12 +501,9 @@ class AuthService {
     String? confirmPassword,
     required bool isSignUp,
   }) {
-    final trimmedEmail = email.trim();
-    if (trimmedEmail.isEmpty) {
-      return 'Please enter your email address';
-    }
-    if (!isValidEmail(trimmedEmail)) {
-      return 'Please enter a valid email address';
+    final emailError = validatePasswordResetEmail(email);
+    if (emailError != null) {
+      return emailError;
     }
 
     final trimmedPassword = password.trim();
@@ -519,10 +528,15 @@ class AuthService {
 
   /// Maps FirebaseAuthException codes for email/password flows to clear messages.
   @visibleForTesting
-  static String mapEmailAuthError(FirebaseAuthException e) {
+  static String mapEmailAuthError(
+    FirebaseAuthException e, {
+    bool forPasswordReset = false,
+  }) {
     switch (e.code) {
       case 'user-not-found':
-        return 'No account found with this email. Please sign up.';
+        return forPasswordReset
+            ? 'No account found with this email address.'
+            : 'No account found with this email. Please sign up.';
       case 'wrong-password':
       case 'invalid-credential':
       case 'INVALID_LOGIN_CREDENTIALS':
@@ -532,6 +546,8 @@ class AuthService {
         return 'An account already exists with this email. Please sign in.';
       case 'weak-password':
         return 'Password is too weak. Use at least 8 characters.';
+      case 'missing-email':
+        return 'Please enter your email address';
       case 'invalid-email':
         return 'Please enter a valid email address.';
       case 'too-many-requests':
@@ -541,14 +557,33 @@ class AuthService {
       case 'user-disabled':
         return 'This account has been disabled.';
       case 'operation-not-allowed':
-        return 'Email sign-in is not enabled in Firebase Authentication.';
+        return forPasswordReset
+            ? 'Password reset via email is not enabled in Firebase Authentication.'
+            : 'Email sign-in is not enabled in Firebase Authentication.';
       default:
         if (e.message != null &&
             e.message!.toLowerCase().contains('supplied auth credentials')) {
           return 'Invalid email or password. Please try again.';
         }
-        return e.message ?? 'Authentication failed';
+        return e.message ??
+            (forPasswordReset
+                ? 'Could not send reset link. Please try again.'
+                : 'Authentication failed');
     }
+  }
+
+  /// Core password-reset email workflow (injectable for tests).
+  @visibleForTesting
+  static Future<void> executePasswordResetFlow({
+    required String email,
+    required Future<void> Function(String email) sendResetEmail,
+  }) async {
+    final trimmedEmail = email.trim();
+    final validationError = validatePasswordResetEmail(trimmedEmail);
+    if (validationError != null) {
+      throw Exception(validationError);
+    }
+    await sendResetEmail(trimmedEmail);
   }
 
   /// Core email/password signup & login workflow (injectable for tests).
@@ -628,6 +663,28 @@ class AuthService {
       throw Exception(msg.isEmpty ? 'Authentication failed' : msg);
     } finally {
       _suppressAuthListener = false;
+    }
+  }
+
+  /// Sends a password reset link to [email] via Firebase Authentication.
+  Future<void> sendPasswordResetEmail(String email) async {
+    debugPrint('📧 Sending password reset link to: ${email.trim()}');
+    try {
+      await executePasswordResetFlow(
+        email: email,
+        sendResetEmail: (trimmedEmail) =>
+            _auth.sendPasswordResetEmail(email: trimmedEmail),
+      );
+      debugPrint('✅ Password reset link sent');
+    } on FirebaseAuthException catch (e) {
+      debugPrint('❌ Password reset error: ${e.code} - ${e.message}');
+      throw Exception(mapEmailAuthError(e, forPasswordReset: true));
+    } catch (e) {
+      debugPrint('❌ Unexpected password reset error: $e');
+      final msg = _extractErrorMessage(e);
+      throw Exception(
+        msg.isEmpty ? 'Could not send reset link. Please try again.' : msg,
+      );
     }
   }
 

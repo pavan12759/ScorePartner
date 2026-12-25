@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:scorepatner/presentation/widgets/common/scorepartner_app_bar.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
@@ -112,15 +113,9 @@ class _TournamentInvitationScreenState
 
     return Scaffold(
       backgroundColor: th.isDark ? AppTheme.deepBlack : const Color(0xFFF6F6F8),
-      appBar: AppBar(
-        title: const Text(
-          'Tournament Invitation',
-          style: TextStyle(fontWeight: FontWeight.w700),
-        ),
+      appBar: const ScorePartnerAppBar(
+        titleText: 'Tournament Invitation',
         centerTitle: true,
-        backgroundColor: AppTheme.primaryOrange,
-        foregroundColor: Colors.white,
-        elevation: 0,
       ),
       body: _isLoading
           ? const Center(

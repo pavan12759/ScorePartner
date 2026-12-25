@@ -2,6 +2,7 @@ import 'dart:typed_data';
 import 'dart:async';
 import 'package:scorepatner/core/theme/app_theme.dart';
 import 'package:flutter/material.dart';
+import 'package:scorepatner/presentation/widgets/common/scorepartner_app_bar.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:provider/provider.dart';
 import 'package:qr_flutter/qr_flutter.dart';
@@ -473,11 +474,8 @@ class _CreateTeamScreenState extends State<CreateTeamScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: ThemeHelper.of(context).scaffoldBg,
-      appBar: AppBar(
-        title: const Text('Create Team'),
-        backgroundColor: const Color(0xFFFF6B35),
-        foregroundColor: Colors.white,
-        elevation: 0,
+      appBar: const ScorePartnerAppBar(
+        titleText: 'Create Team',
       ),
       body: Form(
         key: _formKey,

@@ -320,6 +320,8 @@ class _MatchHighlightsGeneratorScreenState extends State<MatchHighlightsGenerato
         appBar: AppBar(
           title: const Text('Generate Highlight Badge'),
           backgroundColor: Colors.transparent,
+          foregroundColor: Colors.white,
+          iconTheme: const IconThemeData(color: Colors.white),
           elevation: 0,
         ),
         body: const Center(
@@ -334,6 +336,8 @@ class _MatchHighlightsGeneratorScreenState extends State<MatchHighlightsGenerato
         appBar: AppBar(
           title: const Text('Error'),
           backgroundColor: Colors.transparent,
+          foregroundColor: Colors.white,
+          iconTheme: const IconThemeData(color: Colors.white),
         ),
         body: const Center(
           child: Text('Could not load match details.', style: TextStyle(color: Colors.white)),

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:scorepatner/presentation/widgets/common/scorepartner_app_bar.dart';
 import 'package:scorepatner/core/theme/app_theme.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:provider/provider.dart';
@@ -135,21 +136,9 @@ class _TournamentJoinRequestsScreenState extends State<TournamentJoinRequestsScr
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: ThemeHelper.of(context).dividerColor!,
-      appBar: AppBar(
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text('Join Requests', style: TextStyle(fontWeight: FontWeight.bold)),
-            Text(
-              widget.tournament.name,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(fontSize: 12.sp, fontWeight: FontWeight.normal),
-            ),
-          ],
-        ),
-        backgroundColor: AppTheme.primaryOrange,
-        foregroundColor: Colors.white,
+      appBar: ScorePartnerAppBar(
+        titleText: 'Join Requests',
+        subtitle: widget.tournament.name,
       ),
       body: _isLoading
           ? const Center(child: CircularProgressIndicator(color: AppTheme.primaryOrange))

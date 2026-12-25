@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import 'package:scorepatner/presentation/widgets/common/scorepartner_app_bar.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../data/models/match_model.dart';
@@ -21,13 +22,11 @@ class MatchSummaryScreen extends StatelessWidget {
 
     return Scaffold(
       backgroundColor: ThemeHelper.of(context).scaffoldBg,
-      appBar: AppBar(
-        title: const Text('Match Summary'),
-        backgroundColor: AppTheme.primaryOrange,
-        foregroundColor: Colors.white,
+      appBar: ScorePartnerAppBar(
+        titleText: 'Match Summary',
         actions: [
           IconButton(
-            icon: Icon(Icons.share),
+            icon: const Icon(Icons.share, color: Colors.white),
             onPressed: () {
               ScaffoldMessenger.of(context).showSnackBar(
                 const SnackBar(content: Text('Share feature coming soon!')),

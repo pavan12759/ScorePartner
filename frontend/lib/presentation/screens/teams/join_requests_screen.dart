@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:scorepatner/presentation/widgets/common/scorepartner_app_bar.dart';
 import 'package:scorepatner/core/theme/app_theme.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:provider/provider.dart';
@@ -139,10 +140,8 @@ class _JoinRequestsScreenState extends State<JoinRequestsScreen> {
 
     return Scaffold(
       backgroundColor: isDark ? AppTheme.deepBlack : Colors.grey[50],
-      appBar: AppBar(
-        title: Text('Join Requests'),
-        backgroundColor: AppTheme.primaryOrange,
-        foregroundColor: Colors.white,
+      appBar: const ScorePartnerAppBar(
+        titleText: 'Join Requests',
       ),
       body: StreamBuilder<List<JoinRequestModel>>(
         stream: _dataService.getJoinRequestsForTeam(widget.teamId),

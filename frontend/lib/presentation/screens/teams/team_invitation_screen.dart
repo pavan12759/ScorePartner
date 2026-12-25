@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:scorepatner/presentation/widgets/common/scorepartner_app_bar.dart';
 import 'package:scorepatner/core/theme/app_theme.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:provider/provider.dart';
@@ -199,10 +200,8 @@ class _TeamInvitationScreenState extends State<TeamInvitationScreen> {
 
     return Scaffold(
       backgroundColor: isDark ? AppTheme.deepBlack : Colors.grey[50],
-      appBar: AppBar(
-        title: const Text('Team Invitation'),
-        backgroundColor: AppTheme.primaryOrange,
-        foregroundColor: Colors.white,
+      appBar: const ScorePartnerAppBar(
+        titleText: 'Team Invitation',
       ),
       body: _isLoading
           ? const Center(

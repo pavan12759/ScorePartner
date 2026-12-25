@@ -269,6 +269,8 @@ class _MatchSummaryPosterScreenState extends State<MatchSummaryPosterScreen> {
         title: const Text('Match Summary'),
         backgroundColor: const Color(0xFF1A1A1A),
         foregroundColor: Colors.white,
+        iconTheme: const IconThemeData(color: Colors.white),
+        actionsIconTheme: const IconThemeData(color: Colors.white),
         elevation: 0,
       ),
       body: _isLoading

@@ -183,6 +183,22 @@ class AuthProvider extends ChangeNotifier {
     _setLoading(false);
   }
 
+  /// Send a password reset link to [email]. Returns true if sent successfully.
+  Future<bool> sendPasswordResetEmail(String email) async {
+    _setLoading(true);
+    _clearError();
+    try {
+      await _authService.sendPasswordResetEmail(email);
+      _clearError();
+      return true;
+    } catch (e) {
+      _setError(e.toString());
+      return false;
+    } finally {
+      _setLoading(false);
+    }
+  }
+
   // Additional auth methods can be added here in the future
 
   Future<UserModel?> getUserDetails() async {

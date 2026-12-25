@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:scorepatner/presentation/widgets/common/scorepartner_app_bar.dart';
 import 'package:scorepatner/core/theme/app_theme.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:provider/provider.dart';
@@ -818,10 +819,8 @@ class TournamentListScreen extends StatelessWidget {
 
     return Scaffold(
       backgroundColor: ThemeHelper.of(context).scaffoldBg,
-      appBar: AppBar(
-        title: const Text('Join Tournament'),
-        backgroundColor: const Color(0xFFFF6B35),
-        foregroundColor: Colors.white,
+      appBar: const ScorePartnerAppBar(
+        titleText: 'Join Tournament',
       ),
       body: ListView.builder(
         padding: EdgeInsets.all(16.w),

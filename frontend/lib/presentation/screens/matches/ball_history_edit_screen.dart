@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:scorepatner/presentation/widgets/common/scorepartner_app_bar.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:provider/provider.dart';
 import 'package:scorepatner/core/theme/app_theme.dart';
@@ -18,13 +19,11 @@ class BallHistoryEditScreen extends StatelessWidget {
     final th = ThemeHelper.of(context);
     return Scaffold(
       backgroundColor: th.scaffoldBg,
-      appBar: AppBar(
-        title: const Text('Ball History'),
-        backgroundColor: AppTheme.primaryOrange,
-        foregroundColor: Colors.white,
+      appBar: ScorePartnerAppBar(
+        titleText: 'Ball History',
         actions: [
           IconButton(
-            icon: Icon(Icons.sync),
+            icon: const Icon(Icons.sync, color: Colors.white),
             tooltip: 'Sync Scores with History',
             onPressed: () => _showSyncDialog(context),
           ),

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:scorepatner/presentation/widgets/common/scorepartner_app_bar.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:provider/provider.dart';
@@ -1300,159 +1301,305 @@ ${AppConstants.tournamentUrl(t.id)}
         return Scaffold(
           backgroundColor: ThemeHelper.of(context).scaffoldBg,
           body: NestedScrollView(
-            headerSliverBuilder: (context, innerBoxIsScrolled) => [
-              SliverAppBar(
-                expandedHeight: 310, // Increased to 310 to push TabBar down and reveal location
-                pinned: true,
-                backgroundColor: AppTheme.primaryOrange,
-                foregroundColor: Colors.white,
-                elevation: 0,
-                actions: [
-                  IconButton(
-                    icon: Icon(Icons.share),
-                    onPressed: _shareViaApps,
-                    tooltip: 'Share Tournament',
+            headerSliverBuilder: (context, innerBoxIsScrolled) {
+              final isDark = Theme.of(context).brightness == Brightness.dark;
+              final hasBanner = _tournament.bannerUrl != null &&
+                  _tournament.bannerUrl!.isNotEmpty;
+              final statusText = _tournament.effectiveStatus.toUpperCase();
+              final statusDotColor = _getStatusDotColor(_tournament.effectiveStatus);
+
+              return [
+                SliverAppBar(
+                  expandedHeight: 304,
+                  pinned: true,
+                  elevation: 0,
+                  scrolledUnderElevation: 0,
+                  surfaceTintColor: Colors.transparent,
+                  backgroundColor:
+                      ScorePartnerHeaderPalette.solidFallback(isDark: isDark),
+                  foregroundColor: Colors.white,
+                  iconTheme: ScorePartnerHeaderPalette.whiteIconTheme,
+                  actionsIconTheme: ScorePartnerHeaderPalette.whiteIconTheme,
+                  systemOverlayStyle:
+                      ScorePartnerHeaderPalette.lightSystemOverlayStyle,
+                  leadingWidth: 58,
+                  leading: Center(
+                    child: ScorePartnerGlassIconButton.back(
+                      context,
+                      useDarkScrim: hasBanner,
+                    ),
                   ),
-                  Consumer<AuthProvider>(
-                    builder: (context, auth, _) {
-                      final userId = auth.user?.uid;
-                      final isOrganizer = userId == _tournament.organizerId;
-                      final isAdmin = _tournament.adminIds.contains(userId);
-                      final canManage = isOrganizer || isAdmin;
-                      return PopupMenuButton<String>(
-                        icon: Icon(Icons.more_vert),
-                        tooltip: 'More options',
-                        onSelected: (value) async {
-                          switch (value) {
-                            case 'copy_link':
-                              final link = AppConstants.tournamentUrl(_tournament.id);
-                              await Clipboard.setData(ClipboardData(text: link));
-                              if (mounted) {
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  const SnackBar(content: Text('Tournament link copied!')),
-                                );
-                              }
-                              break;
-
-                            case 'qr_code':
-                              _showQRCode();
-                              break;
-                            case 'manage_admins':
-                              _showManageAdmins();
-                              break;
-                            case 'view_join_requests':
-                              Navigator.push(
-                                context,
-                                MaterialPageRoute(
-                                  builder: (_) => TournamentJoinRequestsScreen(tournament: _tournament),
+                  titleSpacing: 4,
+                  title: Builder(
+                    builder: (context) {
+                      final opacity = _collapsedTitleOpacity(
+                        context,
+                        fallbackScrolled: innerBoxIsScrolled,
+                      );
+                      return AnimatedOpacity(
+                        duration: const Duration(milliseconds: 160),
+                        opacity: opacity,
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              _tournament.name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 16,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: -0.2,
+                              ),
+                            ),
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Container(
+                                  width: 7,
+                                  height: 7,
+                                  decoration: BoxDecoration(
+                                    color: statusDotColor,
+                                    shape: BoxShape.circle,
+                                    border: Border.all(
+                                      color: Colors.white,
+                                      width: 1,
+                                    ),
+                                  ),
                                 ),
-                              );
-                              break;
-                            case 'edit_tournament':
-                              _showEditTournamentDialog();
-                              break;
-                            case 'change_background':
-                              _showChangeBackgroundSheet();
-                              break;
-                            case 'delete_tournament':
-                              _showDeleteTournamentDialog();
-                              break;
-                          }
-                        },
-                        itemBuilder: (context) => [
-                          const PopupMenuItem(
-                            value: 'copy_link',
-                            child: ListTile(
-                              leading: Icon(Icons.copy, color: AppTheme.primaryOrange),
-                              title: Text('Copy Link'),
-                              dense: true,
-                              contentPadding: EdgeInsets.zero,
+                                const SizedBox(width: 5),
+                                Flexible(
+                                  child: Text(
+                                    '$statusText • ${_tournament.registeredTeamIds.length} Teams',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      color:
+                                          Colors.white.withValues(alpha: 0.9),
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ),
+                              ],
                             ),
-                          ),
-
-                          const PopupMenuItem(
-                            value: 'qr_code',
-                            child: ListTile(
-                              leading: Icon(Icons.qr_code, color: AppTheme.primaryOrange),
-                              title: Text('Show QR Code'),
-                              dense: true,
-                              contentPadding: EdgeInsets.zero,
-                            ),
-                          ),
-                          if (isOrganizer)
-                            const PopupMenuItem(
-                              value: 'manage_admins',
-                              child: ListTile(
-                                leading: Icon(Icons.admin_panel_settings, color: AppTheme.primaryOrange),
-                                title: Text('Manage Admins'),
-                                dense: true,
-                                contentPadding: EdgeInsets.zero,
-                              ),
-                            ),
-                          if (canManage)
-                            const PopupMenuItem(
-                              value: 'view_join_requests',
-                              child: ListTile(
-                                leading: Icon(Icons.group_add, color: AppTheme.primaryOrange),
-                                title: Text('Join Requests'),
-                                dense: true,
-                                contentPadding: EdgeInsets.zero,
-                              ),
-                            ),
-                          if (canManage)
-                            const PopupMenuItem(
-                              value: 'edit_tournament',
-                              child: ListTile(
-                                leading: Icon(Icons.edit, color: AppTheme.primaryOrange),
-                                title: Text('Edit Tournament'),
-                                dense: true,
-                                contentPadding: EdgeInsets.zero,
-                              ),
-                            ),
-                          if (canManage)
-                            const PopupMenuItem(
-                              value: 'change_background',
-                              child: ListTile(
-                                leading: Icon(Icons.image, color: AppTheme.primaryOrange),
-                                title: Text('Change Background'),
-                                dense: true,
-                                contentPadding: EdgeInsets.zero,
-                              ),
-                            ),
-                          if (canManage)
-                            const PopupMenuItem(
-                              value: 'delete_tournament',
-                              child: ListTile(
-                                leading: Icon(Icons.delete, color: Colors.red),
-                                title: Text('Delete Tournament', style: TextStyle(color: Colors.red)),
-                                dense: true,
-                                contentPadding: EdgeInsets.zero,
-                              ),
-                            ),
-                        ],
+                          ],
+                        ),
                       );
                     },
                   ),
-                ],
-                flexibleSpace: FlexibleSpaceBar(
-                  centerTitle: false,
-                  collapseMode: CollapseMode.pin,
-                  background: _AnimatedTournamentHeader(
-                    tournamentName: _tournament.name,
-                    location: _tournament.location,
-                    status: _tournament.effectiveStatus,
-                    teamsCount: _tournament.registeredTeamIds.length,
-                    maxTeams: _tournament.maxTeams,
-                    views: _tournament.views,
-                    bannerUrl: _tournament.bannerUrl,
+                  actions: [
+                    Center(
+                      child: ScorePartnerGlassIconButton(
+                        icon: Icons.share_rounded,
+                        tooltip: 'Share Tournament',
+                        useDarkScrim: hasBanner,
+                        onPressed: _shareViaApps,
+                      ),
+                    ),
+                    const SizedBox(width: 4),
+                    Consumer<AuthProvider>(
+                      builder: (context, auth, _) {
+                        final userId = auth.user?.uid;
+                        final isOrganizer = userId == _tournament.organizerId;
+                        final isAdmin = _tournament.adminIds.contains(userId);
+                        final canManage = isOrganizer || isAdmin;
+                        return PopupMenuButton<String>(
+                          tooltip: 'More options',
+                          padding: EdgeInsets.zero,
+                          onSelected: (value) async {
+                            switch (value) {
+                              case 'copy_link':
+                                final link =
+                                    AppConstants.tournamentUrl(_tournament.id);
+                                await Clipboard.setData(
+                                  ClipboardData(text: link),
+                                );
+                                if (mounted) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    const SnackBar(
+                                      content: Text('Tournament link copied!'),
+                                    ),
+                                  );
+                                }
+                                break;
+
+                              case 'qr_code':
+                                _showQRCode();
+                                break;
+                              case 'manage_admins':
+                                _showManageAdmins();
+                                break;
+                              case 'view_join_requests':
+                                Navigator.push(
+                                  context,
+                                  MaterialPageRoute(
+                                    builder: (_) =>
+                                        TournamentJoinRequestsScreen(
+                                      tournament: _tournament,
+                                    ),
+                                  ),
+                                );
+                                break;
+                              case 'edit_tournament':
+                                _showEditTournamentDialog();
+                                break;
+                              case 'change_background':
+                                _showChangeBackgroundSheet();
+                                break;
+                              case 'delete_tournament':
+                                _showDeleteTournamentDialog();
+                                break;
+                            }
+                          },
+                          itemBuilder: (context) => [
+                            const PopupMenuItem(
+                              value: 'copy_link',
+                              child: ListTile(
+                                leading: Icon(
+                                  Icons.copy,
+                                  color: AppTheme.primaryOrange,
+                                ),
+                                title: Text('Copy Link'),
+                                dense: true,
+                                contentPadding: EdgeInsets.zero,
+                              ),
+                            ),
+                            const PopupMenuItem(
+                              value: 'qr_code',
+                              child: ListTile(
+                                leading: Icon(
+                                  Icons.qr_code,
+                                  color: AppTheme.primaryOrange,
+                                ),
+                                title: Text('Show QR Code'),
+                                dense: true,
+                                contentPadding: EdgeInsets.zero,
+                              ),
+                            ),
+                            if (isOrganizer)
+                              const PopupMenuItem(
+                                value: 'manage_admins',
+                                child: ListTile(
+                                  leading: Icon(
+                                    Icons.admin_panel_settings,
+                                    color: AppTheme.primaryOrange,
+                                  ),
+                                  title: Text('Manage Admins'),
+                                  dense: true,
+                                  contentPadding: EdgeInsets.zero,
+                                ),
+                              ),
+                            if (canManage)
+                              const PopupMenuItem(
+                                value: 'view_join_requests',
+                                child: ListTile(
+                                  leading: Icon(
+                                    Icons.group_add,
+                                    color: AppTheme.primaryOrange,
+                                  ),
+                                  title: Text('Join Requests'),
+                                  dense: true,
+                                  contentPadding: EdgeInsets.zero,
+                                ),
+                              ),
+                            if (canManage)
+                              const PopupMenuItem(
+                                value: 'edit_tournament',
+                                child: ListTile(
+                                  leading: Icon(
+                                    Icons.edit,
+                                    color: AppTheme.primaryOrange,
+                                  ),
+                                  title: Text('Edit Tournament'),
+                                  dense: true,
+                                  contentPadding: EdgeInsets.zero,
+                                ),
+                              ),
+                            if (canManage)
+                              const PopupMenuItem(
+                                value: 'change_background',
+                                child: ListTile(
+                                  leading: Icon(
+                                    Icons.image,
+                                    color: AppTheme.primaryOrange,
+                                  ),
+                                  title: Text('Change Background'),
+                                  dense: true,
+                                  contentPadding: EdgeInsets.zero,
+                                ),
+                              ),
+                            if (canManage)
+                              const PopupMenuItem(
+                                value: 'delete_tournament',
+                                child: ListTile(
+                                  leading:
+                                      Icon(Icons.delete, color: Colors.red),
+                                  title: Text(
+                                    'Delete Tournament',
+                                    style: TextStyle(color: Colors.red),
+                                  ),
+                                  dense: true,
+                                  contentPadding: EdgeInsets.zero,
+                                ),
+                              ),
+                          ],
+                          child: Padding(
+                            padding: const EdgeInsets.only(right: 10, left: 2),
+                            child: Center(
+                              child: ScorePartnerGlassIconBox(
+                                icon: Icons.more_vert_rounded,
+                                useDarkScrim: hasBanner,
+                              ),
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                  ],
+                  flexibleSpace: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      FlexibleSpaceBar(
+                        centerTitle: false,
+                        collapseMode: CollapseMode.pin,
+                        background: _AnimatedTournamentHeader(
+                          tournamentName: _tournament.name,
+                          location: _tournament.location,
+                          status: _tournament.effectiveStatus,
+                          teamsCount: _tournament.registeredTeamIds.length,
+                          maxTeams: _tournament.maxTeams,
+                          views: _tournament.views,
+                          bannerUrl: _tournament.bannerUrl,
+                        ),
+                      ),
+                      Builder(
+                        builder: (context) {
+                          final opacity = _collapsedTitleOpacity(
+                            context,
+                            fallbackScrolled: innerBoxIsScrolled,
+                          );
+                          if (opacity <= 0.01) return const SizedBox.shrink();
+                          return Opacity(
+                            opacity: opacity,
+                            child: ScorePartnerHeaderBackdrop(
+                              isDark: isDark,
+                              showBorderHairline: true,
+                            ),
+                          );
+                        },
+                      ),
+                    ],
+                  ),
+                  bottom: PreferredSize(
+                    preferredSize: const Size.fromHeight(60),
+                    child: _buildNavigationPills(),
                   ),
                 ),
-                bottom: PreferredSize(
-                  preferredSize: const Size.fromHeight(60),
-                  child: _buildNavigationPills(),
-                ),
-              ),
-            ],
+              ];
+            },
             body: TabBarView(
               controller: _tabController,
               children: [
@@ -1469,6 +1616,36 @@ ${AppConstants.tournamentUrl(t.id)}
         );
       },
     );
+  }
+
+  double _collapsedTitleOpacity(
+    BuildContext context, {
+    required bool fallbackScrolled,
+  }) {
+    final settings =
+        context.dependOnInheritedWidgetOfExactType<FlexibleSpaceBarSettings>();
+    if (settings == null || settings.maxExtent <= settings.minExtent) {
+      return fallbackScrolled ? 1.0 : 0.0;
+    }
+    final fraction = ((settings.maxExtent - settings.currentExtent) /
+            (settings.maxExtent - settings.minExtent))
+        .clamp(0.0, 1.0);
+    return ((fraction - 0.55) / 0.30).clamp(0.0, 1.0);
+  }
+
+  Color _getStatusDotColor(String status) {
+    switch (status.toLowerCase()) {
+      case 'live':
+        return const Color(0xFF4ADE80);
+      case 'upcoming':
+        return const Color(0xFF60A5FA);
+      case 'registration':
+        return const Color(0xFFC084FC);
+      case 'completed':
+        return const Color(0xFFCBD5E1);
+      default:
+        return Colors.white;
+    }
   }
 
   Widget _buildBadgesAndPostersTab() {
@@ -6955,8 +7132,19 @@ class _AnimatedTournamentHeaderState extends State<_AnimatedTournamentHeader>
 
   @override
   Widget build(BuildContext context) {
-    final bool hasBanner = widget.bannerUrl != null && widget.bannerUrl!.isNotEmpty;
-    
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final gradientColors = isDark
+        ? const [
+            Color(0xFFD9531E),
+            Color(0xFFA8330A),
+            Color(0xFF6D1D04),
+          ]
+        : const [
+            Color(0xFFFF823A),
+            Color(0xFFF25218),
+            Color(0xFFC43106),
+          ];
+
     return Stack(
       fit: StackFit.expand,
       children: [
@@ -6975,18 +7163,18 @@ class _AnimatedTournamentHeaderState extends State<_AnimatedTournamentHeader>
           Container(
             decoration: BoxDecoration(
               gradient: LinearGradient(
-                begin: Alignment.centerLeft,
-                end: Alignment.centerRight,
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
                 colors: [
-                  Colors.black.withValues(alpha: 0.65),
-                  Colors.black.withValues(alpha: 0.32),
-                  Colors.black.withValues(alpha: 0.18),
+                  Colors.black.withValues(alpha: 0.48),
+                  Colors.black.withValues(alpha: 0.25),
+                  Colors.black.withValues(alpha: 0.68),
                 ],
               ),
             ),
           ),
         ] else ...[
-          // Default animated gradient background
+          // Stadium-orange animated gradient background
           AnimatedBuilder(
             animation: _shimmerController,
             builder: (context, child) {
@@ -6995,14 +7183,10 @@ class _AnimatedTournamentHeaderState extends State<_AnimatedTournamentHeader>
                   gradient: LinearGradient(
                     begin: Alignment.topLeft,
                     end: Alignment.bottomRight,
-                    colors: const [
-                      Color(0xFFFF6B35),
-                      Color(0xFFE64A19),
-                      Color(0xFFBF360C),
-                    ],
+                    colors: gradientColors,
                     stops: [
                       0.0,
-                      0.5 + (_shimmerAnimation.value * 0.1).clamp(-0.2, 0.2),
+                      0.52 + (_shimmerAnimation.value * 0.08).clamp(-0.15, 0.15),
                       1.0,
                     ],
                   ),
@@ -7010,7 +7194,7 @@ class _AnimatedTournamentHeaderState extends State<_AnimatedTournamentHeader>
               );
             },
           ),
-          // Decorative Pattern Overlay (only without banner)
+          // Warm stadium spotlight & concentric boundary rings (only without banner)
           Positioned.fill(
             child: CustomPaint(
               painter: _CirclePatternPainter(),
@@ -7018,7 +7202,7 @@ class _AnimatedTournamentHeaderState extends State<_AnimatedTournamentHeader>
           ),
         ],
 
-        // Floating Cricket Balls
+        // Floating Cricket Icons
         AnimatedBuilder(
           animation: _floatAnimation,
           builder: (context, child) {
@@ -7027,17 +7211,17 @@ class _AnimatedTournamentHeaderState extends State<_AnimatedTournamentHeader>
                 Positioned(
                   top: 30.h + _floatAnimation.value,
                   right: 20.w,
-                  child: _buildFloatingIcon(Icons.sports_cricket, 40, 0.15),
+                  child: _buildFloatingIcon(Icons.sports_cricket, 40, 0.14),
                 ),
                 Positioned(
-                  top: 80.h + (_floatAnimation.value * -0.7),
+                  top: 82.h + (_floatAnimation.value * -0.7),
                   right: 80.w,
-                  child: _buildFloatingIcon(Icons.sports_cricket, 25, 0.1),
+                  child: _buildFloatingIcon(Icons.sports_cricket, 24, 0.10),
                 ),
                 Positioned(
-                  top: 50.h + (_floatAnimation.value * 0.5),
+                  top: 56.h + (_floatAnimation.value * 0.5),
                   left: 30.w,
-                  child: _buildFloatingIcon(Icons.emoji_events, 30, 0.12),
+                  child: _buildFloatingIcon(Icons.emoji_events, 28, 0.11),
                 ),
                 Positioned(
                   bottom: 100.h + (_floatAnimation.value * -0.8),
@@ -7053,89 +7237,111 @@ class _AnimatedTournamentHeaderState extends State<_AnimatedTournamentHeader>
         SafeArea(
           bottom: false,
           child: Padding(
-            padding: EdgeInsets.fromLTRB(16.w, 52.h, 16.w, 68),
+            padding: EdgeInsets.fromLTRB(16.w, 56.h, 16.w, 72),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisAlignment: MainAxisAlignment.end,
               children: [
-                // Status Badge with Pulse Animation
-                ScaleTransition(
-                  scale: widget.status == 'live'
-                      ? _pulseAnimation
-                      : const AlwaysStoppedAnimation(1.0),
-                  child: Container(
-                    padding:
-                        EdgeInsets.symmetric(horizontal: 12.w, vertical: 5.h),
-                    decoration: BoxDecoration(
-                      color: _getStatusColor(widget.status),
-                      borderRadius: BorderRadius.circular(100.r),
-                      boxShadow: [
-                        BoxShadow(
-                          color: _getStatusColor(widget.status)
-                              .withValues(alpha: 0.45),
-                          blurRadius: 10,
-                          offset: const Offset(0, 2),
-                        ),
-                      ],
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        if (widget.status == 'live')
-                          Container(
-                            width: 7.w,
-                            height: 7.w,
-                            margin: EdgeInsets.only(right: 6.w),
-                            decoration: const BoxDecoration(
-                              color: Colors.white,
-                              shape: BoxShape.circle,
-                            ),
-                          ),
-                        Text(
-                          widget.status.toUpperCase(),
-                          style: TextStyle(
-                            color: Colors.white,
-                            fontWeight: FontWeight.w800,
-                            fontSize: 10.5.sp,
-                            letterSpacing: 0.9,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-                SizedBox(height: 12.h),
-
-                // Tournament Name & Views Pill
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.center,
+                // Status, Teams & Views Row
+                Wrap(
+                  spacing: 8.w,
+                  runSpacing: 6.h,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
-                    Expanded(
-                      child: Text(
-                        widget.tournamentName,
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontSize: 22.sp,
-                          fontWeight: FontWeight.w900,
-                          letterSpacing: -0.2,
-                          shadows: const [
-                            Shadow(
-                              color: Colors.black38,
-                              offset: Offset(0, 2),
-                              blurRadius: 6,
+                    // Status Badge with Pulse Animation
+                    ScaleTransition(
+                      scale: widget.status == 'live'
+                          ? _pulseAnimation
+                          : const AlwaysStoppedAnimation(1.0),
+                      child: Container(
+                        padding: EdgeInsets.symmetric(
+                          horizontal: 11.w,
+                          vertical: 5.h,
+                        ),
+                        decoration: BoxDecoration(
+                          color: _getStatusColor(widget.status),
+                          borderRadius: BorderRadius.circular(100.r),
+                          border: Border.all(
+                            color: Colors.white.withValues(alpha: 0.25),
+                          ),
+                          boxShadow: [
+                            BoxShadow(
+                              color: _getStatusColor(widget.status)
+                                  .withValues(alpha: 0.45),
+                              blurRadius: 10,
+                              offset: const Offset(0, 2),
                             ),
                           ],
                         ),
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (widget.status == 'live')
+                              Container(
+                                width: 7.w,
+                                height: 7.w,
+                                margin: EdgeInsets.only(right: 6.w),
+                                decoration: const BoxDecoration(
+                                  color: Colors.white,
+                                  shape: BoxShape.circle,
+                                ),
+                              ),
+                            Text(
+                              widget.status.toUpperCase(),
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontWeight: FontWeight.w800,
+                                fontSize: 10.5.sp,
+                                letterSpacing: 0.9,
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                     ),
-                    SizedBox(width: 8.w),
+                    // Teams Chip
                     Container(
-                      padding:
-                          EdgeInsets.symmetric(horizontal: 10.w, vertical: 5.h),
+                      padding: EdgeInsets.symmetric(
+                        horizontal: 10.w,
+                        vertical: 5.h,
+                      ),
                       decoration: BoxDecoration(
-                        color: Colors.black.withValues(alpha: 0.25),
+                        color: Colors.black.withValues(alpha: 0.24),
+                        borderRadius: BorderRadius.circular(100.r),
+                        border: Border.all(
+                          color: Colors.white.withValues(alpha: 0.22),
+                        ),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.groups_rounded,
+                            color: Colors.white,
+                            size: 13.5.sp,
+                          ),
+                          SizedBox(width: 5.w),
+                          Text(
+                            widget.maxTeams > 0
+                                ? '${widget.teamsCount}/${widget.maxTeams} Teams'
+                                : '${widget.teamsCount} Teams',
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontSize: 11.5.sp,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    // Views Pill
+                    Container(
+                      padding: EdgeInsets.symmetric(
+                        horizontal: 10.w,
+                        vertical: 5.h,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Colors.black.withValues(alpha: 0.24),
                         borderRadius: BorderRadius.circular(100.r),
                         border: Border.all(
                           color: Colors.white.withValues(alpha: 0.22),
@@ -7147,14 +7353,14 @@ class _AnimatedTournamentHeaderState extends State<_AnimatedTournamentHeader>
                           Icon(
                             Icons.visibility_rounded,
                             color: Colors.white,
-                            size: 14.sp,
+                            size: 13.5.sp,
                           ),
                           SizedBox(width: 4.w),
                           Text(
                             '${widget.views}',
                             style: TextStyle(
                               color: Colors.white,
-                              fontSize: 12.sp,
+                              fontSize: 11.5.sp,
                               fontWeight: FontWeight.w800,
                             ),
                           ),
@@ -7162,6 +7368,27 @@ class _AnimatedTournamentHeaderState extends State<_AnimatedTournamentHeader>
                       ),
                     ),
                   ],
+                ),
+                SizedBox(height: 10.h),
+
+                // Tournament Name
+                Text(
+                  widget.tournamentName,
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 22.sp,
+                    fontWeight: FontWeight.w900,
+                    letterSpacing: -0.2,
+                    shadows: const [
+                      Shadow(
+                        color: Colors.black45,
+                        offset: Offset(0, 2),
+                        blurRadius: 8,
+                      ),
+                    ],
+                  ),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
                 ),
                 SizedBox(height: 10.h),
 
@@ -7182,13 +7409,15 @@ class _AnimatedTournamentHeaderState extends State<_AnimatedTournamentHeader>
                   },
                   borderRadius: BorderRadius.circular(100.r),
                   child: Container(
-                    padding:
-                        EdgeInsets.symmetric(vertical: 6.h, horizontal: 10.w),
+                    padding: EdgeInsets.symmetric(
+                      vertical: 6.h,
+                      horizontal: 10.w,
+                    ),
                     decoration: BoxDecoration(
-                      color: Colors.black.withValues(alpha: 0.22),
+                      color: Colors.black.withValues(alpha: 0.24),
                       borderRadius: BorderRadius.circular(100.r),
                       border: Border.all(
-                        color: Colors.white.withValues(alpha: 0.20),
+                        color: Colors.white.withValues(alpha: 0.22),
                       ),
                     ),
                     child: Row(
@@ -7236,7 +7465,7 @@ class _AnimatedTournamentHeaderState extends State<_AnimatedTournamentHeader>
     return Icon(
       icon,
       size: size,
-      color: ThemeHelper.of(context).cardBg.withOpacity(opacity),
+      color: Colors.white.withValues(alpha: opacity),
     );
   }
 
@@ -7256,16 +7485,26 @@ class _AnimatedTournamentHeaderState extends State<_AnimatedTournamentHeader>
   }
 }
 
-// Custom Painter for decorative circle pattern
+// Custom Painter for stadium floodlight & decorative boundary ring pattern
 class _CirclePatternPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
-    final paint = Paint()
-      ..color = Colors.white.withOpacity(0.05)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1;
+    final spotlightPaint = Paint()
+      ..shader = RadialGradient(
+        center: const Alignment(0.8, -0.75),
+        radius: 0.9,
+        colors: [
+          const Color(0xFFFFC178).withValues(alpha: 0.24),
+          Colors.transparent,
+        ],
+      ).createShader(Offset.zero & size);
+    canvas.drawRect(Offset.zero & size, spotlightPaint);
 
-    // Draw multiple decorative circles
+    final paint = Paint()
+      ..color = Colors.white.withValues(alpha: 0.08)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.2;
+
     canvas.drawCircle(
       Offset(size.width * 0.85, size.height * 0.2),
       60,
@@ -7273,17 +7512,22 @@ class _CirclePatternPainter extends CustomPainter {
     );
     canvas.drawCircle(
       Offset(size.width * 0.85, size.height * 0.2),
-      90,
+      98,
       paint,
     );
     canvas.drawCircle(
-      Offset(size.width * 0.1, size.height * 0.7),
-      40,
-      paint,
+      Offset(size.width * 0.85, size.height * 0.2),
+      138,
+      paint..color = Colors.white.withValues(alpha: 0.05),
     );
     canvas.drawCircle(
-      Offset(size.width * 0.1, size.height * 0.7),
-      60,
+      Offset(size.width * 0.1, size.height * 0.72),
+      42,
+      paint..color = Colors.white.withValues(alpha: 0.07),
+    );
+    canvas.drawCircle(
+      Offset(size.width * 0.1, size.height * 0.72),
+      68,
       paint,
     );
   }

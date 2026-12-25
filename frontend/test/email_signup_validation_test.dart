@@ -65,8 +65,11 @@ class _FakeEmailAuthProvider extends AuthProvider {
 
   int signUpCalls = 0;
   int signInCalls = 0;
+  int resetEmailCalls = 0;
   String? lastEmail;
   String? lastPassword;
+  String? lastResetEmail;
+  String? failNextResetWith;
 
   @override
   UserModel? get user => fakeUser;
@@ -107,6 +110,21 @@ class _FakeEmailAuthProvider extends AuthProvider {
       fakeUser = _makeEmailUser(isVerified: false, isProfileComplete: true);
     }
     notifyListeners();
+  }
+
+  @override
+  Future<bool> sendPasswordResetEmail(String email) async {
+    resetEmailCalls++;
+    lastResetEmail = email;
+    if (failNextResetWith != null) {
+      fakeError = failNextResetWith;
+      failNextResetWith = null;
+      notifyListeners();
+      return false;
+    }
+    fakeError = null;
+    notifyListeners();
+    return true;
   }
 }
 
@@ -440,5 +458,202 @@ void main() {
 
       await tester.pumpWidget(const SizedBox());
     });
+  });
+
+  group('Email Password Reset Flow & UI', () {
+    test('validatePasswordResetEmail, executePasswordResetFlow, and error mapping behave accurately',
+        () async {
+      expect(
+        AuthService.validatePasswordResetEmail(''),
+        'Please enter your email address',
+      );
+      expect(
+        AuthService.validatePasswordResetEmail('bad-email'),
+        'Please enter a valid email address',
+      );
+      expect(
+        AuthService.validatePasswordResetEmail('  player@scorepartner.in  '),
+        isNull,
+      );
+
+      String? sentTo;
+      await AuthService.executePasswordResetFlow(
+        email: '  player@scorepartner.in  ',
+        sendResetEmail: (email) async {
+          sentTo = email;
+        },
+      );
+      expect(sentTo, 'player@scorepartner.in');
+
+      var skipped = true;
+      await expectLater(
+        AuthService.executePasswordResetFlow(
+          email: 'invalid@@email',
+          sendResetEmail: (_) async {
+            skipped = false;
+          },
+        ),
+        throwsException,
+      );
+      expect(skipped, isTrue);
+
+      expect(
+        AuthService.mapEmailAuthError(
+          FirebaseAuthException(code: 'user-not-found'),
+          forPasswordReset: true,
+        ),
+        'No account found with this email address.',
+      );
+      expect(
+        AuthService.mapEmailAuthError(
+          FirebaseAuthException(code: 'missing-email'),
+          forPasswordReset: true,
+        ),
+        'Please enter your email address',
+      );
+      expect(
+        AuthService.mapEmailAuthError(
+          FirebaseAuthException(code: 'operation-not-allowed'),
+          forPasswordReset: true,
+        ),
+        contains('Password reset via email is not enabled'),
+      );
+    });
+
+    Future<void> pumpLoginScreen(
+      WidgetTester tester,
+      _FakeEmailAuthProvider provider, {
+      Size size = const Size(320, 568),
+    }) async {
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      await tester.pumpWidget(
+        ChangeNotifierProvider<AuthProvider>.value(
+          value: provider,
+          child: ScreenUtilInit(
+            designSize: const Size(390, 844),
+            minTextAdapt: true,
+            splitScreenMode: true,
+            builder: (_, _) => MaterialApp(
+              theme: AppTheme.lightTheme,
+              home: const EmailAuthScreen(),
+            ),
+          ),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 1700));
+    }
+
+    testWidgets(
+      'Forgot Password button opens dialog, pre-fills email, validates, handles errors cleanly, and sends reset link',
+      (tester) async {
+        final fakeProvider = _FakeEmailAuthProvider();
+        await pumpLoginScreen(tester, fakeProvider);
+
+        // Forgot Password shortcut visible in Sign In mode
+        final forgotBtn = find.byKey(const ValueKey<String>('forgot_password_button'));
+        expect(forgotBtn, findsOneWidget);
+
+        // Toggling to Sign Up hides Forgot Password shortcut
+        final toggleFinder = find.textContaining(
+          "Don't have an account?",
+          findRichText: true,
+        );
+        await tester.ensureVisible(toggleFinder);
+        await tester.tap(toggleFinder);
+        await tester.pump(const Duration(milliseconds: 450));
+        expect(forgotBtn, findsNothing);
+
+        // Toggle back to Sign In
+        final signInToggle = find.textContaining(
+          'Already have an account?',
+          findRichText: true,
+        );
+        await tester.ensureVisible(signInToggle);
+        await tester.tap(signInToggle);
+        await tester.pump(const Duration(milliseconds: 450));
+        expect(forgotBtn, findsOneWidget);
+
+        // Pre-fill main email input and open Reset Password dialog
+        await tester.enterText(
+          find.byType(TextField).first,
+          '  captain@scorepartner.in  ',
+        );
+        await tester.ensureVisible(forgotBtn);
+        await tester.tap(forgotBtn);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+
+        expect(find.text('Reset Password'), findsOneWidget);
+        final resetField = find.byKey(const ValueKey<String>('reset_password_email_field'));
+        expect(
+          tester.widget<TextField>(resetField).controller?.text,
+          'captain@scorepartner.in',
+        );
+        expect(tester.takeException(), isNull);
+
+        // Invalid email shows inline error in dialog and does not call provider
+        await tester.enterText(resetField, 'bad-email');
+        await tester.tap(find.byKey(const ValueKey<String>('send_reset_link_button')));
+        await tester.pump();
+        expect(fakeProvider.resetEmailCalls, 0);
+        expect(find.text('Please enter a valid email address'), findsOneWidget);
+
+        // Simulated backend/Firebase failure shows inline error and clears cleanly on Cancel
+        fakeProvider.failNextResetWith =
+            'Exception: No account found with this email address.';
+        await tester.enterText(resetField, 'unknown@scorepartner.in');
+        await tester.tap(find.byKey(const ValueKey<String>('send_reset_link_button')));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 200));
+        expect(fakeProvider.resetEmailCalls, 1);
+        expect(find.text('No account found with this email address.'), findsOneWidget);
+
+        await tester.ensureVisible(find.text('Cancel'));
+        await tester.tap(find.text('Cancel'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(find.byType(AuthErrorBanner), findsNothing);
+
+        // Re-open and send valid reset link -> transitions to confirmation & supports resend
+        await tester.ensureVisible(forgotBtn);
+        await tester.tap(forgotBtn);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+        await tester.enterText(
+          find.byKey(const ValueKey<String>('reset_password_email_field')),
+          '  captain@scorepartner.in  ',
+        );
+        await tester.ensureVisible(find.byKey(const ValueKey<String>('send_reset_link_button')));
+        await tester.tap(find.byKey(const ValueKey<String>('send_reset_link_button')));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+
+        expect(fakeProvider.resetEmailCalls, 2);
+        expect(fakeProvider.lastResetEmail, 'captain@scorepartner.in');
+        expect(find.text('Reset Link Sent!'), findsOneWidget);
+        expect(find.text('captain@scorepartner.in'), findsAtLeastNWidgets(1));
+        expect(tester.takeException(), isNull);
+
+        // Resend Reset Link invokes provider again
+        await tester.ensureVisible(find.text('Resend Reset Link'));
+        await tester.tap(find.text('Resend Reset Link'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(fakeProvider.resetEmailCalls, 3);
+        expect(find.textContaining('Another reset link has been sent'), findsOneWidget);
+
+        await tester.ensureVisible(find.text('Back to Sign In'));
+        await tester.tap(find.text('Back to Sign In'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(find.text('Reset Link Sent!'), findsNothing);
+        expect(tester.takeException(), isNull);
+
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
   });
 }

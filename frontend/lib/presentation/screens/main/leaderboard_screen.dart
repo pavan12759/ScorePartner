@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:scorepatner/presentation/widgets/common/scorepartner_app_bar.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:provider/provider.dart';
 import 'package:scorepatner/core/theme/app_theme.dart';
@@ -373,31 +374,10 @@ class _LeaderboardScreenState extends State<LeaderboardScreen>
 
     return Scaffold(
       backgroundColor: th.scaffoldBg,
-      appBar: AppBar(
-        elevation: 0,
-        backgroundColor: th.isDark ? AppTheme.darkAppBar : AppTheme.primaryOrange,
-        foregroundColor: Colors.white,
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Leaderboard',
-              style: TextStyle(
-                fontSize: 18.sp,
-                fontWeight: FontWeight.w800,
-                color: Colors.white,
-              ),
-            ),
-            Text(
-              _headerSubtitle(currentUser),
-              style: TextStyle(
-                fontSize: 11.sp,
-                fontWeight: FontWeight.w500,
-                color: Colors.white.withValues(alpha: 0.85),
-              ),
-            ),
-          ],
-        ),
+      appBar: ScorePartnerAppBar(
+        titleText: 'Leaderboard',
+        subtitle: _headerSubtitle(currentUser),
+        useDarkModeBar: true,
         actions: [
           IconButton(
             tooltip: 'Refresh rankings',

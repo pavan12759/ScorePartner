@@ -449,6 +449,8 @@ class _TeamPosterScreenState extends State<TeamPosterScreen> {
         ),
         backgroundColor: const Color(0xFF111827),
         foregroundColor: Colors.white,
+        iconTheme: const IconThemeData(color: Colors.white),
+        actionsIconTheme: const IconThemeData(color: Colors.white),
         elevation: 0,
         actions: [
           IconButton(

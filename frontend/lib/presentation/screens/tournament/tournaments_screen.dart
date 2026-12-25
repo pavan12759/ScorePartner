@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:scorepatner/presentation/widgets/common/scorepartner_app_bar.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../data/models/team_model.dart';
@@ -21,10 +22,8 @@ class _TournamentsScreenState extends State<TournamentsScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: ThemeHelper.of(context).dividerColor,
-      appBar: AppBar(
-        title: const Text('Tournaments'),
-        backgroundColor: AppTheme.primaryOrange,
-        foregroundColor: Colors.white,
+      appBar: const ScorePartnerAppBar(
+        titleText: 'Tournaments',
       ),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: () async {

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:scorepatner/presentation/widgets/common/scorepartner_app_bar.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../data/models/match_model.dart';
@@ -79,14 +80,12 @@ class _PlayerSelectionScreenState extends State<PlayerSelectionScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
-        title: Text('${widget.teamName} Playing XI', overflow: TextOverflow.ellipsis),
-        backgroundColor: AppTheme.primaryOrange,
-        foregroundColor: Colors.white,
+      appBar: ScorePartnerAppBar(
+        titleText: '${widget.teamName} Playing XI',
         actions: [
           TextButton.icon(
             onPressed: _controllers.length >= 2 ? _submitPlayers : null,
-            icon: Icon(Icons.check, color: Colors.white),
+            icon: const Icon(Icons.check, color: Colors.white),
             label: const Text('Done', style: TextStyle(color: Colors.white)),
           ),
         ],

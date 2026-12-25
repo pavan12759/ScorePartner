@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:scorepatner/presentation/widgets/common/scorepartner_app_bar.dart';
 import 'package:scorepatner/core/theme/app_theme.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import '../../../core/theme/app_theme.dart';
@@ -35,16 +36,16 @@ class _LiveFeedScreenState extends State<LiveFeedScreen>
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: ThemeHelper.of(context).scaffoldBg,
-      appBar: AppBar(
-        title: const Text('Matches'),
-        backgroundColor: AppTheme.primaryOrange,
-        foregroundColor: Colors.white,
-        elevation: 0,
+      appBar: ScorePartnerAppBar(
+        titleText: 'Matches',
         bottom: TabBar(
           controller: _tabController,
           indicatorColor: Colors.white,
+          indicatorWeight: 3,
+          dividerColor: Colors.transparent,
           labelColor: Colors.white,
           unselectedLabelColor: Colors.white70,
+          labelStyle: const TextStyle(fontWeight: FontWeight.w700),
           tabs: const [
             Tab(text: 'LIVE'),
             Tab(text: 'Upcoming'),
