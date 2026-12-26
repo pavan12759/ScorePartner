@@ -285,5 +285,89 @@ void main() {
       );
       expect(staleCleaned, isTrue);
     });
+
+    test('MatchStatsCalculator merges mismatched bat/bowl IDs per team and assigns MoM strictly to winning all-rounder', () {
+      final now = DateTime(2026, 6, 1);
+      final match = MatchModel(
+        id: 'm-calc-mom',
+        matchName: 'RCB vs srirangapur',
+        team1Id: 'rcb',
+        team2Id: 'sr',
+        team1Name: 'Royal Challengers Bangalore',
+        team2Name: 'srirangapur',
+        ground: 'Ground',
+        location: 'City',
+        matchType: 'tennis_ball',
+        matchFormat: 'T20',
+        oversPerSide: 20,
+        scheduledDate: now,
+        status: 'completed',
+        currentInnings: 2,
+        currentBattingTeam: 'team2',
+        bowlingTeam: 'team1',
+        currentOver: 20,
+        currentBall: 0,
+        winnerTeamId: 'sr',
+        result: MatchResult(winner: 'srirangapur', margin: '10 wickets', manOfMatch: 'Dasari Vinay'),
+        team1Score: TeamScore(
+          runs: 207,
+          wickets: 7,
+          overs: 20.0,
+          batters: [
+            BatterStats(playerId: 'uid_rcb_vinay', playerName: 'Dasari Vinay', runs: 43, balls: 28, isOut: true),
+          ],
+          bowlers: [
+            BowlerStats(playerId: 'uid_rcb_vinay', playerName: 'Dasari Vinay', overs: 4, balls: 5, runs: 57, wickets: 0),
+          ],
+        ),
+        team2Score: TeamScore(
+          runs: 212,
+          wickets: 0,
+          overs: 20.0,
+          batters: [
+            BatterStats(playerId: 'uid_sr_vinay', playerName: 'Dasari Vinay', runs: 111, balls: 59, fours: 2, sixes: 5),
+            BatterStats(playerId: 'uid_tharun', playerName: 'Tharun kumar', runs: 92, balls: 60),
+          ],
+          bowlers: [
+            BowlerStats(playerId: 'temp_bowl_tharun', playerName: 'Tharun kumar (C)', overs: 4, balls: 0, runs: 66, wickets: 3),
+          ],
+        ),
+        ballByBall: [
+          BallEvent(
+            overNumber: 1,
+            ballNumber: 1,
+            battingTeam: 'rcb',
+            bowlerId: 'temp_bowl_tharun',
+            bowlerName: 'Tharun kumar (C)',
+            batsmanId: 'b1',
+            batsmanName: 'B1',
+            runs: 0,
+            wicket: Wicket(type: 'caught', playerId: 'b1', fielderId: 'uid_tharun', fielderName: 'Tharun kumar'),
+            commentary: '',
+            timestamp: now,
+          ),
+        ],
+        createdBy: 'u1',
+        createdAt: now,
+        updatedAt: now,
+      );
+
+      final perfs = MatchStatsCalculator.calculateAllPerformances(match);
+      final tharunPerfs = perfs.where((p) => p.playerId == 'uid_tharun' || p.playerName.startsWith('Tharun')).toList();
+      expect(tharunPerfs.length, 1);
+      final tharun = tharunPerfs.first;
+      expect(tharun.runsScored, 92);
+      expect(tharun.wickets, 3);
+      expect(tharun.catches, 1);
+      expect(tharun.isWinner, isTrue);
+      expect(tharun.isManOfMatch, isTrue);
+
+      final srVinay = perfs.firstWhere((p) => p.playerId == 'uid_sr_vinay');
+      final rcbVinay = perfs.firstWhere((p) => p.playerId == 'uid_rcb_vinay');
+      expect(srVinay.isManOfMatch, isFalse);
+      expect(srVinay.isWinner, isTrue);
+      expect(rcbVinay.isManOfMatch, isFalse);
+      expect(rcbVinay.isWinner, isFalse);
+    });
   });
 }

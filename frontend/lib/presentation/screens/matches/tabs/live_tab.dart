@@ -11,6 +11,7 @@ import 'package:scorepatner/presentation/screens/profile/player_profile_screen.d
 import 'package:scorepatner/presentation/widgets/player_avatar_widget.dart';
 import 'package:scorepatner/presentation/widgets/match_initialization_dialog.dart';
 import 'package:scorepatner/presentation/widgets/dls_calculator_widget.dart';
+import 'package:scorepatner/presentation/widgets/mvp_calculator_widget.dart';
 import 'package:scorepatner/presentation/screens/matches/poster/match_summary_poster_screen.dart';
 import 'package:scorepatner/core/utils/image_utils.dart';
 
@@ -577,8 +578,8 @@ class _LiveTabState extends State<LiveTab> with SingleTickerProviderStateMixin {
       for (final b in team2ScoreToUse.batters) (stats: b, teamName: match.team2Name),
     ];
     final allBowlers = <({BowlerStats stats, String teamName})>[
-      for (final bw in team1ScoreToUse.bowlers) (stats: bw, teamName: match.team2Name),
-      for (final bw in team2ScoreToUse.bowlers) (stats: bw, teamName: match.team1Name),
+      for (final bw in team1ScoreToUse.bowlers) (stats: bw, teamName: match.team1Name),
+      for (final bw in team2ScoreToUse.bowlers) (stats: bw, teamName: match.team2Name),
     ];
 
     ({BatterStats stats, String teamName})? topBatter;
@@ -1283,166 +1284,26 @@ class _LiveTabState extends State<LiveTab> with SingleTickerProviderStateMixin {
       );
     }
 
-    final team1ScoreToUse = match.isSuperOver && match.mainMatchScores != null
-        ? match.mainMatchScores!['team1']!
-        : match.team1Score;
-    final team2ScoreToUse = match.isSuperOver && match.mainMatchScores != null
-        ? match.mainMatchScores!['team2']!
-        : match.team2Score;
+    final pom = resolvePlayerOfTheMatch(match);
+    if (pom == null) return const SizedBox.shrink();
 
-    ({String playerId, String teamName, String? batStat, String? bowlStat})
-        resolvePlayerStats(String targetName) {
-      final q = targetName.trim().toLowerCase();
-      bool isMatch(String n) {
-        final s = n.trim().toLowerCase();
-        return s.isNotEmpty && (s == q || s.contains(q) || q.contains(s));
-      }
-
-      String id = '';
-      String team = '';
-      String? bat;
-      String? bowl;
-
-      for (final b in team1ScoreToUse.batters) {
-        if (isMatch(b.playerName)) {
-          if (b.playerId.isNotEmpty) id = b.playerId;
-          team = match.team1Name;
-          if (b.runs > 0 || b.balls > 0) {
-            bat = '${b.runs}${b.isOut ? '' : '*'} (${b.balls})';
-          }
-          break;
-        }
-      }
-      if (bat == null && team.isEmpty) {
-        for (final b in team2ScoreToUse.batters) {
-          if (isMatch(b.playerName)) {
-            if (b.playerId.isNotEmpty) id = b.playerId;
-            team = match.team2Name;
-            if (b.runs > 0 || b.balls > 0) {
-              bat = '${b.runs}${b.isOut ? '' : '*'} (${b.balls})';
-            }
-            break;
-          }
-        }
-      }
-      for (final bw in team1ScoreToUse.bowlers) {
-        if (isMatch(bw.playerName)) {
-          if (id.isEmpty && bw.playerId.isNotEmpty) id = bw.playerId;
-          if (team.isEmpty) team = match.team2Name;
-          if (bw.wickets > 0 || bw.balls > 0 || bw.overs > 0) {
-            bowl = '${bw.wickets}/${bw.runs} (${bw.oversDisplay} ov)';
-          }
-          break;
-        }
-      }
-      if (bowl == null) {
-        for (final bw in team2ScoreToUse.bowlers) {
-          if (isMatch(bw.playerName)) {
-            if (id.isEmpty && bw.playerId.isNotEmpty) id = bw.playerId;
-            if (team.isEmpty) team = match.team1Name;
-            if (bw.wickets > 0 || bw.balls > 0 || bw.overs > 0) {
-              bowl = '${bw.wickets}/${bw.runs} (${bw.oversDisplay} ov)';
-            }
-            break;
-          }
-        }
-      }
-      if (id.isEmpty) {
-        for (final ball in match.ballByBall) {
-          if (isMatch(ball.batsmanName) && ball.batsmanId.isNotEmpty) {
-            id = ball.batsmanId;
-            break;
-          }
-          if (isMatch(ball.bowlerName) && ball.bowlerId.isNotEmpty) {
-            id = ball.bowlerId;
-            break;
-          }
-        }
-      }
-      if (id.isEmpty) id = targetName.trim();
-      return (playerId: id, teamName: team, batStat: bat, bowlStat: bowl);
-    }
-
-    // 1. Check if Man of the Match is declared
-    if (match.result?.manOfMatch != null && match.result!.manOfMatch.trim().isNotEmpty) {
-      final declaredName = match.result!.manOfMatch.trim();
-      final info = resolvePlayerStats(declaredName);
-      return _buildPlayerOfTheMatchCard(
-        declaredName,
-        info.playerId,
-        'PLAYER OF THE MATCH',
-        info.batStat,
-        info.bowlStat,
-        teamName: info.teamName,
-      );
-    }
-
-    // 2. Auto-select Player of the Match across winning team (or both teams on tie/draw)
-    TeamScore? winningBatScore;
-    TeamScore? winningBowlScore;
-    String winningTeamName = '';
-    if (match.winnerTeamId == match.team1Id) {
-      winningBatScore = team1ScoreToUse;
-      winningBowlScore = team2ScoreToUse;
-      winningTeamName = match.team1Name;
-    } else if (match.winnerTeamId == match.team2Id) {
-      winningBatScore = team2ScoreToUse;
-      winningBowlScore = team1ScoreToUse;
-      winningTeamName = match.team2Name;
-    } else if (team1ScoreToUse.runs > team2ScoreToUse.runs) {
-      winningBatScore = team1ScoreToUse;
-      winningBowlScore = team2ScoreToUse;
-      winningTeamName = match.team1Name;
-    } else if (team2ScoreToUse.runs > team1ScoreToUse.runs) {
-      winningBatScore = team2ScoreToUse;
-      winningBowlScore = team1ScoreToUse;
-      winningTeamName = match.team2Name;
-    }
-
-    final candidatesBat = winningBatScore != null
-        ? winningBatScore.batters
-        : [...team1ScoreToUse.batters, ...team2ScoreToUse.batters];
-    final candidatesBowl = winningBowlScore != null
-        ? winningBowlScore.bowlers
-        : [...team1ScoreToUse.bowlers, ...team2ScoreToUse.bowlers];
-
-    final Map<String, ({String name, String id, double pts})> scores = {};
-    for (final b in candidatesBat) {
-      final key = b.playerId.isNotEmpty ? b.playerId : b.playerName.trim().toLowerCase();
-      if (key.isEmpty) continue;
-      final pts = (b.runs * 1.0) + b.fours + (b.sixes * 2.0);
-      final prev = scores[key];
-      scores[key] = (
-        name: b.playerName,
-        id: b.playerId.isNotEmpty ? b.playerId : (prev?.id ?? ''),
-        pts: (prev?.pts ?? 0) + pts,
-      );
-    }
-    for (final bw in candidatesBowl) {
-      final key = bw.playerId.isNotEmpty ? bw.playerId : bw.playerName.trim().toLowerCase();
-      if (key.isEmpty) continue;
-      final pts = (bw.wickets * 20.0) + (bw.maidens * 10.0);
-      final prev = scores[key];
-      scores[key] = (
-        name: prev?.name ?? bw.playerName,
-        id: bw.playerId.isNotEmpty ? bw.playerId : (prev?.id ?? ''),
-        pts: (prev?.pts ?? 0) + pts,
-      );
-    }
-    if (scores.isEmpty) return const SizedBox.shrink();
-
-    final ranked = scores.values.toList()..sort((a, b) => b.pts.compareTo(a.pts));
-    final best = ranked.first;
-    if (best.pts <= 0) return const SizedBox.shrink();
-    final info = resolvePlayerStats(best.name);
+    final batStat = (pom.hasBatted || pom.runs > 0 || pom.balls > 0)
+        ? (pom.battingSummary.isNotEmpty
+            ? pom.battingSummary
+            : '${pom.runs}${pom.isOut ? '' : '*'} (${pom.balls})')
+        : null;
+    final bowlStat = (pom.hasBowled &&
+            (pom.wickets > 0 || pom.bowlingOvers > 0 || pom.bowlingBalls > 0))
+        ? pom.bowlingSummary
+        : null;
 
     return _buildPlayerOfTheMatchCard(
-      best.name,
-      best.id.isNotEmpty ? best.id : info.playerId,
+      pom.playerName,
+      pom.playerId.isNotEmpty ? pom.playerId : pom.playerName,
       'PLAYER OF THE MATCH',
-      info.batStat,
-      info.bowlStat,
-      teamName: info.teamName.isNotEmpty ? info.teamName : winningTeamName,
+      batStat,
+      bowlStat,
+      teamName: pom.teamName,
     );
   }
 

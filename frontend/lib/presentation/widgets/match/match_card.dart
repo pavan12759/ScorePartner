@@ -7,6 +7,7 @@ import 'package:scorepatner/data/models/team_model.dart';
 import 'package:scorepatner/data/services/firebase_data_service.dart';
 import 'package:scorepatner/data/services/test_match_engine.dart';
 import 'package:scorepatner/presentation/widgets/match/pin_live_score_button.dart';
+import 'package:scorepatner/presentation/widgets/mvp_calculator_widget.dart';
 import 'package:scorepatner/presentation/widgets/team_logo_widget.dart';
 import '../../../../core/utils/app_responsive.dart';
 
@@ -663,31 +664,39 @@ class MatchCard extends StatelessWidget {
               overflow: TextOverflow.ellipsis,
             ),
           ),
-          if (isCompleted && m.result?.manOfMatch != null && m.result!.manOfMatch.isNotEmpty) ...[
-            SizedBox(width: 4.w),
-            Flexible(
-              flex: 2,
-              child: Align(
-                alignment: Alignment.centerRight,
-                child: Container(
-                  padding: EdgeInsets.symmetric(horizontal: 5.w, vertical: 1.5.h),
-                  decoration: BoxDecoration(
-                    color: Colors.amber.withOpacity(0.15),
-                    borderRadius: BorderRadius.circular(4.r),
-                  ),
-                  child: Text(
-                    'POTM: ${m.result!.manOfMatch}',
-                    style: TextStyle(
-                      fontSize: 8.5.sp,
-                      fontWeight: FontWeight.w700,
-                      color: Colors.amber[800],
+          if (isCompleted) ...[
+            Builder(builder: (context) {
+              final potmName =
+                  (resolvePlayerOfTheMatch(m)?.playerName ??
+                          m.result?.manOfMatch ??
+                          '')
+                      .trim();
+              if (potmName.isEmpty) return const SizedBox.shrink();
+              return Flexible(
+                flex: 2,
+                child: Align(
+                  alignment: Alignment.centerRight,
+                  child: Container(
+                    margin: EdgeInsets.only(left: 4.w),
+                    padding: EdgeInsets.symmetric(horizontal: 5.w, vertical: 1.5.h),
+                    decoration: BoxDecoration(
+                      color: Colors.amber.withOpacity(0.15),
+                      borderRadius: BorderRadius.circular(4.r),
                     ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                    child: Text(
+                      'POTM: $potmName',
+                      style: TextStyle(
+                        fontSize: 8.5.sp,
+                        fontWeight: FontWeight.w700,
+                        color: Colors.amber[800],
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
                   ),
                 ),
-              ),
-            ),
+              );
+            }),
           ],
         ],
       ),

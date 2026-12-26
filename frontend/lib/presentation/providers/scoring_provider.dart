@@ -5,11 +5,13 @@ import '../../data/models/team_model.dart';
 import '../../data/services/api_service.dart';
 import '../../data/services/firebase_data_service.dart';
 import '../../data/services/commentary_service.dart';
+import '../../data/services/live_commentary_engine.dart';
 import '../../data/services/dls_calculator.dart';
 import '../../data/services/socket_service.dart';
 import '../../data/services/stats_service.dart';
 import '../../data/services/test_match_engine.dart';
 import '../../data/services/tournament_fixture_engine.dart';
+import '../widgets/mvp_calculator_widget.dart';
 
 class ScoringProvider extends ChangeNotifier {
   late final FirebaseDataService _dataService = FirebaseDataService.instance;
@@ -361,20 +363,33 @@ class ScoringProvider extends ChangeNotifier {
       final String? displayFielderName =
           (fielderName != null && fielderName.trim().isNotEmpty)
               ? fielderName.trim()
-              : fielderId;
-      String commentaryText = _generateCommentary(
-            overNumber: eventOverNumber,
-            ballNumber: eventBallNumber,
-            bowlerName: bowlerName,
-            batsmanName: batterName,
-            runs: runs,
-            extraType: extraType,
-            extraRuns: extraRuns,
-            isWicket: isWicket,
-            wicketType: wicketType,
-            fielderName: displayFielderName,
-          ) +
-          _checkMilestones(updatedBatters, actualStrikerId, runs);
+              : (fielderId != null &&
+                      fielderId.trim().isNotEmpty &&
+                      !fielderId.startsWith('temp_') &&
+                      !RegExp(r'^[a-zA-Z0-9_-]{20,}$').hasMatch(fielderId))
+                  ? fielderId.trim()
+                  : null;
+      String commentaryText = LiveCommentaryEngine.buildWrittenCommentary(
+        overNumber: eventOverNumber,
+        ballNumber: eventBallNumber,
+        bowlerName: bowlerName,
+        batsmanName: batterName,
+        runs: runs,
+        extraType: extraType,
+        extraRuns: extraRuns,
+        isWicket: isWicket,
+        wicketType: wicketType,
+        fielderName: displayFielderName,
+        match: provisionalMatch,
+        recentBalls: match.ballByBall,
+        updatedBatters: updatedBatters,
+        updatedBowlers: updatedBowlers,
+        bowlerGetsWicket: bowlerGetsWicket,
+        strikerId: actualStrikerId,
+        bowlerId: actualBowlerId,
+        inningsNumber: match.currentInnings,
+        isMaidenOver: completedMaidenOver,
+      );
 
       if (isTestMatchActive && situationText != null && match.currentInnings > 1) {
         commentaryText = '$commentaryText ($situationText)';
@@ -915,14 +930,6 @@ class ScoringProvider extends ChangeNotifier {
     notifyListeners();
     
     try {
-      final finalMessage = winnerTeamName == 'Match Tied'
-          ? 'Match over. It is a tie!'
-          : (winnerTeamName == 'Match Drawn' || winnerTeamName == 'No Result')
-              ? 'Match concluded: $winnerTeamName.'
-              : 'Match over. $winnerTeamName won by $margin!';
-
-      _commentaryService.speakEvent(finalMessage, 0);
-      
       final isTest = match.matchFormat == 'Test';
       final syncedMatch = isTest
           ? TestMatchEngine.syncActiveInningsSnapshot(match.copyWith(
@@ -935,6 +942,14 @@ class ScoringProvider extends ChangeNotifier {
           : match;
 
       final mom = _calculateManOfMatch(syncedMatch, winnerTeamId);
+      final finalMessage = LiveCommentaryEngine.buildMatchResultCommentary(
+        winnerTeamName: winnerTeamName,
+        margin: margin,
+        manOfMatch: mom,
+      );
+
+      _commentaryService.speakEvent(finalMessage, 0);
+
       final matchResult = MatchResult(
         winner: winnerTeamName,
         margin: margin,
@@ -1210,7 +1225,19 @@ class ScoringProvider extends ChangeNotifier {
       }
 
       // Recalculate match model from updated history
-      final recalculatedMatch = match.copyWith(ballByBall: updatedBallByBall).recalculateFromBallByBall();
+      var recalculatedMatch = match.copyWith(ballByBall: updatedBallByBall).recalculateFromBallByBall();
+      if (recalculatedMatch.status == 'completed' && recalculatedMatch.result != null) {
+        final updatedMom = _calculateManOfMatch(recalculatedMatch, recalculatedMatch.winnerTeamId);
+        if (updatedMom.isNotEmpty && updatedMom != recalculatedMatch.result!.manOfMatch) {
+          recalculatedMatch = recalculatedMatch.copyWith(
+            result: MatchResult(
+              winner: recalculatedMatch.result!.winner,
+              margin: recalculatedMatch.result!.margin,
+              manOfMatch: updatedMom,
+            ),
+          );
+        }
+      }
 
       // Prepare update payload
       final updateData = <String, dynamic>{
@@ -1221,6 +1248,7 @@ class ScoringProvider extends ChangeNotifier {
         'currentBall': recalculatedMatch.currentBall,
         'currentStrikerId': recalculatedMatch.currentStrikerId,
         'currentNonStrikerId': recalculatedMatch.currentNonStrikerId,
+        if (recalculatedMatch.result != null) 'result': recalculatedMatch.result!.toMap(),
         if (recalculatedMatch.matchFormat == 'Test') ...{
           'testInnings':
               recalculatedMatch.testInnings.map((e) => e.toMap()).toList(),
@@ -1259,7 +1287,19 @@ class ScoringProvider extends ChangeNotifier {
     notifyListeners();
 
     try {
-      final recalculatedMatch = match.recalculateFromBallByBall();
+      var recalculatedMatch = match.recalculateFromBallByBall();
+      if (recalculatedMatch.status == 'completed' && recalculatedMatch.result != null) {
+        final updatedMom = _calculateManOfMatch(recalculatedMatch, recalculatedMatch.winnerTeamId);
+        if (updatedMom.isNotEmpty && updatedMom != recalculatedMatch.result!.manOfMatch) {
+          recalculatedMatch = recalculatedMatch.copyWith(
+            result: MatchResult(
+              winner: recalculatedMatch.result!.winner,
+              margin: recalculatedMatch.result!.margin,
+              manOfMatch: updatedMom,
+            ),
+          );
+        }
+      }
       
       final updateData = <String, dynamic>{
         'team1Score': recalculatedMatch.team1Score.toMap(),
@@ -1268,6 +1308,7 @@ class ScoringProvider extends ChangeNotifier {
         'currentBall': recalculatedMatch.currentBall,
         'currentStrikerId': recalculatedMatch.currentStrikerId,
         'currentNonStrikerId': recalculatedMatch.currentNonStrikerId,
+        if (recalculatedMatch.result != null) 'result': recalculatedMatch.result!.toMap(),
         if (recalculatedMatch.matchFormat == 'Test') ...{
           'testInnings':
               recalculatedMatch.testInnings.map((e) => e.toMap()).toList(),
@@ -1887,26 +1928,6 @@ class ScoringProvider extends ChangeNotifier {
     }
   }
 
-  // Helper to check for milestones and return commentary string suffix
-  String _checkMilestones(List<BatterStats> batters, String strikerId, int runsScored) {
-    if (runsScored == 0) return "";
-    
-    final batter = batters.firstWhere((b) => b.playerId == strikerId, orElse: () => BatterStats(playerId: '', playerName: ''));
-    if (batter.playerId.isEmpty) return "";
-    
-    // Check if milestone reached THIS ball
-    // Previous runs = current - runsScored
-    // Wait, batter.runs is already updated. 
-    int prevRuns = batter.runs - runsScored;
-    
-    if (prevRuns < 50 && batter.runs >= 50 && batter.runs < 100) {
-      return " \n\n🎉 MAGNIFICENT 50 for ${batter.playerName.toUpperCase()}!";
-    } else if (prevRuns < 100 && batter.runs >= 100) {
-      return " \n\n🙌 SENSATIONAL CENTURY! 100 up for ${batter.playerName.toUpperCase()}!";
-    }
-    return "";
-  }
-  
   // Helper to add system event (like innings break)
   Future<void> _addSystemEvent(
     MatchModel match,
@@ -1949,224 +1970,16 @@ class ScoringProvider extends ChangeNotifier {
      // Also update local match model reference if needed, but provider consumers will fetch update
   }
 
-  String _generateCommentary({
-    required int overNumber,
-    required int ballNumber,
-    required String bowlerName,
-    required String batsmanName,
-    required int runs, 
-    required String? extraType, 
-    required int extraRuns, 
-    required bool isWicket, 
-    String? wicketType,
-    String? fielderName,
-  }) {
-    // 1. Build Prefix: "6.5 Bowler to Batsman, "
-    final prefix = "$overNumber.$ballNumber $bowlerName to $batsmanName, ";
-    
-    // 2. Determine Result string
-    String result = "";
-    
-    if (isWicket) {
-      String wType = (wicketType ?? 'out').toLowerCase();
-      String details = "out";
-      
-      // Use realistic wicket commentary
-      result = _getWicketCommentary(wType, fielderName, batsmanName);
-    } else if (extraType != null) {
-      if (extraType == 'wide') {
-        result = "wide"; 
-      } else if (extraType == 'no-ball') {
-        result = "no ball";
-      } else if (extraType == 'bye') {
-         result = "$extraRuns bye${extraRuns > 1 ? 's' : ''}";
-      } else if (extraType == 'leg-bye') {
-         result = "$extraRuns leg bye${extraRuns > 1 ? 's' : ''}";
-      }
-    } else {
-      // Runs
-      if (runs == 0) {
-        result = _getRandomCommentary(_dotBallPhrases);
-      } else if (runs == 1) {
-        result = _getRandomCommentary(_singlePhrases);
-      } else if (runs == 2) {
-        result = _getRandomCommentary(_twoRunPhrases);
-      } else if (runs == 3) {
-        result = _getRandomCommentary(_threeRunPhrases);
-      } else if (runs == 4) {
-        result = _getRandomCommentary(_fourPhrases);
-      } else if (runs == 6) {
-        result = _getRandomCommentary(_sixPhrases);
-      } else {
-        result = "$runs runs";
-      }
-    }
-
-    return "$prefix$result";
-  }
-
   /// Calculate Man of the Match from WINNING TEAM only (or all players on draw/tie)
   String _calculateManOfMatch(MatchModel match, String? winnerTeamId) {
-    if (match.matchFormat == 'Test') {
-      return TestMatchEngine.calculateManOfMatch(
-            match,
-            winnerTeamId: winnerTeamId,
-          )?.playerName ??
-          '';
-    }
-
-    if (winnerTeamId == null || winnerTeamId.isEmpty) return '';
-
-    // Identify winning team score
-    TeamScore winningTeamScore;
-    if (match.team1Id == winnerTeamId) {
-      winningTeamScore = match.isSuperOver && match.mainMatchScores != null
-          ? match.mainMatchScores!['team1']!
-          : match.team1Score;
-    } else if (match.team2Id == winnerTeamId) {
-      winningTeamScore = match.isSuperOver && match.mainMatchScores != null
-          ? match.mainMatchScores!['team2']!
-          : match.team2Score;
-    } else {
-      return ''; // Should not happen
-    }
-
-    String bestPlayerName = '';
-    double maxPoints = -1;
-
-    // Check Batters
-    for (var b in winningTeamScore.batters) {
-      double points = (b.runs * 1.0) + (b.fours * 1) + (b.sixes * 2);
-      if (points > maxPoints) {
-        maxPoints = points;
-        bestPlayerName = b.playerName;
-      }
-    }
-
-    // Check Bowlers (weighted more for impact)
-    for (var b in winningTeamScore.bowlers) {
-      double points = (b.wickets * 20.0) + (b.maidens * 10);
-      if (points > maxPoints) {
-        maxPoints = points;
-        bestPlayerName = b.playerName;
-      }
-    }
-
-    return bestPlayerName;
+    return resolvePlayerOfTheMatch(
+          match,
+          winnerTeamId: winnerTeamId,
+          ignoreDeclared: true,
+        )?.playerName ??
+        '';
   }
 
-  // --- Realistic Commentary Phrases ---
-
-  String _getRandomCommentary(List<String> phrases) {
-    return (List.of(phrases)..shuffle()).first;
-  }
-
-  // Dot Ball (0 runs)
-  static const List<String> _dotBallPhrases = [
-    "no run, solid defensive shot.",
-    "no run, driven straight to the fielder.",
-    "no run, beaten! That was a ripper.",
-    "no run, left alone outside off.",
-    "no run, straight to the man at point.",
-    "no run, watchful start, respects the good length.",
-    "no run, huge appeal for LBW but turned down.",
-    "no run, finds the fielder at cover.",
-    "no run, nicely bowled, swings away late.",
-    "no run, blocked back to the bowler."
-  ];
-
-  // Single (1 run)
-  static const List<String> _singlePhrases = [
-    "1 run, pushed into the gap for a single.",
-    "1 run, quick single taken, good running.",
-    "1 run, worked away to deep square leg.",
-    "1 run, tapped to cover, they scamper through.",
-    "1 run, edged but safe, they get a single.",
-    "1 run, gentle push to mid-on.",
-    "1 run, driven down the ground for one.",
-    "1 run, glided down to third man."
-  ];
-
-  // Two Runs
-  static const List<String> _twoRunPhrases = [
-    "2 runs, play it fine, excellent running between the wickets.",
-    "2 runs, driven through the covers, they'll come back for two.",
-    "2 runs, in the air but safe! Clears the infield.",
-    "2 runs, worked into the leg side, easy couple.",
-    "2 runs, misfield allows them to come back for the second."
-  ];
-  
-  // Three Runs
-  static const List<String> _threeRunPhrases = [
-     "3 runs, great shot! The fielder chases it down just inside the rope.",
-     "3 runs, superb timing, just stopped before the boundary.",
-     "3 runs, long chase for the fielder, good commitment."
-  ];
-
-  // Four (4 runs)
-  static const List<String> _fourPhrases = [
-    "FOUR, glorious cover drive! Textbook stuff.",
-    "FOUR, smashed past the bowler! No chance for mid-off.",
-    "FOUR, edged but it runs away to the third man boundary!",
-    "FOUR, pulled away disdainfully over mid-wicket.",
-    "FOUR, elegant flick through square leg.",
-    "FOUR, pure timing! Races across the turf.",
-    "FOUR, cut away fiercely past point.",
-    "FOUR, straight drive! That's as straight as an arrow.",
-    "FOUR, finds the gap perfectly.",
-    "FOUR, poor delivery, punished."
-  ];
-
-  // Six (6 runs)
-  static const List<String> _sixPhrases = [
-    "SIX, that's gone into orbit! Huge hit.",
-    "SIX, massive strike over long-on!",
-    "SIX, clean hit, sails comfortably over the ropes.",
-    "SIX, pickup shot over square leg! What a beauty.",
-    "SIX, out of the stadium! That is enormous.",
-    "SIX, straight down the ground, into the sightscreen!",
-    "SIX, maximum! He's picked the length early.",
-    "SIX, muscle! Power-hitting at its best."
-  ];
-  
-  // Wickets
-  String _getWicketCommentary(String? type, String? fielder, String batter) {
-     String wType = type == null ? 'out' : normalizeWicketType(type);
-     
-     if (wType == 'bowled') {
-       return "OUT! Bowled him! Cleaned him up with a beauty.";
-     } else if (wType.contains('caught')) {
-       final pos = _getRandomShotDirection().replaceFirst('to ', 'at ').replaceFirst('through ', 'at ');
-       return "OUT! Caught! Up in the air... and taken safely ${fielder != null ? 'by $fielder' : '$pos'}.";
-     } else if (wType == 'lbw') {
-        return "OUT! LBW! Plumb in front, the finger goes up.";
-     } else if (wType.contains('run out')) {
-        return "OUT! Run out! A mix-up in the middle.";
-     } else if (wType == 'stumped') {
-        return "OUT! Stumped! Beaten in flight and the keeper does the rest.";
-     }
-     return "OUT! $batter has to walk back.";
-  }
-
-  String _getRandomShotDirection() {
-    const directions = [
-      "through covers",
-      "to deep mid wicket",
-      "over long on",
-      "past point",
-      "down the ground",
-      "through mid-wicket",
-      "over square leg",
-      "towards third man",
-      "through extra cover",
-      "over long off",
-      "to deep extra cover",
-      "past short fine leg"
-    ];
-    // Simple random pick
-    return (List.of(directions)..shuffle()).first;
-  }
-  
   void _playCommentary(
     int runs, 
     String? extraType, 

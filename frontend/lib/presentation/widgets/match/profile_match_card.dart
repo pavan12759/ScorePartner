@@ -7,6 +7,7 @@ import '../../../data/models/team_model.dart';
 import '../../../data/services/firebase_data_service.dart';
 import '../../../data/services/test_match_engine.dart';
 import '../../screens/matches/match_detail_screen.dart';
+import '../mvp_calculator_widget.dart';
 import '../team_logo_widget.dart';
 
 class ProfileMatchCard extends StatelessWidget {
@@ -850,30 +851,36 @@ class ProfileMatchCard extends StatelessWidget {
               overflow: TextOverflow.ellipsis,
             ),
           ),
-          if (isCompleted &&
-              m.result?.manOfMatch != null &&
-              m.result!.manOfMatch.isNotEmpty) ...[
-            SizedBox(width: 4.w),
-            Flexible(
-              flex: 2,
-              child: Container(
-                padding: EdgeInsets.symmetric(horizontal: 5.w, vertical: 1.5.h),
-                decoration: BoxDecoration(
-                  color: Colors.amber.withValues(alpha: 0.15),
-                  borderRadius: BorderRadius.circular(4.r),
-                ),
-                child: Text(
-                  'POTM: ${m.result!.manOfMatch}',
-                  style: TextStyle(
-                    fontSize: 8.5.sp,
-                    fontWeight: FontWeight.w700,
-                    color: Colors.amber[800],
+          if (isCompleted) ...[
+            Builder(builder: (context) {
+              final potmName =
+                  (resolvePlayerOfTheMatch(m)?.playerName ??
+                          m.result?.manOfMatch ??
+                          '')
+                      .trim();
+              if (potmName.isEmpty) return const SizedBox.shrink();
+              return Flexible(
+                flex: 2,
+                child: Container(
+                  margin: EdgeInsets.only(left: 4.w),
+                  padding: EdgeInsets.symmetric(horizontal: 5.w, vertical: 1.5.h),
+                  decoration: BoxDecoration(
+                    color: Colors.amber.withValues(alpha: 0.15),
+                    borderRadius: BorderRadius.circular(4.r),
                   ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+                  child: Text(
+                    'POTM: $potmName',
+                    style: TextStyle(
+                      fontSize: 8.5.sp,
+                      fontWeight: FontWeight.w700,
+                      color: Colors.amber[800],
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
                 ),
-              ),
-            ),
+              );
+            }),
           ],
         ],
       ),
@@ -1013,10 +1020,19 @@ class ProfileMatchCard extends StatelessWidget {
       }
     }
 
-    final isPotm = match.result?.manOfMatch != null &&
-        match.result!.manOfMatch.isNotEmpty &&
+    final resolvedPom = resolvePlayerOfTheMatch(match);
+    final pomName =
+        (resolvedPom?.playerName ?? match.result?.manOfMatch ?? '')
+            .trim()
+            .toLowerCase();
+    final pomTeam = (resolvedPom?.teamName ?? '').trim();
+    final isPotm = pomName.isNotEmpty &&
         name.isNotEmpty &&
-        match.result!.manOfMatch.trim().toLowerCase() == name;
+        pomName == name &&
+        (pomTeam.isEmpty ||
+            (pomTeam == match.team1Name && playedForTeam1) ||
+            (pomTeam == match.team2Name && playedForTeam2) ||
+            (!playedForTeam1 && !playedForTeam2));
 
     return _PlayerContribution(
       batter: playerBatting,

@@ -1,5 +1,6 @@
 import 'match_model.dart';
 import '../services/test_match_engine.dart';
+import '../../presentation/widgets/mvp_calculator_widget.dart';
 
 /// Read-only data class that extracts poster-ready content from a MatchModel.
 /// This NEVER mutates match data — it is purely a presentation layer.
@@ -183,7 +184,7 @@ class MatchSummaryPosterData {
           allBowlers.add(TopBowlerData(
             playerName: bowler.playerName,
             playerId: bowler.playerId,
-            teamName: match.team2Name,
+            teamName: match.team1Name,
             wickets: bowler.wickets,
             runsConceded: bowler.runs,
             overs: bowler.overs,
@@ -198,7 +199,7 @@ class MatchSummaryPosterData {
           allBowlers.add(TopBowlerData(
             playerName: bowler.playerName,
             playerId: bowler.playerId,
-            teamName: match.team1Name,
+            teamName: match.team2Name,
             wickets: bowler.wickets,
             runsConceded: bowler.runs,
             overs: bowler.overs,
@@ -230,36 +231,41 @@ class MatchSummaryPosterData {
     // Build result text
     final resultText = _buildResultText(match, hadSuperOver);
 
-    // Determine winner team name
+    // Determine winner team name early so duplicate player names resolve to winning team first.
     final winnerTeamName = match.winnerTeam;
 
-    // Man of the Match (auto-computed across BOTH innings on Test if missing)
-    String momName = (match.result?.manOfMatch ?? '').trim();
-    if (momName.isEmpty && match.matchFormat == 'Test') {
-      momName = TestMatchEngine.calculateManOfMatch(
-            match,
-            winnerTeamId: match.winnerTeamId,
-          )?.playerName ??
-          '';
-    }
-    String momTeam = '';
+    // Man of the Match (unified across Header, LiveTab, MVP card, and Poster)
+    final resolvedPom = resolvePlayerOfTheMatch(match);
+    String momName = (resolvedPom?.playerName ?? match.result?.manOfMatch ?? '').trim();
+    String momTeam = (resolvedPom?.teamName ?? '').trim();
     TopBatterData? momBatting;
     TopBowlerData? momBowling;
 
     if (momName.isNotEmpty) {
-      final momBatter = allBatters.where(
-        (b) => b.playerName.toLowerCase() == momName.toLowerCase(),
-      );
-      if (momBatter.isNotEmpty) {
-        momBatting = momBatter.first;
-        momTeam = momBatter.first.teamName;
+      final normMom = normalizeMvpPlayerName(momName);
+      final momBatters = allBatters
+          .where((b) =>
+              normalizeMvpPlayerName(b.playerName) == normMom &&
+              (momTeam.isEmpty || b.teamName == momTeam))
+          .toList();
+      if (momBatters.isNotEmpty) {
+        momBatting = momBatters.firstWhere(
+          (b) => winnerTeamName != null && b.teamName == winnerTeamName,
+          orElse: () => momBatters.first,
+        );
+        if (momTeam.isEmpty) momTeam = momBatting.teamName;
       }
-      final momBowler = allBowlers.where(
-        (b) => b.playerName.toLowerCase() == momName.toLowerCase(),
-      );
-      if (momBowler.isNotEmpty) {
-        momBowling = momBowler.first;
-        if (momTeam.isEmpty) momTeam = momBowler.first.teamName;
+      final momBowlers = allBowlers
+          .where((b) =>
+              normalizeMvpPlayerName(b.playerName) == normMom &&
+              (momTeam.isEmpty || b.teamName == momTeam))
+          .toList();
+      if (momBowlers.isNotEmpty) {
+        momBowling = momBowlers.firstWhere(
+          (b) => winnerTeamName != null && b.teamName == winnerTeamName,
+          orElse: () => momBowlers.first,
+        );
+        if (momTeam.isEmpty) momTeam = momBowling.teamName;
       }
     }
 

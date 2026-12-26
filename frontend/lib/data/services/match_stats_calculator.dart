@@ -1,5 +1,6 @@
 import '../models/match_model.dart';
 import '../models/match_performance.dart';
+import '../../presentation/widgets/mvp_calculator_widget.dart';
 import 'test_match_engine.dart';
 
 class MatchStatsCalculator {
@@ -49,107 +50,179 @@ class MatchStatsCalculator {
       return false;
     }
 
-    // Helper to get or create performance object
-    MatchPerformance getPerf(String pid, String name) {
-      return performances.putIfAbsent(pid, () => MatchPerformance(
-        playerId: pid,
+    // Extract per-team stats merging bat, bowl, and field cleanly per player.
+    final Map<String, String> perfTeamMap = {};
+
+    String normTeam(String t) => t.trim().toLowerCase();
+    bool isWeakId(String id) =>
+        id.isEmpty || id.startsWith('temp_') || id.startsWith('p_');
+
+    String findOrAllocateKey(String pid, String name, String teamName) {
+      final normName = normalizeMvpPlayerName(name);
+      final targetTeam = normTeam(teamName);
+      for (final entry in performances.entries) {
+        if (targetTeam.isNotEmpty &&
+            (perfTeamMap[entry.key] ?? '').isNotEmpty &&
+            perfTeamMap[entry.key] != targetTeam) {
+          continue;
+        }
+        final existing = entry.value;
+        final idMatch = pid.isNotEmpty && existing.playerId == pid;
+        final nameMatch =
+            normName.isNotEmpty && normalizeMvpPlayerName(existing.playerName) == normName;
+        if (idMatch || nameMatch) {
+          if (pid.isNotEmpty && isWeakId(existing.playerId) && !isWeakId(pid)) {
+            performances[entry.key] = _copyWithIdAndName(existing, pid, name);
+          }
+          if (targetTeam.isNotEmpty && (perfTeamMap[entry.key] ?? '').isEmpty) {
+            perfTeamMap[entry.key] = targetTeam;
+          }
+          return entry.key;
+        }
+      }
+      final key = '${targetTeam.isEmpty ? 'any' : targetTeam}::${pid.isNotEmpty ? pid : normName}';
+      performances[key] = MatchPerformance(
+        playerId: pid.isNotEmpty ? pid : name,
         playerName: name,
         matchId: match.id,
         ballType: ballType,
         playedAt: match.createdAt,
-        isWinner: isPlayerWinner(pid),
-      ));
+        isWinner: isPlayerWinner(pid) ||
+            (winnerTeamId != null &&
+                ((winnerTeamId == match.team1Id && targetTeam == normTeam(match.team1Name)) ||
+                    (winnerTeamId == match.team2Id && targetTeam == normTeam(match.team2Name)))),
+      );
+      if (targetTeam.isNotEmpty) perfTeamMap[key] = targetTeam;
+      return key;
     }
 
     if (match.matchFormat == 'Test') {
       for (final inn in TestMatchEngine.resolveInnings(match)) {
+        final batTeam = inn.teamName;
+        final bowlTeam = inn.teamKey == 'team1' ? match.team2Name : match.team1Name;
         for (final b in inn.score.batters) {
-          if (b.playerId.isEmpty) continue;
-          final p = getPerf(b.playerId, b.playerName);
-          performances[b.playerId] = _updateWithBatting(p, b);
+          if (b.playerId.isEmpty && b.playerName.trim().isEmpty) continue;
+          final k = findOrAllocateKey(b.playerId, b.playerName, batTeam);
+          performances[k] = _updateWithBatting(performances[k]!, b);
         }
         for (final bw in inn.bowlers) {
-          if (bw.playerId.isEmpty) continue;
-          final p = getPerf(bw.playerId, bw.playerName);
-          performances[bw.playerId] = _updateWithBowling(p, bw);
+          if (bw.playerId.isEmpty && bw.playerName.trim().isEmpty) continue;
+          final k = findOrAllocateKey(bw.playerId, bw.playerName, bowlTeam);
+          performances[k] = _updateWithBowling(performances[k]!, bw);
         }
       }
     } else {
-      // Process Team 1 Batters
       for (var b in match.team1Score.batters) {
-        if (b.playerId.isEmpty) continue;
-        final p = getPerf(b.playerId, b.playerName);
-        performances[b.playerId] = _updateWithBatting(p, b);
+        if (b.playerId.isEmpty && b.playerName.trim().isEmpty) continue;
+        final k = findOrAllocateKey(b.playerId, b.playerName, match.team1Name);
+        performances[k] = _updateWithBatting(performances[k]!, b);
       }
-
-      // Process Team 1 Bowlers
       for (var b in match.team1Score.bowlers) {
-        if (b.playerId.isEmpty) continue;
-        final p = getPerf(b.playerId, b.playerName);
-        performances[b.playerId] = _updateWithBowling(p, b);
+        if (b.playerId.isEmpty && b.playerName.trim().isEmpty) continue;
+        final k = findOrAllocateKey(b.playerId, b.playerName, match.team1Name);
+        performances[k] = _updateWithBowling(performances[k]!, b);
       }
-
-      // Process Team 2 Batters
       for (var b in match.team2Score.batters) {
-        if (b.playerId.isEmpty) continue;
-        final p = getPerf(b.playerId, b.playerName);
-        performances[b.playerId] = _updateWithBatting(p, b);
+        if (b.playerId.isEmpty && b.playerName.trim().isEmpty) continue;
+        final k = findOrAllocateKey(b.playerId, b.playerName, match.team2Name);
+        performances[k] = _updateWithBatting(performances[k]!, b);
       }
-
-      // Process Team 2 Bowlers
       for (var b in match.team2Score.bowlers) {
-        if (b.playerId.isEmpty) continue;
-        final p = getPerf(b.playerId, b.playerName);
-        performances[b.playerId] = _updateWithBowling(p, b);
+        if (b.playerId.isEmpty && b.playerName.trim().isEmpty) continue;
+        final k = findOrAllocateKey(b.playerId, b.playerName, match.team2Name);
+        performances[k] = _updateWithBowling(performances[k]!, b);
       }
     }
 
     // ── Extract Fielding Stats from ball-by-ball ──
-    final Map<String, int> catchCounts = {};
-    final Map<String, int> runOutCounts = {};
-    final Map<String, int> stumpingCounts = {};
-
     for (var ball in match.ballByBall) {
       if (ball.isSystemEvent || ball.battingTeam == 'SYSTEM') continue;
       if (ball.wicket != null) {
-        final fielderId = ball.wicket!.fielderId;
+        final fielderId = ball.wicket!.fielderId ?? '';
+        final fielderName = (ball.wicket!.fielderName ?? '').trim();
         final wicketType = normalizeWicketType(ball.wicket!.type);
+        if (fielderId.isEmpty && fielderName.isEmpty) continue;
 
-        if (fielderId != null && fielderId.isNotEmpty) {
-          if (wicketType == 'caught' || wicketType == 'caught behind' || wicketType == 'catch') {
-            catchCounts[fielderId] = (catchCounts[fielderId] ?? 0) + 1;
-          } else if (wicketType == 'run out' || wicketType == 'runout') {
-            runOutCounts[fielderId] = (runOutCounts[fielderId] ?? 0) + 1;
-          } else if (wicketType == 'stumped' || wicketType == 'stumping') {
-            stumpingCounts[fielderId] = (stumpingCounts[fielderId] ?? 0) + 1;
-          }
+        final batKey = TestMatchEngine.teamKeyForIdOrKey(match, ball.battingTeam);
+        final fieldingTeam = ball.battingTeam.isNotEmpty
+            ? (batKey == 'team1' ? match.team2Name : match.team1Name)
+            : '';
+
+        final k = findOrAllocateKey(
+          fielderId,
+          fielderName.isNotEmpty ? fielderName : 'Fielder',
+          fieldingTeam,
+        );
+        if (wicketType == 'caught' || wicketType == 'caught behind' || wicketType == 'catch') {
+          performances[k] = _updateWithFielding(performances[k]!, 1, 0, 0);
+        } else if (wicketType == 'run out' || wicketType == 'runout') {
+          performances[k] = _updateWithFielding(performances[k]!, 0, 1, 0);
+        } else if (wicketType == 'stumped' || wicketType == 'stumping') {
+          performances[k] = _updateWithFielding(performances[k]!, 0, 0, 1);
         }
       }
     }
 
-    // Apply fielding stats to performances
-    for (var fielderId in {...catchCounts.keys, ...runOutCounts.keys, ...stumpingCounts.keys}) {
-      if (fielderId.isEmpty) continue;
-      final p = getPerf(fielderId, performances[fielderId]?.playerName ?? 'Fielder');
-      performances[fielderId] = _updateWithFielding(
-        p,
-        catchCounts[fielderId] ?? 0,
-        runOutCounts[fielderId] ?? 0,
-        stumpingCounts[fielderId] ?? 0,
-      );
-    }
+    // Assign Man of the Match strictly matching unified resolved MoM.
+    final resolvedPom = resolvePlayerOfTheMatch(match);
+    final effectiveMomName = normalizeMvpPlayerName(
+      resolvedPom?.playerName ?? manualMomName,
+    );
+    final effectiveMomTeam = normTeam(resolvedPom?.teamName ?? '');
 
-    // Assign Man of the Match
-    if (manualMomName.isNotEmpty) {
-      for (var entry in performances.entries) {
-        if (entry.value.playerName.toLowerCase().trim() == manualMomName) {
-          performances[entry.key] = _updateWithMom(entry.value);
+    if (effectiveMomName.isNotEmpty) {
+      String? bestKey;
+      for (final entry in performances.entries) {
+        if (normalizeMvpPlayerName(entry.value.playerName) == effectiveMomName &&
+            (effectiveMomTeam.isEmpty || perfTeamMap[entry.key] == effectiveMomTeam)) {
+          bestKey = entry.key;
           break;
         }
+      }
+      bestKey ??= performances.entries
+          .where((e) => normalizeMvpPlayerName(e.value.playerName) == effectiveMomName)
+          .map((e) => e.key)
+          .firstOrNull;
+      if (bestKey != null) {
+        performances[bestKey] = _updateWithMom(performances[bestKey]!);
       }
     }
 
     return performances.values.toList();
+  }
+
+  static MatchPerformance _copyWithIdAndName(
+    MatchPerformance p,
+    String playerId,
+    String name,
+  ) {
+    final cleanName = p.playerName.trim().isEmpty || p.playerName == 'Fielder'
+        ? name
+        : p.playerName;
+    return MatchPerformance(
+      playerId: playerId,
+      playerName: cleanName,
+      matchId: p.matchId,
+      ballType: p.ballType,
+      playedAt: p.playedAt,
+      runsScored: p.runsScored,
+      ballsFaced: p.ballsFaced,
+      fours: p.fours,
+      sixes: p.sixes,
+      isOut: p.isOut,
+      isDuck: p.isDuck,
+      isFifty: p.isFifty,
+      isHundred: p.isHundred,
+      wickets: p.wickets,
+      runsConceded: p.runsConceded,
+      ballsBowled: p.ballsBowled,
+      isFiveWicketHaul: p.isFiveWicketHaul,
+      catches: p.catches,
+      runOuts: p.runOuts,
+      stumpings: p.stumpings,
+      isManOfMatch: p.isManOfMatch,
+      isWinner: p.isWinner,
+    );
   }
 
   static MatchPerformance _updateWithBatting(MatchPerformance p, BatterStats b) {

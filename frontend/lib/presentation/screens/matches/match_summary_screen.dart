@@ -584,8 +584,8 @@ class MatchSummaryScreen extends StatelessWidget {
       for (final b in team2ScoreToUse.batters) (stats: b, teamName: match.team2Name),
     ];
     final allBowlers = [
-      for (final bw in team1ScoreToUse.bowlers) (stats: bw, teamName: match.team2Name),
-      for (final bw in team2ScoreToUse.bowlers) (stats: bw, teamName: match.team1Name),
+      for (final bw in team1ScoreToUse.bowlers) (stats: bw, teamName: match.team1Name),
+      for (final bw in team2ScoreToUse.bowlers) (stats: bw, teamName: match.team2Name),
     ];
 
     allBatters.sort((a, b) => b.stats.runs.compareTo(a.stats.runs));

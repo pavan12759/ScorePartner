@@ -71,6 +71,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
   String _selectedBattingStyle = 'Right-hand';
   String _selectedBowlingStyle = 'Medium';
   bool _isUpdating = false;
+  bool _isSyncingStats = false;
 
   int _followerCount = 0;
   int _followingCount = 0;
@@ -728,6 +729,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
               Text('Settings', style: TextStyle(fontSize: 20.sp, fontWeight: FontWeight.bold)),
               SizedBox(height: 16.h),
               
+              _buildSettingsItem(Icons.sync_rounded, 'Sync Career Stats', () {
+                Navigator.pop(context);
+                _syncCareerStats();
+              }),
               _buildSettingsItem(Icons.help_outline, 'Help & Support', () {
                 Navigator.pop(context);
                 Navigator.push(context, MaterialPageRoute(builder: (_) => const HelpSupportScreen()));
@@ -766,6 +771,42 @@ class _ProfileScreenState extends State<ProfileScreen> {
         onTap: onTap,
       ),
     );
+  }
+
+  Future<void> _syncCareerStats() async {
+    if (_isSyncingStats) return;
+    _isSyncingStats = true;
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      messenger.showSnackBar(
+        const SnackBar(
+          content: Text('Syncing career stats from completed matches...'),
+          duration: Duration(seconds: 2),
+        ),
+      );
+      await StatsService.syncPendingCompletions();
+      final res = await ApiService.instance.recalculateMyStats();
+      final count = (res['processedMatches'] as num?)?.toInt() ?? 0;
+      if (!mounted) return;
+      messenger.hideCurrentSnackBar();
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text('Career stats synced ($count matches)'),
+          backgroundColor: Colors.green,
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      messenger.hideCurrentSnackBar();
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text('Could not sync stats: $e'),
+          backgroundColor: Colors.red,
+        ),
+      );
+    } finally {
+      _isSyncingStats = false;
+    }
   }
 
   void _showEditProfileSheet(BuildContext context, UserModel user) {

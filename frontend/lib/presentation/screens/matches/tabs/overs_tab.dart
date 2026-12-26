@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:scorepatner/core/theme/app_theme.dart';
 import 'package:scorepatner/data/models/match_model.dart';
+import 'package:scorepatner/data/services/live_commentary_engine.dart';
 import 'package:scorepatner/data/services/test_match_engine.dart';
 
 class OversTab extends StatefulWidget {
@@ -628,7 +629,12 @@ class _OversTabState extends State<OversTab> {
                               ),
                               SizedBox(height: 4.h),
                               Text(
-                                event.commentary.isNotEmpty ? event.commentary : _generateCommentaryFallback(event),
+                                event.commentary.isNotEmpty
+                                    ? event.commentary
+                                    : LiveCommentaryEngine.buildSpokenCommentary(
+                                        event,
+                                        match: widget.match,
+                                      ),
                                 style: TextStyle(color: th.textPrimary, height: 1.4, fontSize: 13.sp),
                               ),
                             ],
@@ -644,13 +650,5 @@ class _OversTabState extends State<OversTab> {
         );
       },
     );
-  }
-
-  String _generateCommentaryFallback(BallEvent event) {
-    if (event.wicket != null) return "OUT! That's a huge wicket.";
-    if (event.runs == 6) return "HUGE! That's gone all the way for six!";
-    if (event.runs == 4) return "Great shot found the gap for four.";
-    if (event.runs == 0) return "Dot ball, good bowling.";
-    return "Takes ${event.runs} run(s).";
   }
 }

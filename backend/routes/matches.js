@@ -5,6 +5,7 @@ const { body, validationResult } = require('express-validator');
 
 const {
     extractMatchPlayerStats,
+    resolveEffectiveMomName,
     applyMatchStats,
     rollbackMatchStats,
     recalculateStatsForUser,
@@ -343,7 +344,26 @@ router.put('/:id/complete', auth, async (req, res) => {
         }
 
         const latestDoc = await matchRef.get();
-        const latestData = latestDoc.data();
+        let latestData = latestDoc.data();
+
+        const effectiveMom = resolveEffectiveMomName(
+            { ...latestData, id: req.params.id },
+            resolvedMom
+        );
+        if (
+            effectiveMom &&
+            effectiveMom !== (latestData.result?.manOfMatch || '') &&
+            (Boolean(recalculate) || !latestData.result?.manOfMatch)
+        ) {
+            await matchRef.update({
+                'result.manOfMatch': effectiveMom,
+                updatedAt: new Date(),
+            });
+            latestData = {
+                ...latestData,
+                result: { ...(latestData.result || {}), manOfMatch: effectiveMom },
+            };
+        }
 
         // Update player stats atomically via Admin SDK (bypasses client Firestore lock on stats fields).
         const updatedPlayerIds = await applyMatchStats(

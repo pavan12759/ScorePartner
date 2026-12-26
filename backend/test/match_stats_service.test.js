@@ -3,6 +3,8 @@ const assert = require('node:assert/strict');
 const {
   DEFAULT_STATS,
   extractMatchPlayerStats,
+  resolveEffectiveMomName,
+  mergePerfRecords,
   applyPerfDeltaToStats,
   calculateMatchStars,
   getRankTitle,
@@ -174,4 +176,78 @@ test('computeUserProgressionUpdate removes match badges and downgrades rank on r
   assert.deepEqual(update.unlockedTitles, ['Gully Player']);
   assert.equal(update.achievements.length, 1);
   assert.equal(update.achievements[0].matchId, 'm2');
+});
+
+test('extractMatchPlayerStats merges mismatched role IDs per team, resolves combined LOI MoM, and prevents cross-team MoM duplication', () => {
+  const match = {
+    id: 'm-combined-mom',
+    matchFormat: 'T20',
+    matchType: 'tennis_ball',
+    team1Id: 'rcb',
+    team2Id: 'sr',
+    team1Name: 'Royal Challengers Bangalore',
+    team2Name: 'srirangapur',
+    winnerTeamId: 'sr',
+    // Simulate stale legacy stored MoM before combined bat+bowl+field resolution
+    result: { winner: 'srirangapur', margin: '10 wickets', manOfMatch: 'Dasari Vinay' },
+    team1Score: {
+      runs: 207,
+      batters: [
+        { playerId: 'uid_rcb_vinay', playerName: 'Dasari Vinay', runs: 43, balls: 28, isOut: true },
+      ],
+      bowlers: [
+        { playerId: 'uid_rcb_vinay', playerName: 'Dasari Vinay', overs: 4, balls: 5, wickets: 0, runs: 57 },
+      ],
+    },
+    team2Score: {
+      runs: 212,
+      batters: [
+        { playerId: 'uid_sr_vinay', playerName: 'Dasari Vinay', runs: 111, balls: 59, fours: 2, sixes: 5, isOut: false },
+        { playerId: 'uid_tharun', playerName: 'Tharun kumar', runs: 92, balls: 60, fours: 6, sixes: 4, isOut: false },
+      ],
+      bowlers: [
+        // Real non-temp different ID with (C) tag as might occur across scoring roles
+        { playerId: 'alt_tharun_bowl', playerName: 'Tharun kumar (C)', overs: 4, balls: 0, wickets: 3, runs: 66 },
+      ],
+    },
+    ballByBall: [
+      { battingTeam: 'rcb', wicket: { type: 'caught', fielderId: 'uid_tharun', fielderName: 'Tharun kumar' } },
+      { battingTeam: 'rcb', wicket: { type: 'caught', fielderId: 'uid_tharun', fielderName: 'Tharun kumar' } },
+      { battingTeam: 'rcb', wicket: { type: 'run-out', fielderId: 'uid_tharun', fielderName: 'Tharun kumar' } },
+    ],
+  };
+
+  const map = extractMatchPlayerStats(match, { includeTempIds: true });
+  const tharun = map.get('uid_tharun');
+  assert.ok(tharun);
+  assert.equal(tharun.batting.runs, 92);
+  assert.equal(tharun.bowling.wickets, 3);
+  assert.equal(tharun.fielding.catches, 2);
+  assert.equal(tharun.fielding.runOuts, 1);
+  assert.equal(tharun.isWinner, true);
+  assert.equal(tharun.isMOM, true);
+
+  // Separate role record wasn't emitted as a duplicate row
+  assert.equal(map.has('alt_tharun_bowl'), false);
+
+  // Neither Dasari Vinay row gets false MoM (and both teams stay separate)
+  assert.equal(map.get('uid_sr_vinay').isMOM, false);
+  assert.equal(map.get('uid_sr_vinay').isWinner, true);
+  assert.equal(map.get('uid_rcb_vinay').isMOM, false);
+  assert.equal(map.get('uid_rcb_vinay').isWinner, false);
+  assert.equal(map.get('uid_rcb_vinay').batting.runs, 43);
+  assert.equal(map.get('uid_rcb_vinay').bowling.runs, 57);
+
+  assert.equal(resolveEffectiveMomName(match), 'Tharun kumar');
+
+  // mergePerfRecords safely merges any residual split entries resolved to same uid
+  const merged = mergePerfRecords(
+    { playerId: 'temp_1', playerName: 'Tharun kumar', batting: { runs: 92, balls: 60, fours: 6, sixes: 4, fifties: 1, hundreds: 0, ducks: 0, bestInningsScore: 92 }, bowling: { wickets: 0, runs: 0, balls: 0, fiveWickets: 0, bestWickets: 0, bestRuns: 0 }, fielding: { catches: 0, runOuts: 0, stumpings: 0, directHits: 0 }, isMOM: false, isWinner: true },
+    { playerId: 'uid_real', playerName: 'Tharun kumar', batting: { runs: 0, balls: 0, fours: 0, sixes: 0, fifties: 0, hundreds: 0, ducks: 0, bestInningsScore: 0 }, bowling: { wickets: 3, runs: 66, balls: 24, fiveWickets: 0, bestWickets: 3, bestRuns: 66 }, fielding: { catches: 2, runOuts: 1, stumpings: 0, directHits: 0 }, isMOM: true, isWinner: true }
+  );
+  assert.equal(merged.playerId, 'uid_real');
+  assert.equal(merged.batting.runs, 92);
+  assert.equal(merged.bowling.wickets, 3);
+  assert.equal(merged.fielding.catches, 2);
+  assert.equal(merged.isMOM, true);
 });

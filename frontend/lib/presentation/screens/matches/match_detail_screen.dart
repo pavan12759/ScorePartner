@@ -1,3 +1,4 @@
+import 'dart:async' show unawaited;
 import 'dart:math' as math;
 import 'dart:ui';
 import 'package:flutter/material.dart';
@@ -7,6 +8,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:scorepatner/presentation/providers/scoring_provider.dart';
 import 'package:scorepatner/data/models/match_model.dart';
 import 'package:scorepatner/data/services/firebase_data_service.dart';
+import 'package:scorepatner/data/services/live_commentary_engine.dart';
 import 'package:scorepatner/data/services/test_match_engine.dart';
 import 'package:scorepatner/data/services/tts_commentary_service.dart';
 import 'package:scorepatner/core/constants/app_constants.dart';
@@ -49,6 +51,7 @@ class _MatchDetailScreenState extends State<MatchDetailScreen>
   late TabController _tabController;
   final ScrollController _scrollController = ScrollController();
   bool _ttsEnabled = false;
+  CommentaryVoiceGender _voiceGender = CommentaryVoiceGender.male;
   int _lastAnnouncedBallCount = -1;
 
   late AnimationController _pulseController;
@@ -73,6 +76,14 @@ class _MatchDetailScreenState extends State<MatchDetailScreen>
   void initState() {
     super.initState();
     _matchStream = _dataService.streamMatch(widget.matchId);
+    _voiceGender = _ttsService.voiceGender;
+    unawaited(
+      _ttsService.init().then((_) {
+        if (mounted && _voiceGender != _ttsService.voiceGender) {
+          setState(() => _voiceGender = _ttsService.voiceGender);
+        }
+      }),
+    );
     // Join viewer tracking for live matches
     ViewerService.instance.joinMatch(widget.matchId);
     _tabController = TabController(
@@ -99,6 +110,7 @@ class _MatchDetailScreenState extends State<MatchDetailScreen>
   void didUpdateWidget(covariant MatchDetailScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.matchId != widget.matchId) {
+      _lastAnnouncedBallCount = -1;
       _matchStream = _dataService.streamMatch(widget.matchId);
     }
   }
@@ -193,10 +205,22 @@ class _MatchDetailScreenState extends State<MatchDetailScreen>
                               ? 'Disable AI Commentary'
                               : 'Enable AI Commentary',
                           onPressed: () async {
+                            final messenger = ScaffoldMessenger.of(context);
                             final enabled = await _ttsService.toggle();
-                            setState(() => _ttsEnabled = enabled);
+                            if (!mounted) return;
+                            setState(() {
+                              _ttsEnabled = enabled;
+                              if (enabled) {
+                                _lastAnnouncedBallCount = match.ballByBall.length;
+                              }
+                            });
                             if (enabled) {
-                              ScaffoldMessenger.of(context).showSnackBar(
+                              unawaited(
+                                _ttsService.speak(
+                                  LiveCommentaryEngine.buildMatchIntro(match),
+                                ),
+                              );
+                              messenger.showSnackBar(
                                 const SnackBar(
                                   content: Text('🔊 AI Voice Commentary ON'),
                                   duration: Duration(seconds: 2),
@@ -205,6 +229,98 @@ class _MatchDetailScreenState extends State<MatchDetailScreen>
                               );
                             }
                           },
+                        ),
+                        // Male / Female Indian English Voice Selector
+                        PopupMenuButton<CommentaryVoiceGender>(
+                          tooltip:
+                              'AI Voice: ${_voiceGender == CommentaryVoiceGender.male ? 'Male' : 'Female'}',
+                          initialValue: _voiceGender,
+                          onSelected: (gender) async {
+                            await _ttsService.setVoiceGender(gender);
+                            final wasOff = !_ttsEnabled;
+                            if (wasOff) {
+                              await _ttsService.enable();
+                            }
+                            if (!mounted) return;
+                            setState(() {
+                              _voiceGender = gender;
+                              if (wasOff) {
+                                _ttsEnabled = true;
+                                _lastAnnouncedBallCount = match.ballByBall.length;
+                              }
+                            });
+                            final spokenPreview = wasOff
+                                ? LiveCommentaryEngine.buildMatchIntro(match)
+                                : 'Switched to ${gender == CommentaryVoiceGender.male ? 'male' : 'female'} Indian commentary voice.';
+                            unawaited(_ttsService.speak(spokenPreview));
+                          },
+                          itemBuilder: (context) => [
+                            CheckedPopupMenuItem<CommentaryVoiceGender>(
+                              value: CommentaryVoiceGender.male,
+                              checked: _voiceGender == CommentaryVoiceGender.male,
+                              child: const Text('Male Voice (Indian English)'),
+                            ),
+                            CheckedPopupMenuItem<CommentaryVoiceGender>(
+                              value: CommentaryVoiceGender.female,
+                              checked:
+                                  _voiceGender == CommentaryVoiceGender.female,
+                              child: const Text('Female Voice (Indian English)'),
+                            ),
+                          ],
+                          child: Center(
+                            child: Container(
+                              margin: const EdgeInsets.symmetric(horizontal: 2),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 7,
+                                vertical: 4,
+                              ),
+                              decoration: BoxDecoration(
+                                color: _ttsEnabled
+                                    ? AppTheme.primaryOrange.withValues(alpha: 0.14)
+                                    : ThemeHelper.of(context).containerColor,
+                                borderRadius: BorderRadius.circular(14),
+                                border: Border.all(
+                                  color: _ttsEnabled
+                                      ? AppTheme.primaryOrange.withValues(alpha: 0.45)
+                                      : ThemeHelper.of(context).borderColor,
+                                ),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    _voiceGender == CommentaryVoiceGender.male
+                                        ? Icons.man_rounded
+                                        : Icons.woman_rounded,
+                                    size: 16,
+                                    color: _ttsEnabled
+                                        ? AppTheme.primaryOrange
+                                        : ThemeHelper.of(context).textPrimary,
+                                  ),
+                                  const SizedBox(width: 2),
+                                  Text(
+                                    _voiceGender == CommentaryVoiceGender.male
+                                        ? 'M'
+                                        : 'F',
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w700,
+                                      color: _ttsEnabled
+                                          ? AppTheme.primaryOrange
+                                          : ThemeHelper.of(context).textPrimary,
+                                    ),
+                                  ),
+                                  Icon(
+                                    Icons.arrow_drop_down,
+                                    size: 14,
+                                    color: _ttsEnabled
+                                        ? AppTheme.primaryOrange
+                                        : ThemeHelper.of(context).textSecondary,
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
                         ),
                         IconButton(
                           icon: Icon(Icons.share, color: ThemeHelper.of(context).textPrimary, size: 22),
@@ -297,7 +413,7 @@ class _MatchDetailScreenState extends State<MatchDetailScreen>
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          MvpRatingCard(match: match),
+                          MvpRatingCard(match: match, maxPlayers: 10),
                         ],
                       ),
                     ),
@@ -835,17 +951,14 @@ class _MatchDetailScreenState extends State<MatchDetailScreen>
                         // Bottom row (CRR, PROJ SCORE, Refresh)
                         if (match.status == 'completed' || match.status == 'past') ...[
                            Builder(builder: (context) {
-                             var mvpList = calculateMvpRatings(match);
-                             
-                             // Only consider players from the winning team for MVP
-                             if (match.winnerTeam != null && match.winnerTeam != 'Match Tied') {
-                               mvpList = mvpList.where((p) => p.teamName == match.winnerTeam).toList();
-                             }
-                             
-                             if (mvpList.isEmpty) return SizedBox.shrink();
-                             final mvp = mvpList.first;
+                             final mvp = resolvePlayerOfTheMatch(match);
+                             if (mvp == null) return SizedBox.shrink();
                              final parts = <String>[];
-                             if (mvp.runs > 0 || mvp.balls > 0) parts.add('${mvp.runs}(${mvp.balls})');
+                             if (mvp.hasBatted || mvp.runs > 0 || mvp.balls > 0) {
+                               parts.add(mvp.battingCompactSummary.isNotEmpty
+                                   ? mvp.battingCompactSummary
+                                   : '${mvp.runs}(${mvp.balls})');
+                             }
                              if (mvp.wickets > 0) parts.add('${mvp.wickets}/${mvp.runsConceded}');
                              
                              return Column(
@@ -1892,40 +2005,75 @@ class _MatchDetailScreenState extends State<MatchDetailScreen>
 
   /// Handle TTS commentary for new ball events
   void _handleTtsForNewBalls(MatchModel match) {
-    if (!_ttsEnabled || match.ballByBall.isEmpty) return;
-
     final currentBallCount = match.ballByBall.length;
 
-    // Initialize on first run
-    if (_lastAnnouncedBallCount == -1) {
+    // Keep cursor aligned on initial load or while commentary is muted
+    if (_lastAnnouncedBallCount == -1 || !_ttsEnabled) {
       _lastAnnouncedBallCount = currentBallCount;
       return;
     }
 
-    // Only speak if there are new balls
-    if (currentBallCount > _lastAnnouncedBallCount) {
-      final latestBall = match.ballByBall.last;
-
-      // Get batsman and bowler names from current match state
-      final isTeam1Batting = match.currentBattingTeam == 'team1';
-      final battingTeam = isTeam1Batting ? match.team1Score : match.team2Score;
-      final bowlingTeam = isTeam1Batting ? match.team2Score : match.team1Score;
-
-      final striker = battingTeam.batters
-          .where((b) => b.isOnStrike)
-          .firstOrNull;
-      final currentBowler = bowlingTeam.bowlers
-          .where((b) => b.isBowling)
-          .firstOrNull;
-
-      _ttsService.commentOnBall(
-        latestBall,
-        batsmanName: striker?.playerName,
-        bowlerName: currentBowler?.playerName,
-      );
-
-      _lastAnnouncedBallCount = currentBallCount;
+    if (currentBallCount <= _lastAnnouncedBallCount) {
+      if (currentBallCount < _lastAnnouncedBallCount) {
+        _lastAnnouncedBallCount = currentBallCount;
+      }
+      return;
     }
+
+    final newEvents = match.ballByBall.sublist(_lastAnnouncedBallCount);
+    _lastAnnouncedBallCount = currentBallCount;
+
+    BallEvent? latestRealBall;
+    for (int i = newEvents.length - 1; i >= 0; i--) {
+      if (!newEvents[i].isSystemEvent) {
+        latestRealBall = newEvents[i];
+        break;
+      }
+    }
+
+    final isTeam1Batting = match.currentBattingTeam == 'team1';
+    final battingTeam = isTeam1Batting ? match.team1Score : match.team2Score;
+    final bowlingTeam = isTeam1Batting ? match.team2Score : match.team1Score;
+
+    final striker = battingTeam.batters
+        .where((b) => b.isOnStrike)
+        .firstOrNull;
+    final currentBowler = bowlingTeam.bowlers
+        .where((b) => b.isBowling)
+        .firstOrNull;
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_ttsEnabled) return;
+      if (latestRealBall != null) {
+        final batter = latestRealBall.batsmanName.trim().isNotEmpty
+            ? latestRealBall.batsmanName
+            : striker?.playerName;
+        final bowler = latestRealBall.bowlerName.trim().isNotEmpty
+            ? latestRealBall.bowlerName
+            : currentBowler?.playerName;
+        unawaited(
+          _ttsService.commentOnBall(
+            latestRealBall,
+            batsmanName: batter,
+            bowlerName: bowler,
+            match: match,
+          ),
+        );
+      } else if (match.status == 'completed' && match.result != null) {
+        unawaited(
+          _ttsService.speak(
+            LiveCommentaryEngine.buildMatchResultCommentary(
+              winnerTeamName: match.result!.winner,
+              margin: match.result!.margin,
+              manOfMatch: match.result!.manOfMatch,
+              spokenStyle: true,
+            ),
+          ),
+        );
+      } else if (newEvents.last.commentary.trim().isNotEmpty) {
+        unawaited(_ttsService.speak(newEvents.last.commentary));
+      }
+    });
   }
 
   void _showManageAccessDialog(BuildContext context, MatchModel match) {
