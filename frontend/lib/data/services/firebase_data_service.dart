@@ -2938,6 +2938,8 @@ class FirebaseDataService {
     required List<TeamModel> teams,
     DateTime? startDate,
     bool shuffle = false,
+    int? groupCount,
+    Map<String, List<String>>? customGroups,
   }) async {
     try {
       debugPrint('🏏 Generating fixtures for tournament: $tournamentId, format: $format, shuffle: $shuffle');
@@ -2947,12 +2949,15 @@ class FirebaseDataService {
         teams: teams,
         startDate: startDate ?? DateTime.now(),
         shuffle: shuffle,
+        groupCount: groupCount,
+        customGroups: customGroups,
       );
 
       // Save to Firestore
       await _db.collection(tournamentsCollection).doc(tournamentId).update({
         'fixtures': result.fixtures.map((f) => f.toMap()).toList(),
         'pointsTable': result.pointsTable.map((p) => p.toMap()).toList(),
+        'groups': format.toLowerCase().trim() == 'group' ? result.groups : null,
       });
 
       debugPrint('✅ Generated ${result.fixtures.length} fixtures');

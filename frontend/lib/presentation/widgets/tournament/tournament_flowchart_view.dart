@@ -822,22 +822,25 @@ class _TournamentFlowchartViewState extends State<TournamentFlowchartView> {
                 showEndDot: false,
               ));
             }
-            for (final target in rightList) {
-              final tName =
-                  '${target.team1Name} ${target.team2Name}'.toLowerCase();
-              final isPrimary = tName.contains('winner $gLower');
-              final isCrossover = tName.contains(gLower);
-              if (!isPrimary && !isCrossover) continue;
-              final tRect = nodePositions[target.id]!;
-              edges.add(_FlowchartEdge(
-                start: Offset(xOut, midY),
-                end: Offset(tRect.left, tRect.center.dy),
-                color: isPrimary
-                    ? AppTheme.primaryOrange.withValues(alpha: 0.72)
-                    : Colors.blueGrey.withValues(alpha: 0.45),
-                isDashed: !isPrimary,
-                elbowX: isPrimary ? (xOut + tRect.left) / 2.0 : xOut + 14.0,
-              ));
+            for (int tc = 1; tc < colCount; tc++) {
+              for (final target in columns[tc].fixtures) {
+                final tName =
+                    '${target.team1Name} ${target.team2Name}'.toLowerCase();
+                final isPrimary = tName.contains('winner $gLower');
+                final isCrossover = tName.contains(gLower) ||
+                    (tc == 1 && tName.contains('best runner-up'));
+                if (!isPrimary && !isCrossover) continue;
+                final tRect = nodePositions[target.id]!;
+                edges.add(_FlowchartEdge(
+                  start: Offset(xOut, midY),
+                  end: Offset(tRect.left, tRect.center.dy),
+                  color: isPrimary
+                      ? AppTheme.primaryOrange.withValues(alpha: 0.72)
+                      : Colors.blueGrey.withValues(alpha: 0.45),
+                  isDashed: !isPrimary,
+                  elbowX: isPrimary ? (xOut + tRect.left) / 2.0 : xOut + 14.0,
+                ));
+              }
             }
           }
           continue;

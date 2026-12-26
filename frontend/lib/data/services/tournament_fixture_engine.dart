@@ -9,21 +9,118 @@ import '../models/team_model.dart';
 class TournamentFixtureEngine {
   TournamentFixtureEngine._();
 
-  /// Builds complete fixtures and initial points-table rows for [format]
-  /// (`'knockout'`, `'group'`, or `'league'`).
-  static ({List<TournamentFixture> fixtures, List<TeamPoints> pointsTable})
-      buildFixtures({
+  /// Returns pool names `['Group A', 'Group B', ...]` for [count] (1..8).
+  static List<String> poolNames(int count) {
+    final safe = count.clamp(1, 8);
+    return List.generate(safe, (i) => 'Group ${String.fromCharCode(65 + i)}');
+  }
+
+  /// Distributes [teamIds] evenly across [groupCount] pools (clamped so each
+  /// pool has at least 2 teams when [teamIds] has 4+ teams and [groupCount] > 1).
+  static Map<String, List<String>> rebalanceGroups(
+    List<String> teamIds,
+    int groupCount, {
+    bool shuffle = false,
+    int? seed,
+  }) {
+    if (teamIds.isEmpty) return const {};
+    final ordered = List<String>.from(teamIds);
+    if (shuffle) {
+      ordered.shuffle(seed == null ? math.Random() : math.Random(seed));
+    }
+    final maxPools = (ordered.length ~/ 2).clamp(1, 8);
+    final effectiveCount =
+        ordered.length < 4 ? 1 : groupCount.clamp(1, maxPools);
+    final names = poolNames(effectiveCount);
+    final map = <String, List<String>>{for (final n in names) n: <String>[]};
+    for (int i = 0; i < ordered.length; i++) {
+      map[names[i % effectiveCount]]!.add(ordered[i]);
+    }
+    return map;
+  }
+
+  /// Returns the pool name containing [teamId], or `null` if unassigned.
+  static String? groupOfTeam(
+    Map<String, List<String>>? groups,
+    String teamId,
+  ) {
+    if (groups == null) return null;
+    for (final entry in groups.entries) {
+      if (entry.value.contains(teamId)) return entry.key;
+    }
+    return null;
+  }
+
+  /// Moves [teamId] into [targetPool] while keeping every team in [allTeamIds]
+  /// assigned cleanly across pools up to [poolCount].
+  static Map<String, List<String>> moveTeamToPool({
+    required Map<String, List<String>>? currentGroups,
+    required String teamId,
+    required String targetPool,
+    required List<String> allTeamIds,
+    required int poolCount,
+  }) {
+    final names = poolNames(poolCount);
+    final validPools = {...names, targetPool};
+    final result = <String, List<String>>{
+      for (final p in names) p: <String>[],
+    };
+    result.putIfAbsent(targetPool, () => <String>[]);
+
+    final assigned = <String>{};
+    if (currentGroups != null) {
+      for (final entry in currentGroups.entries) {
+        if (!validPools.contains(entry.key)) continue;
+        for (final id in entry.value) {
+          if (id == teamId || !allTeamIds.contains(id) || !assigned.add(id)) {
+            continue;
+          }
+          result.putIfAbsent(entry.key, () => <String>[]).add(id);
+        }
+      }
+    }
+
+    if (allTeamIds.contains(teamId)) {
+      result[targetPool]!.add(teamId);
+      assigned.add(teamId);
+    }
+
+    // Place any remaining unassigned teams into the smallest pool
+    for (final id in allTeamIds) {
+      if (assigned.contains(id)) continue;
+      var minPool = names.first;
+      for (final p in names) {
+        if (result[p]!.length < result[minPool]!.length) minPool = p;
+      }
+      result[minPool]!.add(id);
+      assigned.add(id);
+    }
+
+    result.removeWhere((_, ids) => ids.isEmpty);
+    return result;
+  }
+
+  /// Builds complete fixtures, initial points-table rows, and group buckets
+  /// for [format] (`'knockout'`, `'group'`, or `'league'`).
+  static ({
+    List<TournamentFixture> fixtures,
+    List<TeamPoints> pointsTable,
+    Map<String, List<String>>? groups,
+  }) buildFixtures({
     required String format,
     required List<TeamModel> teams,
     required DateTime startDate,
     bool shuffle = false,
     int? seed,
     int startIndex = 0,
+    int? groupCount,
+    Map<String, List<String>>? customGroups,
   }) {
     if (teams.length < 2) {
       return (
         fixtures: const <TournamentFixture>[],
         pointsTable: const <TeamPoints>[],
+        groups: null,
       );
     }
 
@@ -35,19 +132,32 @@ class TournamentFixtureEngine {
     final normalizedFormat = format.toLowerCase().trim();
     final List<TournamentFixture> fixtures;
     final List<TeamPoints> pointsTable;
+    Map<String, List<String>>? resolvedGroups;
 
     if (normalizedFormat == 'knockout') {
       fixtures = _buildKnockoutFixtures(orderedTeams, startDate, startIndex);
       pointsTable = const [];
     } else if (normalizedFormat == 'group') {
-      fixtures = _buildGroupFixtures(orderedTeams, startDate, startIndex);
+      final groupResult = _buildGroupFixtures(
+        orderedTeams,
+        startDate,
+        startIndex,
+        groupCount: groupCount,
+        customGroups: shuffle ? null : customGroups,
+      );
+      fixtures = groupResult.fixtures;
+      resolvedGroups = groupResult.groups;
       pointsTable = _buildInitialPointsTable(orderedTeams);
     } else {
       fixtures = _buildLeagueFixtures(orderedTeams, startDate, startIndex);
       pointsTable = _buildInitialPointsTable(orderedTeams);
     }
 
-    return (fixtures: fixtures, pointsTable: pointsTable);
+    return (
+      fixtures: fixtures,
+      pointsTable: pointsTable,
+      groups: resolvedGroups,
+    );
   }
 
   static List<TeamPoints> _buildInitialPointsTable(List<TeamModel> teams) {
@@ -63,7 +173,26 @@ class TournamentFixtureEngine {
     DateTime startDate,
     int startIndex,
   ) {
-    final n = teams.length;
+    final slots = [
+      for (final t in teams) _BracketSlot(teamId: t.id, teamName: t.name),
+    ];
+    return _buildBracketFromSlots(
+      slots,
+      startDate: startDate,
+      startIndex: startIndex,
+      startRoundNumber: 1,
+    );
+  }
+
+  static List<TournamentFixture> _buildBracketFromSlots(
+    List<_BracketSlot> entrants, {
+    required DateTime startDate,
+    required int startIndex,
+    required int startRoundNumber,
+  }) {
+    final n = entrants.length;
+    if (n < 2) return const [];
+
     int bracketSize = 2;
     while (bracketSize < n) {
       bracketSize *= 2;
@@ -78,27 +207,28 @@ class TournamentFixtureEngine {
     int dayOffset = 0;
 
     final nextRoundEntrants = List<_BracketSlot?>.filled(halfSlots, null);
-    int teamCursor = 0;
+    int cursor = 0;
 
     final round1LabelBase = _knockoutRoundTitle(bracketSize);
     int r1Number = 0;
     for (int s = 0; s < halfSlots; s++) {
       if (playInSlots.contains(s)) {
         r1Number++;
-        final t1 = teams[teamCursor++];
-        final t2 = teams[teamCursor++];
+        final e1 = entrants[cursor++];
+        final e2 = entrants[cursor++];
         final matchLabel =
             halfSlots == 1 ? round1LabelBase : '$round1LabelBase $r1Number';
+        final bothReady = e1.teamId != 'TBD' && e2.teamId != 'TBD';
         fixtures.add(TournamentFixture(
           id: 'fixture_${fixtureIdx++}',
-          team1Id: t1.id,
-          team1Name: t1.name,
-          team2Id: t2.id,
-          team2Name: t2.name,
+          team1Id: e1.teamId,
+          team1Name: e1.teamName,
+          team2Id: e2.teamId,
+          team2Name: e2.teamName,
           round: matchLabel,
-          roundNumber: 1,
+          roundNumber: startRoundNumber,
           scheduledDate: startDate.add(Duration(days: dayOffset)),
-          status: 'scheduled',
+          status: bothReady ? 'scheduled' : 'pending',
         ));
         nextRoundEntrants[s] = _BracketSlot(
           teamId: 'TBD',
@@ -109,11 +239,7 @@ class TournamentFixtureEngine {
 
     for (int s = 0; s < halfSlots; s++) {
       if (nextRoundEntrants[s] == null) {
-        final byeTeam = teams[teamCursor++];
-        nextRoundEntrants[s] = _BracketSlot(
-          teamId: byeTeam.id,
-          teamName: byeTeam.name,
-        );
+        nextRoundEntrants[s] = entrants[cursor++];
       }
     }
 
@@ -122,7 +248,7 @@ class TournamentFixtureEngine {
     }
 
     List<_BracketSlot> currentEntrants = nextRoundEntrants.cast<_BracketSlot>();
-    int roundNumber = 2;
+    int roundNumber = startRoundNumber + 1;
     while (currentEntrants.length > 1) {
       final matchesInRound = currentEntrants.length ~/ 2;
       final labelBase = _knockoutRoundTitle(currentEntrants.length);
@@ -275,25 +401,34 @@ class TournamentFixtureEngine {
     return fixtures;
   }
 
-  /// Group stage (`Group A` / `Group B`) feeding into Semi-Finals and Final.
-  static List<TournamentFixture> _buildGroupFixtures(
+  /// Group / pool stage (`Group A` .. `Group H`) feeding into Playoffs and Final.
+  static ({
+    List<TournamentFixture> fixtures,
+    Map<String, List<String>> groups,
+  }) _buildGroupFixtures(
     List<TeamModel> teams,
     DateTime startDate,
-    int startIndex,
-  ) {
+    int startIndex, {
+    int? groupCount,
+    Map<String, List<String>>? customGroups,
+  }) {
     final fixtures = <TournamentFixture>[];
     int fixtureIdx = startIndex;
     int dayOffset = 0;
 
-    final numGroups = teams.length >= 4 ? 2 : 1;
-    final groups = List.generate(numGroups, (_) => <TeamModel>[]);
-    for (int i = 0; i < teams.length; i++) {
-      groups[i % numGroups].add(teams[i]);
-    }
+    final groupEntries = _resolveGroupBuckets(
+      teams,
+      groupCount: groupCount,
+      customGroups: customGroups,
+    );
+    final groupsMap = <String, List<String>>{
+      for (final entry in groupEntries)
+        entry.name: [for (final t in entry.teams) t.id],
+    };
 
-    for (int g = 0; g < groups.length; g++) {
-      final groupName = 'Group ${String.fromCharCode(65 + g)}';
-      final gTeams = groups[g];
+    for (final entry in groupEntries) {
+      final groupName = entry.name;
+      final gTeams = entry.teams;
       for (int i = 0; i < gTeams.length; i++) {
         for (int j = i + 1; j < gTeams.length; j++) {
           fixtures.add(TournamentFixture(
@@ -312,13 +447,19 @@ class TournamentFixtureEngine {
       }
     }
 
-    if (numGroups >= 2) {
+    final activeGroups =
+        groupEntries.where((entry) => entry.teams.length >= 2).toList();
+    final numGroups = activeGroups.length;
+
+    if (numGroups == 2) {
+      final g0 = activeGroups[0].name;
+      final g1 = activeGroups[1].name;
       fixtures.add(TournamentFixture(
         id: 'fixture_${fixtureIdx++}',
         team1Id: 'TBD',
-        team1Name: 'Winner Group A',
+        team1Name: 'Winner $g0',
         team2Id: 'TBD',
-        team2Name: 'Runner-up Group B',
+        team2Name: 'Runner-up $g1',
         round: 'Semi-Final 1',
         roundNumber: 2,
         scheduledDate: startDate.add(Duration(days: dayOffset++)),
@@ -327,9 +468,9 @@ class TournamentFixtureEngine {
       fixtures.add(TournamentFixture(
         id: 'fixture_${fixtureIdx++}',
         team1Id: 'TBD',
-        team1Name: 'Winner Group B',
+        team1Name: 'Winner $g1',
         team2Id: 'TBD',
-        team2Name: 'Runner-up Group A',
+        team2Name: 'Runner-up $g0',
         round: 'Semi-Final 2',
         roundNumber: 2,
         scheduledDate: startDate.add(Duration(days: dayOffset++)),
@@ -346,13 +487,48 @@ class TournamentFixtureEngine {
         scheduledDate: startDate.add(Duration(days: dayOffset)),
         status: 'pending',
       ));
-    } else if (teams.length >= 3) {
+    } else if (numGroups == 3) {
+      fixtures.addAll(_buildBracketFromSlots(
+        [
+          _BracketSlot(teamId: 'TBD', teamName: 'Winner ${activeGroups[0].name}'),
+          _BracketSlot(teamId: 'TBD', teamName: 'Winner ${activeGroups[1].name}'),
+          _BracketSlot(teamId: 'TBD', teamName: 'Winner ${activeGroups[2].name}'),
+          const _BracketSlot(teamId: 'TBD', teamName: 'Best Runner-up'),
+        ],
+        startDate: startDate.add(Duration(days: dayOffset)),
+        startIndex: fixtureIdx,
+        startRoundNumber: 2,
+      ));
+    } else if (numGroups == 4) {
+      fixtures.addAll(_buildBracketFromSlots(
+        [
+          _BracketSlot(teamId: 'TBD', teamName: 'Winner ${activeGroups[0].name}'),
+          _BracketSlot(teamId: 'TBD', teamName: 'Winner ${activeGroups[2].name}'),
+          _BracketSlot(teamId: 'TBD', teamName: 'Winner ${activeGroups[1].name}'),
+          _BracketSlot(teamId: 'TBD', teamName: 'Winner ${activeGroups[3].name}'),
+        ],
+        startDate: startDate.add(Duration(days: dayOffset)),
+        startIndex: fixtureIdx,
+        startRoundNumber: 2,
+      ));
+    } else if (numGroups >= 5) {
+      fixtures.addAll(_buildBracketFromSlots(
+        [
+          for (final g in activeGroups)
+            _BracketSlot(teamId: 'TBD', teamName: 'Winner ${g.name}'),
+        ],
+        startDate: startDate.add(Duration(days: dayOffset)),
+        startIndex: fixtureIdx,
+        startRoundNumber: 2,
+      ));
+    } else if (numGroups == 1 && activeGroups[0].teams.length >= 3) {
+      final g0 = activeGroups[0].name;
       fixtures.add(TournamentFixture(
         id: 'fixture_${fixtureIdx++}',
         team1Id: 'TBD',
-        team1Name: 'Winner Group A',
+        team1Name: 'Winner $g0',
         team2Id: 'TBD',
-        team2Name: 'Runner-up Group A',
+        team2Name: 'Runner-up $g0',
         round: 'Final',
         roundNumber: 2,
         scheduledDate: startDate.add(Duration(days: dayOffset)),
@@ -360,7 +536,67 @@ class TournamentFixtureEngine {
       ));
     }
 
-    return fixtures;
+    return (fixtures: fixtures, groups: groupsMap);
+  }
+
+  static List<({String name, List<TeamModel> teams})> _resolveGroupBuckets(
+    List<TeamModel> teams, {
+    int? groupCount,
+    Map<String, List<String>>? customGroups,
+  }) {
+    if (customGroups != null && customGroups.isNotEmpty) {
+      final teamById = {for (final t in teams) t.id: t};
+      final assignedIds = <String>{};
+      final buckets = <({String name, List<TeamModel> teams})>[];
+
+      for (final entry in customGroups.entries) {
+        final name = entry.key.trim();
+        if (name.isEmpty) continue;
+        final list = <TeamModel>[];
+        for (final id in entry.value) {
+          final team = teamById[id];
+          if (team != null && assignedIds.add(id)) {
+            list.add(team);
+          }
+        }
+        if (list.isNotEmpty) {
+          buckets.add((name: name, teams: list));
+        }
+      }
+
+      if (buckets.isNotEmpty) {
+        // Place any newly added teams not in customGroups into the smallest pool
+        for (final team in teams) {
+          if (assignedIds.contains(team.id)) continue;
+          var minIdx = 0;
+          for (int i = 1; i < buckets.length; i++) {
+            if (buckets[i].teams.length < buckets[minIdx].teams.length) {
+              minIdx = i;
+            }
+          }
+          buckets[minIdx].teams.add(team);
+          assignedIds.add(team.id);
+        }
+        return buckets;
+      }
+    }
+
+    final maxPools = (teams.length ~/ 2).clamp(1, 8);
+    final requested = groupCount ?? (teams.length >= 4 ? 2 : 1);
+    final effectiveCount =
+        teams.length < 4 ? 1 : requested.clamp(1, maxPools);
+
+    final buckets = List.generate(
+      effectiveCount,
+      (g) => (
+        name: 'Group ${String.fromCharCode(65 + g)}',
+        teams: <TeamModel>[],
+      ),
+    );
+    for (int i = 0; i < teams.length; i++) {
+      buckets[i % effectiveCount].teams.add(teams[i]);
+    }
+    return buckets;
   }
 
   /// Propagates completed stage standings (`Rank #1..#4`, `Winner Group A`, ...)
@@ -573,7 +809,7 @@ class TournamentFixtureEngine {
 
     final tokens = <String, ({String id, String name})>{};
 
-    // 1. Group stage qualifiers (Winner Group A, Runner-up Group A, ...)
+    // 1. Group stage qualifiers (Winner Group A, Runner-up Group A, ..., Best Runner-up)
     final byGroup = <String, List<TournamentFixture>>{};
     for (final f in fixtures) {
       final g = f.groupName?.trim() ?? '';
@@ -581,8 +817,13 @@ class TournamentFixtureEngine {
         byGroup.putIfAbsent(g, () => []).add(f);
       }
     }
+    final runnerUps = <TeamPoints>[];
+    bool allGroupsComplete = byGroup.isNotEmpty;
     for (final entry in byGroup.entries) {
-      if (entry.value.isEmpty || !entry.value.every(isDone)) continue;
+      if (entry.value.isEmpty || !entry.value.every(isDone)) {
+        allGroupsComplete = false;
+        continue;
+      }
       ensureFallbackStatsFor(entry.value);
       final groupIds = <String>{};
       for (final f in entry.value) {
@@ -598,7 +839,19 @@ class TournamentFixtureEngine {
       if (ranked.length >= 2) {
         tokens['runner-up $gKey'] =
             (id: ranked[1].teamId, name: ranked[1].teamName);
+        runnerUps.add(ranked[1]);
       }
+    }
+    if (allGroupsComplete && runnerUps.isNotEmpty) {
+      runnerUps.sort((a, b) {
+        final pts = b.points.compareTo(a.points);
+        if (pts != 0) return pts;
+        final nrr = b.nrr.compareTo(a.nrr);
+        if (nrr != 0) return nrr;
+        return b.won.compareTo(a.won);
+      });
+      tokens['best runner-up'] =
+          (id: runnerUps[0].teamId, name: runnerUps[0].teamName);
     }
 
     // 2. League stage qualifiers (Rank #1 .. Rank #4)
@@ -777,7 +1030,8 @@ class TournamentFixtureEngine {
       }
       if (candidate.groupName != null &&
           candidate.groupName!.isNotEmpty &&
-          slotName.contains(candidate.groupName!.trim().toLowerCase())) {
+          (slotName.contains(candidate.groupName!.trim().toLowerCase()) ||
+              slotName == 'best runner-up')) {
         return true;
       }
       if ((candidate.groupName == null || candidate.groupName!.isEmpty) &&

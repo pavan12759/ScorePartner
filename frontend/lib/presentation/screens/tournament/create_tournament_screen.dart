@@ -53,9 +53,62 @@ class _CreateTournamentScreenState extends State<CreateTournamentScreen> {
   
   // Multi-step wizard state
   int _currentStep = 0;
+  int _groupCount = 1;
+  final Map<String, String> _teamGroupAssignments = {};
   final List<TeamModel> _addedTeams = [];
   List<TournamentFixture> _generatedFixtures = [];
   bool _showFlowchartPreview = true;
+
+  List<String> get _poolNames => TournamentFixtureEngine.poolNames(_groupCount);
+
+  void _syncGroupAssignments({bool rebalance = false}) {
+    final pools = _poolNames;
+    if (pools.isEmpty) return;
+    final addedIds = {for (final t in _addedTeams) t.id};
+    _teamGroupAssignments.removeWhere((id, _) => !addedIds.contains(id));
+
+    if (rebalance) {
+      for (int i = 0; i < _addedTeams.length; i++) {
+        _teamGroupAssignments[_addedTeams[i].id] = pools[i % pools.length];
+      }
+      return;
+    }
+
+    final counts = <String, int>{for (final p in pools) p: 0};
+    for (final t in _addedTeams) {
+      final assigned = _teamGroupAssignments[t.id];
+      if (assigned != null && counts.containsKey(assigned)) {
+        counts[assigned] = counts[assigned]! + 1;
+      }
+    }
+    for (final t in _addedTeams) {
+      final assigned = _teamGroupAssignments[t.id];
+      if (assigned == null || !counts.containsKey(assigned)) {
+        var minPool = pools.first;
+        for (final p in pools) {
+          if (counts[p]! < counts[minPool]!) minPool = p;
+        }
+        _teamGroupAssignments[t.id] = minPool;
+        counts[minPool] = counts[minPool]! + 1;
+      }
+    }
+  }
+
+  Map<String, List<String>>? _buildGroupsMap() {
+    if (_format != 'group' || _addedTeams.isEmpty) return null;
+    _syncGroupAssignments();
+    final map = <String, List<String>>{};
+    for (final pool in _poolNames) {
+      final ids = _addedTeams
+          .where((t) => _teamGroupAssignments[t.id] == pool)
+          .map((t) => t.id)
+          .toList();
+      if (ids.isNotEmpty) {
+        map[pool] = ids;
+      }
+    }
+    return map.isEmpty ? null : map;
+  }
 
   @override
   void dispose() {
@@ -143,6 +196,7 @@ class _CreateTournamentScreenState extends State<CreateTournamentScreen> {
       if (team != null) {
         setState(() {
           _addedTeams.add(team);
+          _syncGroupAssignments();
           _sptIdController.clear();
         });
         ScaffoldMessenger.of(context).showSnackBar(
@@ -165,6 +219,7 @@ class _CreateTournamentScreenState extends State<CreateTournamentScreen> {
   void _removeTeam(TeamModel team) {
     setState(() {
       _addedTeams.remove(team);
+      _syncGroupAssignments();
     });
   }
 
@@ -176,15 +231,44 @@ class _CreateTournamentScreenState extends State<CreateTournamentScreen> {
       return;
     }
 
+    if (_format == 'group') {
+      _syncGroupAssignments(rebalance: shuffle);
+      if (!shuffle && _addedTeams.length >= 4 && _groupCount > 1) {
+        final groups = _buildGroupsMap() ?? {};
+        final hasUndersizedPool = groups.values.any((ids) => ids.length < 2);
+        if (groups.length < 2 || hasUndersizedPool) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text(
+                'Need at least 2 teams in each group (adjust pools or tap Auto Split).',
+              ),
+              backgroundColor: Colors.orange,
+            ),
+          );
+          return;
+        }
+      }
+    }
+
     final generated = TournamentFixtureEngine.buildFixtures(
       format: _format,
       teams: _addedTeams,
       startDate: _startDate,
       shuffle: shuffle,
+      groupCount: _format == 'group' ? _groupCount : null,
+      customGroups: (_format == 'group' && !shuffle) ? _buildGroupsMap() : null,
     );
 
     setState(() {
       _generatedFixtures = generated.fixtures;
+      if (_format == 'group' && generated.groups != null) {
+        _teamGroupAssignments.clear();
+        generated.groups!.forEach((poolName, ids) {
+          for (final id in ids) {
+            _teamGroupAssignments[id] = poolName;
+          }
+        });
+      }
       _showFlowchartPreview = true;
       _currentStep = 2;
     });
@@ -238,6 +322,7 @@ class _CreateTournamentScreenState extends State<CreateTournamentScreen> {
         prizePool: double.tryParse(_prizePoolController.text) ?? 0,
         winnerId: '',
         runnerUpId: '',
+        groups: _format == 'group' ? _buildGroupsMap() : null,
         fixtures: _generatedFixtures,
         // CricHeroes-like fields
         category: _category,
@@ -449,11 +534,53 @@ class _CreateTournamentScreenState extends State<CreateTournamentScreen> {
                   'Tournament Format',
                   _format,
                   _formats,
-                  (v) => setState(() => _format = v!),
+                  (v) => setState(() {
+                    _format = v!;
+                    if (_format == 'group') {
+                      _syncGroupAssignments(
+                        rebalance: _teamGroupAssignments.isEmpty,
+                      );
+                    }
+                  }),
                 ),
               ),
             ],
           ),
+          if (_format == 'group') ...[
+            SizedBox(height: 12.h),
+            DropdownButtonFormField<int>(
+              key: ValueKey<int>(_groupCount),
+              initialValue: _groupCount,
+              decoration: InputDecoration(
+                labelText: 'Number of Groups / Pools',
+                prefixIcon: const Icon(Icons.workspaces_outline),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12.r),
+                ),
+                filled: true,
+                fillColor: ThemeHelper.of(context).containerColor,
+              ),
+              items: List.generate(8, (idx) {
+                final count = idx + 1;
+                final lastChar = String.fromCharCode(64 + count);
+                return DropdownMenuItem<int>(
+                  value: count,
+                  child: Text(
+                    count == 1
+                        ? '1 Group (Group A)'
+                        : '$count Pools (Group A - $lastChar)',
+                  ),
+                );
+              }),
+              onChanged: (val) {
+                if (val == null) return;
+                setState(() {
+                  _groupCount = val;
+                  _syncGroupAssignments(rebalance: true);
+                });
+              },
+            ),
+          ],
           SizedBox(height: 12.h),
           // Match Format and Ball Type
           Row(
@@ -646,6 +773,9 @@ class _CreateTournamentScreenState extends State<CreateTournamentScreen> {
         ),
         SizedBox(height: 8.h),
 
+        if (_format == 'group' && _addedTeams.isNotEmpty)
+          _buildGroupPoolControls(),
+
         // Added teams list
         Expanded(
           child: _addedTeams.isEmpty
@@ -666,6 +796,8 @@ class _CreateTournamentScreenState extends State<CreateTournamentScreen> {
                   itemCount: _addedTeams.length,
                   itemBuilder: (context, index) {
                     final team = _addedTeams[index];
+                    final assignedPool =
+                        _teamGroupAssignments[team.id] ?? _poolNames.first;
                     return Card(
                       margin: EdgeInsets.only(bottom: 12.h),
                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12.r)),
@@ -679,9 +811,51 @@ class _CreateTournamentScreenState extends State<CreateTournamentScreen> {
                         ),
                         title: Text(team.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: FontWeight.bold)),
                         subtitle: Text('Captain: ${team.captainName} • ${team.players.length} players', maxLines: 1, overflow: TextOverflow.ellipsis),
-                        trailing: IconButton(
-                          icon: Icon(Icons.remove_circle, color: Colors.red),
-                          onPressed: () => _removeTeam(team),
+                        trailing: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (_format == 'group')
+                              Container(
+                                padding: EdgeInsets.symmetric(horizontal: 8.w),
+                                decoration: BoxDecoration(
+                                  color: AppTheme.primaryOrange.withValues(alpha: 0.1),
+                                  borderRadius: BorderRadius.circular(8.r),
+                                  border: Border.all(
+                                    color: AppTheme.primaryOrange.withValues(alpha: 0.3),
+                                  ),
+                                ),
+                                child: DropdownButtonHideUnderline(
+                                  child: DropdownButton<String>(
+                                    value: _poolNames.contains(assignedPool)
+                                        ? assignedPool
+                                        : _poolNames.first,
+                                    isDense: true,
+                                    iconSize: 16.sp,
+                                    style: TextStyle(
+                                      fontSize: 11.5.sp,
+                                      fontWeight: FontWeight.w700,
+                                      color: AppTheme.primaryOrange,
+                                    ),
+                                    items: _poolNames
+                                        .map((p) => DropdownMenuItem(
+                                              value: p,
+                                              child: Text(p),
+                                            ))
+                                        .toList(),
+                                    onChanged: (val) {
+                                      if (val == null) return;
+                                      setState(() {
+                                        _teamGroupAssignments[team.id] = val;
+                                      });
+                                    },
+                                  ),
+                                ),
+                              ),
+                            IconButton(
+                              icon: const Icon(Icons.remove_circle, color: Colors.red),
+                              onPressed: () => _removeTeam(team),
+                            ),
+                          ],
                         ),
                       ),
                     );
@@ -1099,12 +1273,120 @@ class _CreateTournamentScreenState extends State<CreateTournamentScreen> {
     );
   }
 
+  Widget _buildGroupPoolControls() {
+    _syncGroupAssignments();
+    final th = ThemeHelper.of(context);
+    final pools = _poolNames;
+    final counts = <String, int>{
+      for (final p in pools)
+        p: _addedTeams.where((t) => _teamGroupAssignments[t.id] == p).length,
+    };
+
+    return Container(
+      margin: EdgeInsets.fromLTRB(16.w, 6.h, 16.w, 4.h),
+      padding: EdgeInsets.all(12.w),
+      decoration: BoxDecoration(
+        color: th.containerColor,
+        borderRadius: BorderRadius.circular(12.r),
+        border: Border.all(color: th.dividerColor),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.workspaces_outline, size: 17.sp, color: AppTheme.primaryOrange),
+              SizedBox(width: 6.w),
+              Text(
+                'Pools:',
+                style: TextStyle(fontSize: 13.sp, fontWeight: FontWeight.w700),
+              ),
+              SizedBox(width: 8.w),
+              DropdownButtonHideUnderline(
+                child: DropdownButton<int>(
+                  value: _groupCount,
+                  isDense: true,
+                  items: List.generate(8, (i) {
+                    final n = i + 1;
+                    return DropdownMenuItem(
+                      value: n,
+                      child: Text(n == 1 ? '1 Group' : '$n Groups'),
+                    );
+                  }),
+                  onChanged: (val) {
+                    if (val == null) return;
+                    setState(() {
+                      _groupCount = val;
+                      _syncGroupAssignments(rebalance: true);
+                    });
+                  },
+                ),
+              ),
+              const Spacer(),
+              TextButton.icon(
+                onPressed: () {
+                  setState(() {
+                    if (_addedTeams.length < 4) {
+                      _groupCount = 1;
+                    } else if (_groupCount * 2 > _addedTeams.length) {
+                      _groupCount = (_addedTeams.length ~/ 2).clamp(1, 8);
+                    }
+                    _addedTeams.shuffle();
+                    _syncGroupAssignments(rebalance: true);
+                  });
+                },
+                icon: Icon(Icons.shuffle_rounded, size: 15.sp),
+                label: const Text('Auto Split'),
+                style: TextButton.styleFrom(
+                  foregroundColor: AppTheme.primaryOrange,
+                  padding: EdgeInsets.symmetric(horizontal: 8.w, vertical: 2.h),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+              ),
+            ],
+          ),
+          SizedBox(height: 6.h),
+          Wrap(
+            spacing: 6.w,
+            runSpacing: 6.h,
+            children: pools.map((pool) {
+              final count = counts[pool] ?? 0;
+              final needsMore = _addedTeams.length >= 4 && count > 0 && count < 2;
+              return Container(
+                padding: EdgeInsets.symmetric(horizontal: 8.w, vertical: 3.h),
+                decoration: BoxDecoration(
+                  color: needsMore
+                      ? Colors.amber.withValues(alpha: 0.14)
+                      : th.cardBg,
+                  borderRadius: BorderRadius.circular(100.r),
+                  border: Border.all(
+                    color: needsMore ? Colors.amber : th.dividerColor,
+                  ),
+                ),
+                child: Text(
+                  '$pool: $count',
+                  style: TextStyle(
+                    fontSize: 11.sp,
+                    fontWeight: FontWeight.w600,
+                    color: needsMore ? Colors.amber[800] : th.textSecondary,
+                  ),
+                ),
+              );
+            }).toList(),
+          ),
+        ],
+      ),
+    );
+  }
+
   /// Generate initial points table for league/group tournaments
   List<TeamPoints> _generateInitialPointsTable() {
     return TournamentFixtureEngine.buildFixtures(
       format: _format,
       teams: _addedTeams,
       startDate: _startDate,
+      groupCount: _format == 'group' ? _groupCount : null,
+      customGroups: _format == 'group' ? _buildGroupsMap() : null,
     ).pointsTable;
   }
 }

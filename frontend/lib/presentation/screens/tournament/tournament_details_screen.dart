@@ -63,6 +63,34 @@ class _TournamentDetailsScreenState extends State<TournamentDetailsScreen>
   String _selectedGroupFilter = 'All';
   String? _expandedTeamPointsId;
   bool _showFixturesFlowchart = false;
+  int? _teamsPoolCount;
+
+  int get _activeTeamsPoolCount =>
+      (_teamsPoolCount ?? (_tournament.groups?.length ?? 1)).clamp(1, 8);
+
+  Future<void> _saveTournamentGroups(
+    Map<String, List<String>> newGroups, {
+    bool resetPoolCount = false,
+  }) async {
+    setState(() {
+      _tournament = _tournament.copyWith(groups: newGroups);
+      if (resetPoolCount) {
+        _teamsPoolCount = newGroups.isEmpty ? 1 : newGroups.length.clamp(1, 8);
+      }
+    });
+    final ok = await FirebaseDataService.instance.updateTournament(
+      _tournament.id,
+      {'groups': newGroups},
+    );
+    if (!ok && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Failed to save group changes. Please try again.'),
+          backgroundColor: Colors.red,
+        ),
+      );
+    }
+  }
 
   @override
   void initState() {
@@ -113,6 +141,8 @@ class _TournamentDetailsScreenState extends State<TournamentDetailsScreen>
   Future<void> _generateFixtures({
     bool shuffle = false,
     bool openFlowchart = true,
+    int? groupCount,
+    bool preserveGroups = true,
   }) async {
     // Show loading dialog
     showDialog(
@@ -169,12 +199,19 @@ class _TournamentDetailsScreenState extends State<TournamentDetailsScreen>
       }
 
       // Generate fixtures
+      final isGroupFormat = latestTournament.format.toLowerCase() == 'group';
+      final effectiveGroupCount =
+          groupCount ?? latestTournament.groups?.length;
       final fixtures = await FirebaseDataService.instance.generateFixtures(
         tournamentId: latestTournament.id,
         format: latestTournament.format,
         teams: teams,
         startDate: latestTournament.startDate,
         shuffle: shuffle,
+        groupCount: isGroupFormat ? effectiveGroupCount : null,
+        customGroups: (isGroupFormat && !shuffle && preserveGroups)
+            ? latestTournament.groups
+            : null,
       );
       
       // Reload tournament data
@@ -222,6 +259,12 @@ class _TournamentDetailsScreenState extends State<TournamentDetailsScreen>
       final st = f.status.toLowerCase();
       return st == 'live' || st == 'completed' || st == 'finished';
     });
+    final isGroupFormat = _tournament.format.toLowerCase() == 'group';
+    final teamCount = _tournament.registeredTeamIds.length;
+    final maxPools = (teamCount ~/ 2).clamp(1, 8);
+    final currentPools =
+        (_tournament.groups?.length ?? 1).clamp(1, maxPools);
+    int selectedPools = currentPools;
 
     showModalBottomSheet(
       context: context,
@@ -230,127 +273,174 @@ class _TournamentDetailsScreenState extends State<TournamentDetailsScreen>
       ),
       builder: (sheetCtx) {
         final th = ThemeHelper.of(sheetCtx);
-        return SafeArea(
-          child: Padding(
-            padding: EdgeInsets.fromLTRB(20.w, 16.h, 20.w, 20.h),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Container(
-                      padding: EdgeInsets.all(8.w),
-                      decoration: BoxDecoration(
-                        color: AppTheme.primaryOrange.withValues(alpha: 0.14),
-                        borderRadius: BorderRadius.circular(10.r),
+        return StatefulBuilder(
+          builder: (sheetCtx, setSheetState) => SafeArea(
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(20.w, 16.h, 20.w, 20.h),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Container(
+                        padding: EdgeInsets.all(8.w),
+                        decoration: BoxDecoration(
+                          color: AppTheme.primaryOrange.withValues(alpha: 0.14),
+                          borderRadius: BorderRadius.circular(10.r),
+                        ),
+                        child: const Icon(
+                          Icons.account_tree_rounded,
+                          color: AppTheme.primaryOrange,
+                        ),
                       ),
-                      child: const Icon(
-                        Icons.account_tree_rounded,
-                        color: AppTheme.primaryOrange,
+                      SizedBox(width: 12.w),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Generate Team Match Flowchart',
+                              style: TextStyle(
+                                fontSize: 16.sp,
+                                fontWeight: FontWeight.w800,
+                                color: th.textPrimary,
+                              ),
+                            ),
+                            Text(
+                              '$teamCount Teams • ${_tournament.format.toUpperCase()} format',
+                              style: TextStyle(
+                                fontSize: 12.sp,
+                                color: th.textSecondary,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                  if (isGroupFormat && teamCount >= 2) ...[
+                    SizedBox(height: 14.h),
+                    Text(
+                      'Number of Groups / Pools',
+                      style: TextStyle(
+                        fontSize: 12.5.sp,
+                        fontWeight: FontWeight.w700,
+                        color: th.textPrimary,
                       ),
                     ),
-                    SizedBox(width: 12.w),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Generate Team Match Flowchart',
-                            style: TextStyle(
-                              fontSize: 16.sp,
-                              fontWeight: FontWeight.w800,
-                              color: th.textPrimary,
+                    SizedBox(height: 8.h),
+                    Wrap(
+                      spacing: 8.w,
+                      runSpacing: 6.h,
+                      children: [
+                        for (int n = 1; n <= maxPools; n++)
+                          ChoiceChip(
+                            label: Text(n == 1 ? '1 Group' : '$n Pools'),
+                            selected: selectedPools == n,
+                            onSelected: (sel) {
+                              if (sel) setSheetState(() => selectedPools = n);
+                            },
+                            selectedColor: AppTheme.primaryOrange,
+                            labelStyle: TextStyle(
+                              fontSize: 12.sp,
+                              fontWeight: FontWeight.w700,
+                              color: selectedPools == n
+                                  ? Colors.white
+                                  : th.textPrimary,
                             ),
                           ),
-                          Text(
-                            '${_tournament.registeredTeamIds.length} Teams • ${_tournament.format.toUpperCase()} format',
-                            style: TextStyle(
-                              fontSize: 12.sp,
-                              color: th.textSecondary,
+                      ],
+                    ),
+                  ],
+                  if (hasActiveMatches) ...[
+                    SizedBox(height: 12.h),
+                    Container(
+                      padding: EdgeInsets.all(10.w),
+                      decoration: BoxDecoration(
+                        color: Colors.amber.withValues(alpha: 0.14),
+                        borderRadius: BorderRadius.circular(10.r),
+                        border: Border.all(
+                          color: Colors.amber.withValues(alpha: 0.4),
+                        ),
+                      ),
+                      child: Row(
+                        children: [
+                          const Icon(
+                            Icons.warning_amber_rounded,
+                            color: Colors.amber,
+                            size: 18,
+                          ),
+                          SizedBox(width: 8.w),
+                          Expanded(
+                            child: Text(
+                              'Regenerating will replace existing tournament fixtures.',
+                              style: TextStyle(
+                                fontSize: 12.sp,
+                                color: th.isDark
+                                    ? Colors.amber[200]
+                                    : Colors.amber[900],
+                              ),
                             ),
                           ),
                         ],
                       ),
                     ),
                   ],
-                ),
-                if (hasActiveMatches) ...[
-                  SizedBox(height: 12.h),
-                  Container(
-                    padding: EdgeInsets.all(10.w),
-                    decoration: BoxDecoration(
-                      color: Colors.amber.withValues(alpha: 0.14),
-                      borderRadius: BorderRadius.circular(10.r),
-                      border: Border.all(
-                        color: Colors.amber.withValues(alpha: 0.4),
-                      ),
-                    ),
-                    child: Row(
-                      children: [
-                        const Icon(
-                          Icons.warning_amber_rounded,
-                          color: Colors.amber,
-                          size: 18,
-                        ),
-                        SizedBox(width: 8.w),
-                        Expanded(
-                          child: Text(
-                            'Regenerating will replace existing tournament fixtures.',
-                            style: TextStyle(
-                              fontSize: 12.sp,
-                              color: th.isDark
-                                  ? Colors.amber[200]
-                                  : Colors.amber[900],
+                  SizedBox(height: 16.h),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          onPressed: () {
+                            Navigator.pop(sheetCtx);
+                            _generateFixtures(
+                              shuffle: false,
+                              openFlowchart: true,
+                              groupCount: isGroupFormat ? selectedPools : null,
+                              preserveGroups: selectedPools == currentPools &&
+                                  _tournament.groups != null,
+                            );
+                          },
+                          icon: const Icon(Icons.format_list_numbered_rounded),
+                          label: const Text('Keep Order'),
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: th.textPrimary,
+                            padding: EdgeInsets.symmetric(vertical: 13.h),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(12.r),
                             ),
                           ),
                         ),
-                      ],
-                    ),
+                      ),
+                      SizedBox(width: 12.w),
+                      Expanded(
+                        child: ElevatedButton.icon(
+                          onPressed: () {
+                            Navigator.pop(sheetCtx);
+                            _generateFixtures(
+                              shuffle: true,
+                              openFlowchart: true,
+                              groupCount: isGroupFormat ? selectedPools : null,
+                              preserveGroups: false,
+                            );
+                          },
+                          icon: const Icon(Icons.shuffle_rounded),
+                          label: const Text('Shuffle Draw'),
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: AppTheme.primaryOrange,
+                            foregroundColor: Colors.white,
+                            padding: EdgeInsets.symmetric(vertical: 13.h),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(12.r),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ],
-                SizedBox(height: 16.h),
-                Row(
-                  children: [
-                    Expanded(
-                      child: OutlinedButton.icon(
-                        onPressed: () {
-                          Navigator.pop(sheetCtx);
-                          _generateFixtures(shuffle: false, openFlowchart: true);
-                        },
-                        icon: const Icon(Icons.format_list_numbered_rounded),
-                        label: const Text('Keep Order'),
-                        style: OutlinedButton.styleFrom(
-                          foregroundColor: th.textPrimary,
-                          padding: EdgeInsets.symmetric(vertical: 13.h),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12.r),
-                          ),
-                        ),
-                      ),
-                    ),
-                    SizedBox(width: 12.w),
-                    Expanded(
-                      child: ElevatedButton.icon(
-                        onPressed: () {
-                          Navigator.pop(sheetCtx);
-                          _generateFixtures(shuffle: true, openFlowchart: true);
-                        },
-                        icon: const Icon(Icons.shuffle_rounded),
-                        label: const Text('Shuffle Draw'),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: AppTheme.primaryOrange,
-                          foregroundColor: Colors.white,
-                          padding: EdgeInsets.symmetric(vertical: 13.h),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12.r),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
+              ),
             ),
           ),
         );
@@ -2428,7 +2518,7 @@ ${AppConstants.tournamentUrl(t.id)}
           tournamentTeams: _teamsMap.values.toList(),
         ),
       ),
-    );
+    ).then((_) => _runMigrationAndReload());
   }
 
   // ==================== FIXTURES TAB ====================
@@ -4309,6 +4399,18 @@ ${AppConstants.tournamentUrl(t.id)}
                         },
                       ),
 
+                    // Pool / Group Manager for Group-Stage Tournaments
+                    if (_tournament.format.toLowerCase() == 'group')
+                      Consumer<AuthProvider>(
+                        builder: (context, auth, _) {
+                          final uid = auth.user?.uid;
+                          final canManagePools = uid == _tournament.organizerId ||
+                              _tournament.adminIds.contains(uid);
+                          if (!canManagePools) return const SizedBox.shrink();
+                          return _buildTeamsTabPoolControls(th, allRegisteredIds);
+                        },
+                      ),
+
                     // Search input
                     Container(
                       height: 42.h,
@@ -4575,52 +4677,67 @@ ${AppConstants.tournamentUrl(t.id)}
 
                 // Bottom Row: Stats Pills & Quick Buttons
                 Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
                   children: [
-                    // Squad Count Chip
-                    Container(
-                      padding: EdgeInsets.symmetric(horizontal: 7.w, vertical: 3.h),
-                      decoration: BoxDecoration(
-                        color: th.dividerColor.withOpacity(0.35),
-                        borderRadius: BorderRadius.circular(6.r),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
+                    Expanded(
+                      child: Wrap(
+                        spacing: 6.w,
+                        runSpacing: 6.h,
+                        crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
-                          Icon(Icons.group_outlined, size: 12.sp, color: th.textSecondary),
-                          SizedBox(width: 4.w),
-                          Text(
-                            '$playerCount Players',
-                            style: TextStyle(
-                              fontSize: 10.5.sp,
-                              fontWeight: FontWeight.w600,
-                              color: th.textSecondary,
+                          // Squad Count Chip
+                          Container(
+                            padding: EdgeInsets.symmetric(horizontal: 7.w, vertical: 3.h),
+                            decoration: BoxDecoration(
+                              color: th.dividerColor.withOpacity(0.35),
+                              borderRadius: BorderRadius.circular(6.r),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(Icons.group_outlined, size: 12.sp, color: th.textSecondary),
+                                SizedBox(width: 4.w),
+                                Text(
+                                  '$playerCount Players',
+                                  style: TextStyle(
+                                    fontSize: 10.5.sp,
+                                    fontWeight: FontWeight.w600,
+                                    color: th.textSecondary,
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
+
+                          if (points != null && points.played > 0)
+                            Container(
+                              padding: EdgeInsets.symmetric(horizontal: 7.w, vertical: 3.h),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFF2E7D32).withOpacity(0.08),
+                                borderRadius: BorderRadius.circular(6.r),
+                                border: Border.all(color: const Color(0xFF2E7D32).withOpacity(0.2), width: 0.8),
+                              ),
+                              child: Text(
+                                '${points.won}W • ${points.lost}L • ${points.points} Pts',
+                                style: TextStyle(
+                                  fontSize: 10.5.sp,
+                                  fontWeight: FontWeight.w700,
+                                  color: const Color(0xFF2E7D32),
+                                ),
+                              ),
+                            ),
+
+                          if (_tournament.format.toLowerCase() == 'group')
+                            _buildTeamPoolBadgeOrDropdown(
+                              th: th,
+                              teamId: teamId,
+                              canManage: canManage,
+                            ),
                         ],
                       ),
                     ),
 
-                    if (points != null && points.played > 0) ...[
-                      SizedBox(width: 6.w),
-                      Container(
-                        padding: EdgeInsets.symmetric(horizontal: 7.w, vertical: 3.h),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFF2E7D32).withOpacity(0.08),
-                          borderRadius: BorderRadius.circular(6.r),
-                          border: Border.all(color: const Color(0xFF2E7D32).withOpacity(0.2), width: 0.8),
-                        ),
-                        child: Text(
-                          '${points.won}W • ${points.lost}L • ${points.points} Pts',
-                          style: TextStyle(
-                            fontSize: 10.5.sp,
-                            fontWeight: FontWeight.w700,
-                            color: const Color(0xFF2E7D32),
-                          ),
-                        ),
-                      ),
-                    ],
-
-                    const Spacer(),
+                    SizedBox(width: 6.w),
 
                     // Quick Squad Button
                     if (team != null)
@@ -4711,12 +4828,25 @@ ${AppConstants.tournamentUrl(t.id)}
               );
               if (mounted) {
                 if (success) {
+                  if (_tournament.groups != null) {
+                    final cleanedGroups = <String, List<String>>{};
+                    _tournament.groups!.forEach((pool, ids) {
+                      final kept = ids.where((id) => id != teamId).toList();
+                      if (kept.isNotEmpty) cleanedGroups[pool] = kept;
+                    });
+                    await _saveTournamentGroups(
+                      cleanedGroups,
+                      resetPoolCount: true,
+                    );
+                  }
+                  if (!mounted) return;
                   ScaffoldMessenger.of(context).showSnackBar(
                     SnackBar(
                       content: Text('✅ $teamName removed from tournament'),
                       backgroundColor: Colors.green,
                     ),
                   );
+                  _runMigrationAndReload();
                   _loadTeams();
                 } else {
                   ScaffoldMessenger.of(context).showSnackBar(
@@ -4735,6 +4865,224 @@ ${AppConstants.tournamentUrl(t.id)}
             child: const Text('Remove'),
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _buildTeamsTabPoolControls(
+    ThemeHelper th,
+    List<String> allRegisteredIds,
+  ) {
+    final poolCount = _activeTeamsPoolCount;
+    final poolNames = TournamentFixtureEngine.poolNames(poolCount);
+    final groups = _tournament.groups ?? const <String, List<String>>{};
+    final counts = <String, int>{
+      for (final p in poolNames)
+        p: (groups[p] ?? const <String>[])
+            .where((id) => allRegisteredIds.contains(id))
+            .length,
+    };
+
+    return Container(
+      margin: EdgeInsets.only(bottom: 10.h),
+      padding: EdgeInsets.symmetric(horizontal: 12.w, vertical: 10.h),
+      decoration: BoxDecoration(
+        color: th.cardBg,
+        borderRadius: BorderRadius.circular(12.r),
+        border: Border.all(
+          color: th.isDark
+              ? Colors.white.withValues(alpha: 0.08)
+              : Colors.black.withValues(alpha: 0.08),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.workspaces_outline, size: 16.sp, color: AppTheme.primaryOrange),
+              SizedBox(width: 6.w),
+              Text(
+                'Pools:',
+                style: TextStyle(
+                  fontSize: 12.5.sp,
+                  fontWeight: FontWeight.w700,
+                  color: th.textPrimary,
+                ),
+              ),
+              SizedBox(width: 8.w),
+              DropdownButtonHideUnderline(
+                child: DropdownButton<int>(
+                  value: poolCount,
+                  isDense: true,
+                  style: TextStyle(
+                    fontSize: 12.5.sp,
+                    fontWeight: FontWeight.w700,
+                    color: th.textPrimary,
+                  ),
+                  items: List.generate(8, (i) {
+                    final n = i + 1;
+                    return DropdownMenuItem(
+                      value: n,
+                      child: Text(n == 1 ? '1 Group' : '$n Groups'),
+                    );
+                  }),
+                  onChanged: (val) {
+                    if (val == null) return;
+                    final maxPools =
+                        (allRegisteredIds.length ~/ 2).clamp(1, 8);
+                    if (val > maxPools) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text(
+                            'Need at least ${val * 2} teams for $val pools (currently ${allRegisteredIds.length} teams).',
+                          ),
+                          backgroundColor: Colors.orange,
+                        ),
+                      );
+                    }
+                    final rebalanced = TournamentFixtureEngine.rebalanceGroups(
+                      allRegisteredIds,
+                      val,
+                    );
+                    _saveTournamentGroups(rebalanced, resetPoolCount: true);
+                  },
+                ),
+              ),
+              const Spacer(),
+              TextButton.icon(
+                onPressed: () {
+                  final rebalanced = TournamentFixtureEngine.rebalanceGroups(
+                    allRegisteredIds,
+                    poolCount,
+                    shuffle: true,
+                  );
+                  _saveTournamentGroups(rebalanced, resetPoolCount: true);
+                },
+                icon: Icon(Icons.shuffle_rounded, size: 14.sp),
+                label: const Text('Auto Split'),
+                style: TextButton.styleFrom(
+                  foregroundColor: AppTheme.primaryOrange,
+                  padding: EdgeInsets.symmetric(horizontal: 8.w, vertical: 2.h),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+              ),
+            ],
+          ),
+          SizedBox(height: 6.h),
+          Wrap(
+            spacing: 6.w,
+            runSpacing: 6.h,
+            children: poolNames.map((pool) {
+              final count = counts[pool] ?? 0;
+              final needsMore =
+                  allRegisteredIds.length >= 4 && poolCount > 1 && count > 0 && count < 2;
+              return Container(
+                padding: EdgeInsets.symmetric(horizontal: 8.w, vertical: 3.h),
+                decoration: BoxDecoration(
+                  color: needsMore
+                      ? Colors.amber.withValues(alpha: 0.14)
+                      : th.dividerColor.withValues(alpha: 0.3),
+                  borderRadius: BorderRadius.circular(100.r),
+                  border: Border.all(
+                    color: needsMore ? Colors.amber : th.dividerColor,
+                  ),
+                ),
+                child: Text(
+                  '$pool: $count',
+                  style: TextStyle(
+                    fontSize: 10.5.sp,
+                    fontWeight: FontWeight.w600,
+                    color: needsMore ? Colors.amber[800] : th.textSecondary,
+                  ),
+                ),
+              );
+            }).toList(),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildTeamPoolBadgeOrDropdown({
+    required ThemeHelper th,
+    required String teamId,
+    required bool canManage,
+  }) {
+    final assigned =
+        TournamentFixtureEngine.groupOfTeam(_tournament.groups, teamId);
+    final pools = TournamentFixtureEngine.poolNames(_activeTeamsPoolCount);
+    final options = <String>{...pools, if (assigned != null) assigned}.toList();
+
+    if (!canManage) {
+      if (assigned == null) return const SizedBox.shrink();
+      return Container(
+        padding: EdgeInsets.symmetric(horizontal: 7.w, vertical: 3.h),
+        decoration: BoxDecoration(
+          color: AppTheme.primaryOrange.withValues(alpha: 0.1),
+          borderRadius: BorderRadius.circular(6.r),
+          border: Border.all(
+            color: AppTheme.primaryOrange.withValues(alpha: 0.28),
+            width: 0.8,
+          ),
+        ),
+        child: Text(
+          assigned,
+          style: TextStyle(
+            fontSize: 10.sp,
+            fontWeight: FontWeight.w700,
+            color: AppTheme.primaryOrange,
+          ),
+        ),
+      );
+    }
+
+    final currentValue =
+        (assigned != null && options.contains(assigned)) ? assigned : null;
+
+    return Container(
+      padding: EdgeInsets.symmetric(horizontal: 6.w),
+      decoration: BoxDecoration(
+        color: AppTheme.primaryOrange.withValues(alpha: 0.1),
+        borderRadius: BorderRadius.circular(6.r),
+        border: Border.all(
+          color: AppTheme.primaryOrange.withValues(alpha: 0.3),
+          width: 0.8,
+        ),
+      ),
+      child: DropdownButtonHideUnderline(
+        child: DropdownButton<String>(
+          value: currentValue,
+          hint: Text(
+            'Set Pool',
+            style: TextStyle(
+              fontSize: 10.sp,
+              fontWeight: FontWeight.w700,
+              color: AppTheme.primaryOrange,
+            ),
+          ),
+          isDense: true,
+          iconSize: 14.sp,
+          style: TextStyle(
+            fontSize: 10.5.sp,
+            fontWeight: FontWeight.w700,
+            color: AppTheme.primaryOrange,
+          ),
+          items: options
+              .map((p) => DropdownMenuItem(value: p, child: Text(p)))
+              .toList(),
+          onChanged: (targetPool) {
+            if (targetPool == null) return;
+            final updatedGroups = TournamentFixtureEngine.moveTeamToPool(
+              currentGroups: _tournament.groups,
+              teamId: teamId,
+              targetPool: targetPool,
+              allTeamIds: _tournament.registeredTeamIds,
+              poolCount: _activeTeamsPoolCount,
+            );
+            _saveTournamentGroups(updatedGroups);
+          },
+        ),
       ),
     );
   }
@@ -4786,12 +5134,17 @@ ${AppConstants.tournamentUrl(t.id)}
     final Map<String, List<String>>? groups = _tournament.groups;
     final List<String> availableGroups = ['All'];
     if (groups != null && groups.isNotEmpty) {
-      availableGroups.addAll(groups.keys);
+      availableGroups.addAll(
+        groups.entries.where((e) => e.value.isNotEmpty).map((e) => e.key),
+      );
     }
+    final activeGroupFilter = availableGroups.contains(_selectedGroupFilter)
+        ? _selectedGroupFilter
+        : 'All';
 
     // Filter by selected group
-    if (_selectedGroupFilter != 'All' && groups != null && groups.containsKey(_selectedGroupFilter)) {
-      final groupTeamIds = groups[_selectedGroupFilter]!.toSet();
+    if (activeGroupFilter != 'All' && groups != null && groups.containsKey(activeGroupFilter)) {
+      final groupTeamIds = groups[activeGroupFilter]!.toSet();
       pointsData = pointsData.where((p) => groupTeamIds.contains(p.teamId)).toList();
     }
 
@@ -4807,13 +5160,22 @@ ${AppConstants.tournamentUrl(t.id)}
       return result;
     });
 
-    final qualificationCutoff = _tournament.registeredTeamIds.length >= 8 ? 4 : 2;
+    final isGroupView = _tournament.format.toLowerCase() == 'group' &&
+        groups != null &&
+        groups.isNotEmpty;
+    final qualificationCutoff = isGroupView
+        ? (groups.length == 1
+            ? 2
+            : (activeGroupFilter != 'All'
+                ? (groups.length >= 3 ? 1 : 2)
+                : (groups.length >= 3 ? groups.length : 4)))
+        : (_tournament.registeredTeamIds.length >= 8 ? 4 : 2);
 
     return TournamentPointsTable(
       pointsData: pointsData,
       teamsMap: _teamsMap,
       availableGroups: availableGroups,
-      selectedGroupFilter: _selectedGroupFilter,
+      selectedGroupFilter: activeGroupFilter,
       qualificationCutoff: qualificationCutoff,
       expandedTeamId: _expandedTeamPointsId,
       fixtures: _tournament.fixtures,

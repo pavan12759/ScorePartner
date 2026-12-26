@@ -7,6 +7,7 @@ import 'package:scorepatner/core/utils/deep_link_parser.dart';
 import '../../../../data/models/match_model.dart';
 import '../../../../data/models/team_model.dart';
 import '../../../../data/services/firebase_data_service.dart';
+import '../../../../data/services/tournament_fixture_engine.dart';
 import '../../providers/auth_provider.dart';
 import '../matches/live_scoring_screen.dart';
 import '../../widgets/qr_scanner_screen.dart';
@@ -70,6 +71,7 @@ class _CreateMatchScreenState extends State<CreateMatchScreen> {
 
   // Match Stage Selection
   String _selectedStage = 'League Match';
+  String? _selectedGroupName;
 
   // Match Umpires
   bool _needsUmpire = false;
@@ -96,7 +98,27 @@ class _CreateMatchScreenState extends State<CreateMatchScreen> {
       _oversController.text = widget.tournament!.overs.toString();
       _matchType = widget.tournament!.ballType == 'leather' ? 'Leather Ball' : 'Tennis Ball';
       _matchFormat = widget.tournament!.matchFormat;
+      if (widget.tournament!.format.toLowerCase() == 'group') {
+        _selectedStage = 'Group Stage';
+        final pools = _availableTournamentGroups();
+        if (pools.isNotEmpty) {
+          _selectedGroupName = pools.first;
+        }
+      }
     }
+  }
+
+  List<String> _availableTournamentGroups() {
+    final t = widget.tournament;
+    if (t == null) return const [];
+    final existing = t.groups?.entries
+            .where((e) => e.value.isNotEmpty)
+            .map((e) => e.key)
+            .toList() ??
+        const <String>[];
+    if (existing.isNotEmpty) return existing;
+    final defaultPools = (t.registeredTeamIds.length ~/ 2).clamp(2, 8);
+    return TournamentFixtureEngine.poolNames(defaultPools);
   }
 
   void _onFormatChanged(String format) {
@@ -163,6 +185,15 @@ class _CreateMatchScreenState extends State<CreateMatchScreen> {
       setState(() {
         if (teamNumber == 1) _selectedTeam1Id = teamId;
         else _selectedTeam2Id = teamId;
+        if (_selectedStage == 'Group Stage' && widget.tournament?.groups != null) {
+          final teamPool = TournamentFixtureEngine.groupOfTeam(
+            widget.tournament!.groups,
+            teamId,
+          );
+          if (teamPool != null) {
+            _selectedGroupName = teamPool;
+          }
+        }
       });
       _handleTeamFound(teamNumber, teamData);
     }
@@ -434,14 +465,19 @@ class _CreateMatchScreenState extends State<CreateMatchScreen> {
 
         // If tournament match, add fixture to tournament
         if (widget.tournament != null) {
+          final pools = _availableTournamentGroups();
+          final groupTag = _selectedStage == 'Group Stage'
+              ? (_selectedGroupName ?? pools.firstOrNull)
+              : null;
           final fixture = TournamentFixture(
             id: 'fix_${DateTime.now().millisecondsSinceEpoch}',
             team1Id: match.team1Id,
             team1Name: match.team1Name,
             team2Id: match.team2Id,
             team2Name: match.team2Name,
-            round: _selectedStage, // Use selected stage
+            round: groupTag ?? _selectedStage,
             roundNumber: 1,
+            groupName: groupTag,
             matchId: createdMatch.id,
             status: 'live',
             scheduledDate: DateTime.now(),
@@ -561,15 +597,45 @@ class _CreateMatchScreenState extends State<CreateMatchScreen> {
 
               if (widget.tournament != null) ...[
                 DropdownButtonFormField<String>(
-                  value: _selectedStage,
+                  initialValue: _selectedStage,
                   isExpanded: true,
                   decoration: const InputDecoration(
                     labelText: 'Match Stage',
                     prefixIcon: Icon(Icons.emoji_events_outlined),
                   ),
                   items: _stages.map((s) => DropdownMenuItem(value: s, child: Text(s))).toList(),
-                  onChanged: (val) => setState(() => _selectedStage = val!),
+                  onChanged: (val) => setState(() {
+                    _selectedStage = val!;
+                    if (_selectedStage == 'Group Stage') {
+                      _selectedGroupName ??= _availableTournamentGroups().firstOrNull;
+                    }
+                  }),
                 ),
+                if (_selectedStage == 'Group Stage') ...[
+                  SizedBox(height: 12.h),
+                  Builder(
+                    builder: (context) {
+                      final pools = _availableTournamentGroups();
+                      final currentGroup =
+                          (_selectedGroupName != null && pools.contains(_selectedGroupName))
+                              ? _selectedGroupName!
+                              : pools.first;
+                      return DropdownButtonFormField<String>(
+                        key: ValueKey<String>(currentGroup),
+                        initialValue: currentGroup,
+                        isExpanded: true,
+                        decoration: const InputDecoration(
+                          labelText: 'Group / Pool',
+                          prefixIcon: Icon(Icons.workspaces_outline),
+                        ),
+                        items: pools
+                            .map((g) => DropdownMenuItem(value: g, child: Text(g)))
+                            .toList(),
+                        onChanged: (val) => setState(() => _selectedGroupName = val),
+                      );
+                    },
+                  ),
+                ],
                 SizedBox(height: 16.h),
               ],
 

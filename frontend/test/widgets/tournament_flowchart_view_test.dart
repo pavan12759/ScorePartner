@@ -140,6 +140,106 @@ void main() {
       expect(result.fixtures.where((f) => f.roundNumber == 2).length, 2);
       expect(result.fixtures.where((f) => f.round == 'Final').length, 1);
       expect(result.pointsTable.length, 6);
+      expect(result.groups?.keys.toList(), ['Group A', 'Group B']);
+    });
+
+    test('group supports 1, 3, 4, and 6 pools with custom assignments and progression', () {
+      final start = DateTime(2026, 12, 20);
+
+      // 1 pool (4 teams) creates single Group A round-robin + Final
+      final onePool = TournamentFixtureEngine.buildFixtures(
+        format: 'group',
+        teams: _makeTeams(4),
+        startDate: start,
+        groupCount: 1,
+      );
+      expect(onePool.groups?.keys.toList(), ['Group A']);
+      expect(onePool.fixtures.where((f) => f.groupName == 'Group A').length, 6);
+      expect(onePool.fixtures.where((f) => f.round == 'Final').length, 1);
+
+      // 3 pools (6 teams) with Best Runner-up resolution
+      final threePool = TournamentFixtureEngine.buildFixtures(
+        format: 'group',
+        teams: _makeTeams(6),
+        startDate: start,
+        groupCount: 3,
+      );
+      expect(threePool.groups?.keys.toList(), ['Group A', 'Group B', 'Group C']);
+      expect(threePool.fixtures.where((f) => f.groupName != null).length, 3);
+      expect(
+        threePool.fixtures.any((f) => f.team2Name == 'Best Runner-up'),
+        isTrue,
+      );
+
+      final done3 = [
+        for (final f in threePool.fixtures)
+          f.groupName != null
+              ? f.copyWith(status: 'completed', winnerId: f.team1Id)
+              : f,
+      ];
+      final resolved3 = TournamentFixtureEngine.resolveKnockoutProgression(
+        done3,
+        pointsTable: const [
+          TeamPoints(teamId: 'team_1', teamName: 'Team 1', points: 2, nrr: 0.5, won: 1),
+          TeamPoints(teamId: 'team_4', teamName: 'Team 4', points: 0, nrr: -0.5, won: 0),
+          TeamPoints(teamId: 'team_2', teamName: 'Team 2', points: 2, nrr: 0.4, won: 1),
+          TeamPoints(teamId: 'team_5', teamName: 'Team 5', points: 0, nrr: -0.1, won: 0),
+          TeamPoints(teamId: 'team_3', teamName: 'Team 3', points: 2, nrr: 0.6, won: 1),
+          TeamPoints(teamId: 'team_6', teamName: 'Team 6', points: 0, nrr: -0.6, won: 0),
+        ],
+      );
+      final sf2Three = resolved3.firstWhere((f) => f.round == 'Semi-Final 2');
+      expect(sf2Three.team1Id, 'team_3');
+      expect(sf2Three.team2Id, 'team_5');
+      expect(sf2Three.status, 'scheduled');
+
+      // 4 pools with custom manual team assignments
+      final customMap = {
+        'Group A': ['team_1', 'team_2'],
+        'Group B': ['team_3', 'team_4'],
+        'Group C': ['team_5', 'team_6'],
+        'Group D': ['team_7', 'team_8'],
+      };
+      final fourPool = TournamentFixtureEngine.buildFixtures(
+        format: 'group',
+        teams: _makeTeams(8),
+        startDate: start,
+        groupCount: 4,
+        customGroups: customMap,
+      );
+      expect(fourPool.groups, customMap);
+      expect(fourPool.fixtures.where((f) => f.groupName == 'Group A').single.team2Id, 'team_2');
+      expect(fourPool.fixtures.where((f) => f.roundNumber == 2).length, 2);
+      expect(fourPool.fixtures.where((f) => f.round == 'Final').length, 1);
+
+      // 6 pools (12 teams) creates Quarter-Finals -> Semi-Finals -> Final
+      final sixPool = TournamentFixtureEngine.buildFixtures(
+        format: 'group',
+        teams: _makeTeams(12),
+        startDate: start,
+        groupCount: 6,
+      );
+      expect(sixPool.groups?.length, 6);
+      expect(sixPool.fixtures.where((f) => f.round.startsWith('Quarter-Final')).length, 2);
+      expect(sixPool.fixtures.where((f) => f.round.startsWith('Semi-Final')).length, 2);
+      expect(sixPool.fixtures.where((f) => f.round == 'Final').length, 1);
+
+      // Shared pool editing helpers
+      final balanced = TournamentFixtureEngine.rebalanceGroups(
+        ['t1', 't2', 't3', 't4', 't5', 't6'],
+        3,
+      );
+      expect(balanced['Group A'], ['t1', 't4']);
+      expect(TournamentFixtureEngine.groupOfTeam(balanced, 't5'), 'Group B');
+      final moved = TournamentFixtureEngine.moveTeamToPool(
+        currentGroups: balanced,
+        teamId: 't5',
+        targetPool: 'Group A',
+        allTeamIds: ['t1', 't2', 't3', 't4', 't5', 't6'],
+        poolCount: 3,
+      );
+      expect(moved['Group A'], contains('t5'));
+      expect(moved['Group B'], isNot(contains('t5')));
     });
 
     test('ensureDisplayTree projects missing Final for legacy playoff-less League fixtures', () {
@@ -263,6 +363,44 @@ void main() {
                 tournamentName: 'Premier Cup (${cfg.format})',
                 format: cfg.format,
                 teamsCount: cfg.count,
+                fixtures: fixtures,
+                canManage: true,
+                onFixtureTap: (_, _) {},
+                onRegenerateTap: () {},
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.byType(TournamentFlowchartView), findsOneWidget);
+        expect(find.text('Champion'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      }
+    });
+
+    testWidgets('renders multi-pool (1, 3, 4, 6 groups) flowcharts cleanly',
+        (tester) async {
+      final start = DateTime(2026, 12, 20);
+      for (final cfg in [
+        (teams: 4, pools: 1),
+        (teams: 6, pools: 3),
+        (teams: 8, pools: 4),
+        (teams: 12, pools: 6),
+      ]) {
+        final fixtures = TournamentFixtureEngine.buildFixtures(
+          format: 'group',
+          teams: _makeTeams(cfg.teams),
+          startDate: start,
+          groupCount: cfg.pools,
+        ).fixtures;
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: TournamentFlowchartView(
+                tournamentName: '${cfg.pools}-Pool Cup',
+                format: 'group',
+                teamsCount: cfg.teams,
                 fixtures: fixtures,
                 canManage: true,
                 onFixtureTap: (_, _) {},
