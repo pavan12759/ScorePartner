@@ -1,4 +1,5 @@
 import 'player_avatar_widget.dart';
+import 'quick_add_player_dialog.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import '../../../core/theme/app_theme.dart';
@@ -12,6 +13,7 @@ class PlayerSelectionDialog extends StatefulWidget {
   final String? excludePlayerId; // Player to exclude (e.g., already selected)
   final bool showBatters;
   final bool showBowlers;
+  final ScoringPlayerLookup? playerLookup;
 
   const PlayerSelectionDialog({
     super.key,
@@ -21,6 +23,7 @@ class PlayerSelectionDialog extends StatefulWidget {
     this.excludePlayerId,
     this.showBatters = true,
     this.showBowlers = false,
+    this.playerLookup,
   });
 
   @override
@@ -153,55 +156,39 @@ class _PlayerSelectionDialogState extends State<PlayerSelectionDialog> {
   }
   
   void _showAddPlayerDialog(BuildContext context) async {
-    final nameController = TextEditingController();
-    
-    final result = await showDialog<String>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Add New Player'),
-        content: TextField(
-          controller: nameController,
-          autofocus: true,
-          decoration: const InputDecoration(
-            labelText: 'Player Name',
-            hintText: 'Enter player name',
-            border: OutlineInputBorder(),
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Cancel'),
-          ),
-          ElevatedButton(
-            onPressed: () {
-              if (nameController.text.trim().isNotEmpty) {
-                Navigator.pop(context, nameController.text.trim());
-              }
-            },
-            style: ElevatedButton.styleFrom(backgroundColor: AppTheme.primaryOrange),
-            child: const Text('Add', style: TextStyle(color: Colors.white)),
-          ),
-        ],
-      ),
+    final added = await QuickAddPlayerDialog.show(
+      context,
+      title: widget.showBatters ? 'Add Batter' : 'Add Bowler',
+      initialQuery: _searchQuery,
+      manualIdPrefix: 'p',
+      playerLookup: widget.playerLookup,
     );
-    
-    if (result != null && result.isNotEmpty) {
-      // Create a new player and return it
-      final playerId = 'p_${DateTime.now().millisecondsSinceEpoch}';
-      if (widget.showBatters) {
-        Navigator.pop(context, {
-          'type': 'batter',
-          'player': BatterStats(playerId: playerId, playerName: result),
-          'isNew': true,
-        });
-      } else if (widget.showBowlers) {
-        Navigator.pop(context, {
-          'type': 'bowler',
-          'player': BowlerStats(playerId: playerId, playerName: result),
-          'isNew': true,
-        });
-      }
+
+    if (added == null || !context.mounted) return;
+
+    if (widget.excludePlayerId != null &&
+        added.playerId == widget.excludePlayerId) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('${added.name} is already selected'),
+          backgroundColor: Colors.orange,
+        ),
+      );
+      return;
+    }
+
+    if (widget.showBatters) {
+      Navigator.pop(context, {
+        'type': 'batter',
+        'player': added.toBatterStats(),
+        'isNew': true,
+      });
+    } else if (widget.showBowlers) {
+      Navigator.pop(context, {
+        'type': 'bowler',
+        'player': added.toBowlerStats(),
+        'isNew': true,
+      });
     }
   }
 
@@ -295,11 +282,13 @@ class _PlayerSelectionDialogState extends State<PlayerSelectionDialog> {
 class NewBatsmanDialog extends StatelessWidget {
   final List<BatterStats> availableBatters;
   final String teamName;
+  final ScoringPlayerLookup? playerLookup;
 
   const NewBatsmanDialog({
     super.key,
     required this.availableBatters,
     required this.teamName,
+    this.playerLookup,
   });
 
   @override
@@ -341,14 +330,48 @@ class NewBatsmanDialog extends StatelessWidget {
             ),
             Flexible(
               child: yetToBat.isEmpty
-                  ? Padding(
-                      padding: EdgeInsets.all(32.w),
-                      child: Text('No batters available'),
+                  ? SingleChildScrollView(
+                      padding: EdgeInsets.all(20.w),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Text('No batters available in squad'),
+                          SizedBox(height: 12.h),
+                          ElevatedButton.icon(
+                            onPressed: () async {
+                              final added = await QuickAddPlayerDialog.show(
+                                context,
+                                title: 'Add Batsman',
+                                manualIdPrefix: 'p',
+                                playerLookup: playerLookup,
+                              );
+                              if (added != null && context.mounted) {
+                                Navigator.pop(context, added.toBatterStats());
+                              }
+                            },
+                            icon: const Icon(Icons.person_add),
+                            label: const Text('Add Batsman Manually'),
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: AppTheme.primaryOrange,
+                              foregroundColor: Colors.white,
+                            ),
+                          ),
+                        ],
+                      ),
                     )
                   : ListView.builder(
                       shrinkWrap: true,
-                      itemCount: yetToBat.length,
+                      itemCount: yetToBat.length + 1,
                       itemBuilder: (context, index) {
+                        if (index == yetToBat.length) {
+                          return QuickAddPlayerDialog.buildAddTile(
+                            context: context,
+                            roleLabel: 'Batsman',
+                            manualIdPrefix: 'p',
+                            playerLookup: playerLookup,
+                            onAdded: (added) => Navigator.pop(context, added.toBatterStats()),
+                          );
+                        }
                         final batter = yetToBat[index];
                         return ListTile(
                           leading: PlayerAvatarWidget(
@@ -380,12 +403,14 @@ class ChangeBowlerDialog extends StatelessWidget {
   final List<BowlerStats> bowlers;
   final String? currentBowlerId;
   final String? lastOverBowlerId; // Can't bowl consecutive overs
+  final ScoringPlayerLookup? playerLookup;
 
   const ChangeBowlerDialog({
     super.key,
     required this.bowlers,
     this.currentBowlerId,
     this.lastOverBowlerId,
+    this.playerLookup,
   });
 
   @override
@@ -425,8 +450,17 @@ class ChangeBowlerDialog extends StatelessWidget {
             Flexible(
               child: ListView.builder(
                 shrinkWrap: true,
-                itemCount: availableBowlers.length,
+                itemCount: availableBowlers.length + 1,
                 itemBuilder: (context, index) {
+                  if (index == availableBowlers.length) {
+                    return QuickAddPlayerDialog.buildAddTile(
+                      context: context,
+                      roleLabel: 'Bowler',
+                      manualIdPrefix: 'manual_bowler',
+                      playerLookup: playerLookup,
+                      onAdded: (added) => Navigator.pop(context, added.toBowlerStats()),
+                    );
+                  }
                   final bowler = availableBowlers[index];
                   return ListTile(
                     leading: PlayerAvatarWidget(

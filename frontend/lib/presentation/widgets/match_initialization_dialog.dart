@@ -6,14 +6,17 @@ import '../../../data/models/team_model.dart';
 import '../../../data/services/firebase_data_service.dart';
 import '../../../data/services/test_match_engine.dart';
 import 'player_avatar_widget.dart';
+import 'quick_add_player_dialog.dart';
 
 /// Dialog shown at match start to select opening batsmen and bowler
 class MatchInitializationDialog extends StatefulWidget {
   final MatchModel match;
+  final ScoringPlayerLookup? playerLookup;
   
   const MatchInitializationDialog({
     super.key,
     required this.match,
+    this.playerLookup,
   });
 
   @override
@@ -386,8 +389,8 @@ class _MatchInitializationDialogState extends State<MatchInitializationDialog> {
                 Divider(height: 1.h),
                 Flexible(
                   child: filteredPlayers.isEmpty && searchQuery.isEmpty
-                      ? Padding(
-                          padding: EdgeInsets.all(32.w),
+                      ? SingleChildScrollView(
+                          padding: EdgeInsets.all(24.w),
                           child: Column(
                             mainAxisSize: MainAxisSize.min,
                             children: [
@@ -396,11 +399,18 @@ class _MatchInitializationDialogState extends State<MatchInitializationDialog> {
                               const Text('No players found in team squad'),
                               SizedBox(height: 16.h),
                               ElevatedButton.icon(
-                                onPressed: () {
-                                  Navigator.pop(context);
-                                  _addManualPlayer(label, onSelect);
+                                onPressed: () async {
+                                  final added = await QuickAddPlayerDialog.show(
+                                    context,
+                                    title: 'Add $label',
+                                    playerLookup: widget.playerLookup,
+                                  );
+                                  if (added != null && context.mounted) {
+                                    Navigator.pop(context);
+                                    onSelect(added.toTeamPlayer());
+                                  }
                                 },
-                                icon: Icon(Icons.add),
+                                icon: const Icon(Icons.add),
                                 label: const Text('Add Player Manually'),
                                 style: ElevatedButton.styleFrom(backgroundColor: AppTheme.primaryOrange, foregroundColor: Colors.white),
                               ),
@@ -409,16 +419,36 @@ class _MatchInitializationDialogState extends State<MatchInitializationDialog> {
                         )
                       : ListView.builder(
                           shrinkWrap: true,
-                          itemCount: filteredPlayers.length + (searchQuery.isNotEmpty ? 1 : 0),
+                          itemCount: filteredPlayers.length + 1,
                           itemBuilder: (context, index) {
                             if (index == filteredPlayers.length) {
+                              final query = searchQuery.trim();
                               return ListTile(
-                                leading: const CircleAvatar(backgroundColor: Colors.orange, child: Icon(Icons.add, color: Colors.white)),
-                                title: Text('Add "$searchQuery"'),
-                                subtitle: const Text('Add as manual player'),
-                                onTap: () {
-                                  Navigator.pop(context);
-                                  onSelect(TeamPlayer(name: searchQuery, userId: '', role: 'Player'));
+                                leading: const CircleAvatar(
+                                  backgroundColor: AppTheme.primaryOrange,
+                                  child: Icon(Icons.person_add, color: Colors.white),
+                                ),
+                                title: Text(
+                                  query.isNotEmpty
+                                      ? 'Add "$query" / Search SPP or Mobile'
+                                      : 'Add $label Manually',
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.bold,
+                                    color: AppTheme.primaryOrange,
+                                  ),
+                                ),
+                                subtitle: const Text('Enter SPP ID, mobile number, or name'),
+                                onTap: () async {
+                                  final added = await QuickAddPlayerDialog.show(
+                                    context,
+                                    title: 'Add $label',
+                                    initialQuery: query,
+                                    playerLookup: widget.playerLookup,
+                                  );
+                                  if (added != null && context.mounted) {
+                                    Navigator.pop(context);
+                                    onSelect(added.toTeamPlayer());
+                                  }
                                 },
                               );
                             }
@@ -458,44 +488,6 @@ class _MatchInitializationDialogState extends State<MatchInitializationDialog> {
         }
       ),
     );
-  }
-  
-  void _addManualPlayer(String label, Function(TeamPlayer) onSelect) async {
-    final nameController = TextEditingController();
-    
-    final result = await showDialog<String>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text('Add $label'),
-        content: TextField(
-          controller: nameController,
-          autofocus: true,
-          decoration: const InputDecoration(
-            labelText: 'Player Name',
-            border: OutlineInputBorder(),
-          ),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
-          ElevatedButton(
-            onPressed: () {
-              if (nameController.text.trim().isNotEmpty) {
-                Navigator.pop(context, nameController.text.trim());
-              }
-            },
-            child: const Text('Add'),
-          ),
-        ],
-      ),
-    );
-    
-    if (result != null) {
-      onSelect(TeamPlayer(
-        userId: 'p_${result.replaceAll(' ', '_')}_${DateTime.now().millisecondsSinceEpoch}',
-        name: result,
-        role: '',
-      ));
-    }
   }
   
   bool _canStartMatch() {
@@ -580,12 +572,36 @@ class DismissalTypeDialog extends StatelessWidget {
 class NextBatsmanDialog extends StatelessWidget {
   final List<BatterStats> availableBatters;
   final String teamName;
+  final Set<String> blockedPlayerIds;
+  final ScoringPlayerLookup? playerLookup;
   
   const NextBatsmanDialog({
     super.key,
     required this.availableBatters,
     required this.teamName,
+    this.blockedPlayerIds = const {},
+    this.playerLookup,
   });
+
+  Future<void> _openAddBatsman(BuildContext context) async {
+    final added = await QuickAddPlayerDialog.show(
+      context,
+      title: 'Add Batsman',
+      manualIdPrefix: 'p',
+      playerLookup: playerLookup,
+    );
+    if (added == null || !context.mounted) return;
+    if (blockedPlayerIds.contains(added.playerId)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('${added.name} is already batting or out in this innings'),
+          backgroundColor: Colors.orange,
+        ),
+      );
+      return;
+    }
+    Navigator.pop(context, added.toBatterStats());
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -595,12 +611,14 @@ class NextBatsmanDialog extends StatelessWidget {
     return Dialog(
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16.r)),
       child: Container(
-        constraints: BoxConstraints(maxHeight: 450),
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.of(context).size.height * 0.75,
+        ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             Container(
-              padding: EdgeInsets.all(16.w),
+              padding: EdgeInsets.symmetric(horizontal: 16.w, vertical: 12.h),
               decoration: BoxDecoration(
                 color: AppTheme.primaryOrange,
                 borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
@@ -608,8 +626,8 @@ class NextBatsmanDialog extends StatelessWidget {
               width: double.infinity,
               child: Column(
                 children: [
-                  Icon(Icons.person_add, color: Colors.white, size: 32.sp),
-                  SizedBox(height: 8.h),
+                  Icon(Icons.person_add, color: Colors.white, size: 28.sp),
+                  SizedBox(height: 6.h),
                   Text(
                     'Select Next Batsman',
                     style: TextStyle(
@@ -627,22 +645,59 @@ class NextBatsmanDialog extends StatelessWidget {
             ),
             Flexible(
               child: yetToBat.isEmpty
-                  ? Padding(
-                      padding: EdgeInsets.all(32.w),
+                  ? SingleChildScrollView(
+                      padding: EdgeInsets.symmetric(horizontal: 20.w, vertical: 14.h),
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Icon(Icons.warning, size: 48.sp, color: Colors.orange),
+                          Icon(Icons.warning, size: 36.sp, color: Colors.orange),
+                          SizedBox(height: 6.h),
+                          Text('All Out!', style: TextStyle(fontSize: 17.sp, fontWeight: FontWeight.bold)),
+                          SizedBox(height: 4.h),
+                          const Text('No more squad batters available'),
                           SizedBox(height: 12.h),
-                          Text('All Out!', style: TextStyle(fontSize: 18.sp, fontWeight: FontWeight.bold)),
-                          Text('No more batters available'),
+                          ElevatedButton.icon(
+                            onPressed: () => _openAddBatsman(context),
+                            icon: const Icon(Icons.person_add),
+                            label: const Text('Add Batsman Manually'),
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: AppTheme.primaryOrange,
+                              foregroundColor: Colors.white,
+                            ),
+                          ),
+                          SizedBox(height: 4.h),
+                          TextButton(
+                            onPressed: () => Navigator.pop(context),
+                            child: const Text('Cancel'),
+                          ),
                         ],
                       ),
                     )
                   : ListView.builder(
                       shrinkWrap: true,
-                      itemCount: yetToBat.length,
+                      itemCount: yetToBat.length + 1,
                       itemBuilder: (context, index) {
+                        if (index == yetToBat.length) {
+                          return QuickAddPlayerDialog.buildAddTile(
+                            context: context,
+                            roleLabel: 'Batsman',
+                            subtitle: 'Missing from list — SPP ID, mobile, or name',
+                            manualIdPrefix: 'p',
+                            playerLookup: playerLookup,
+                            onAdded: (added) {
+                              if (blockedPlayerIds.contains(added.playerId)) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(
+                                    content: Text('${added.name} is already batting or out in this innings'),
+                                    backgroundColor: Colors.orange,
+                                  ),
+                                );
+                                return;
+                              }
+                              Navigator.pop(context, added.toBatterStats());
+                            },
+                          );
+                        }
                         final batter = yetToBat[index];
                         return ListTile(
                           leading: PlayerAvatarWidget(
@@ -670,11 +725,13 @@ class NextBatsmanDialog extends StatelessWidget {
 class FielderSelectionDialog extends StatelessWidget {
   final List<BowlerStats> fieldingTeamPlayers;
   final String fielderLabel;
+  final ScoringPlayerLookup? playerLookup;
   
   const FielderSelectionDialog({
     super.key,
     required this.fieldingTeamPlayers,
     this.fielderLabel = 'Fielder',
+    this.playerLookup,
   });
 
   @override
@@ -682,7 +739,7 @@ class FielderSelectionDialog extends StatelessWidget {
     return Dialog(
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16.r)),
       child: Container(
-        constraints: BoxConstraints(maxHeight: 400),
+        constraints: BoxConstraints(maxHeight: 430),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -711,8 +768,17 @@ class FielderSelectionDialog extends StatelessWidget {
             Flexible(
               child: ListView.builder(
                 shrinkWrap: true,
-                itemCount: fieldingTeamPlayers.length,
+                itemCount: fieldingTeamPlayers.length + 1,
                 itemBuilder: (context, index) {
+                  if (index == fieldingTeamPlayers.length) {
+                    return QuickAddPlayerDialog.buildAddTile(
+                      context: context,
+                      roleLabel: fielderLabel,
+                      manualIdPrefix: 'p',
+                      playerLookup: playerLookup,
+                      onAdded: (added) => Navigator.pop(context, added.toBowlerStats()),
+                    );
+                  }
                   final player = fieldingTeamPlayers[index];
                   return ListTile(
                     leading: PlayerAvatarWidget(
@@ -738,11 +804,13 @@ class FielderSelectionDialog extends StatelessWidget {
 class EndOfOverBowlerDialog extends StatelessWidget {
   final List<BowlerStats> bowlers;
   final String? lastBowlerId; // Can't bowl consecutive overs
+  final ScoringPlayerLookup? playerLookup;
   
   const EndOfOverBowlerDialog({
     super.key,
     required this.bowlers,
     this.lastBowlerId,
+    this.playerLookup,
   });
 
   @override
@@ -788,51 +856,13 @@ class EndOfOverBowlerDialog extends StatelessWidget {
                 itemCount: availableBowlers.length + 1,
                 itemBuilder: (context, index) {
                   if (index == availableBowlers.length) {
-                    return ListTile(
-                      leading: const CircleAvatar(
-                        backgroundColor: AppTheme.primaryOrange, 
-                        child: Icon(Icons.add, color: Colors.white),
-                      ),
-                      title: const Text('Add Bowler Manually', style: TextStyle(fontWeight: FontWeight.bold, color: AppTheme.primaryOrange)),
-                      subtitle: const Text('If player is missing from list'),
-                      onTap: () async {
-                        final nameController = TextEditingController();
-                        final name = await showDialog<String>(
-                          context: context,
-                          builder: (context) => AlertDialog(
-                            title: const Text('Add Bowler'),
-                            content: TextField(
-                              controller: nameController,
-                              autofocus: true,
-                              decoration: const InputDecoration(
-                                labelText: 'Bowler Name',
-                                hintText: 'Enter name',
-                              ),
-                            ),
-                            actions: [
-                              TextButton(
-                                onPressed: () => Navigator.pop(context),
-                                child: const Text('Cancel'),
-                              ),
-                              ElevatedButton(
-                                onPressed: () {
-                                  if (nameController.text.trim().isNotEmpty) {
-                                    Navigator.pop(context, nameController.text.trim());
-                                  }
-                                },
-                                child: const Text('Add'),
-                              ),
-                            ],
-                          ),
-                        );
-                        
-                        if (name != null && context.mounted) {
-                          Navigator.pop(context, BowlerStats(
-                            playerId: 'manual_bowler_${DateTime.now().millisecondsSinceEpoch}',
-                            playerName: name,
-                          ));
-                        }
-                      },
+                    return QuickAddPlayerDialog.buildAddTile(
+                      context: context,
+                      roleLabel: 'Bowler',
+                      subtitle: 'Missing from list — SPP ID, mobile, or name',
+                      manualIdPrefix: 'manual_bowler',
+                      playerLookup: playerLookup,
+                      onAdded: (added) => Navigator.pop(context, added.toBowlerStats()),
                     );
                   }
 

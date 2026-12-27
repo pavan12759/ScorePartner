@@ -916,25 +916,13 @@ class _MatchScoringTabState extends State<MatchScoringTab> {
         );
         
         if (result != null && context.mounted) {
-          provider.changeBowler(
-            result.playerId,
-            bowlerName: result.playerName,
-            matchId: match.id,
-          );
-
-          final updatedBowlers = availableBowlers.map((b) {
-            if (b.playerId == result.playerId) {
-              return b.copyWith(isBowling: true);
-            }
-            return b.copyWith(isBowling: false);
-          }).toList();
-
-          final updatedBowlScore = bowlingScore.copyWith(bowlers: updatedBowlers);
-          await provider.persistPlayersAndScores(
+          await _applySelectedBowler(
+            context,
+            provider,
             match,
-            team1Score: isTeam1Batting ? null : updatedBowlScore,
-            team2Score: isTeam1Batting ? updatedBowlScore : null,
-            bowlerId: result.playerId,
+            bowlingScore: bowlingScore,
+            bowlerPool: availableBowlers,
+            selected: result,
           );
         }
       });
@@ -2204,8 +2192,9 @@ class _MatchScoringTabState extends State<MatchScoringTab> {
       final existingBatter = currentScore.batters.where((b) => b.playerId == batter.playerId).firstOrNull;
       
       if (existingBatter == null || isNew) {
-        // Add new player to match batters via ScoringProvider
-        final newBatter = batter.copyWith(isPlaying: true, isOnStrike: type == 'striker');
+        // Add new player to match batters via ScoringProvider (preserve stats if already present)
+        final baseBatter = existingBatter ?? batter;
+        final newBatter = baseBatter.copyWith(isPlaying: true, isOnStrike: type == 'striker');
         final updatedBatters = [...currentScore.batters.where((b) => b.playerId != batter.playerId), newBatter];
         final updatedScore = currentScore.copyWith(batters: updatedBatters);
 
@@ -2277,9 +2266,15 @@ class _MatchScoringTabState extends State<MatchScoringTab> {
       final existingBowler = currentScore.bowlers.where((b) => b.playerId == bowler.playerId).firstOrNull;
       
       if (existingBowler == null || isNew) {
-        // Add new bowler to match via ScoringProvider
-        final newBowler = bowler.copyWith(isBowling: true);
-        final updatedBowlers = [...currentScore.bowlers.where((b) => b.playerId != bowler.playerId), newBowler];
+        // Add or activate bowler via ScoringProvider (preserve existing stats)
+        final baseBowler = existingBowler ?? bowler;
+        final newBowler = baseBowler.copyWith(isBowling: true);
+        final updatedBowlers = [
+          ...currentScore.bowlers
+              .where((b) => b.playerId != bowler.playerId)
+              .map((b) => b.copyWith(isBowling: false)),
+          newBowler,
+        ];
         final updatedScore = currentScore.copyWith(bowlers: updatedBowlers);
 
         await provider.persistPlayersAndScores(
@@ -2427,6 +2422,38 @@ class _MatchScoringTabState extends State<MatchScoringTab> {
     );
   }
   
+  Future<void> _applySelectedBowler(
+    BuildContext context,
+    ScoringProvider provider,
+    MatchModel match, {
+    required TeamScore bowlingScore,
+    required List<BowlerStats> bowlerPool,
+    required BowlerStats selected,
+  }) async {
+    provider.changeBowler(
+      selected.playerId,
+      bowlerName: selected.playerName,
+      matchId: match.id,
+    );
+
+    final alreadyInPool = bowlerPool.any((b) => b.playerId == selected.playerId);
+    final updatedBowlers = [
+      ...bowlerPool.map(
+        (b) => b.copyWith(isBowling: b.playerId == selected.playerId),
+      ),
+      if (!alreadyInPool) selected.copyWith(isBowling: true),
+    ];
+
+    final isTeam1Batting = match.currentBattingTeam == 'team1';
+    final updatedBowlScore = bowlingScore.copyWith(bowlers: updatedBowlers);
+    await provider.persistPlayersAndScores(
+      match,
+      team1Score: isTeam1Batting ? null : updatedBowlScore,
+      team2Score: isTeam1Batting ? updatedBowlScore : null,
+      bowlerId: selected.playerId,
+    );
+  }
+
   void _showEndOverDialog(BuildContext context, MatchModel match) async {
     final provider = context.read<ScoringProvider>();
     final isTeam1Batting = match.currentBattingTeam == 'team1';
@@ -2441,8 +2468,15 @@ class _MatchScoringTabState extends State<MatchScoringTab> {
       ),
     );
     
-    if (result != null) {
-      await provider.endOver(match, result.playerId);
+    if (result != null && context.mounted) {
+      await _applySelectedBowler(
+        context,
+        provider,
+        match,
+        bowlingScore: bowlingScore,
+        bowlerPool: bowlingScore.bowlers,
+        selected: result,
+      );
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
@@ -3409,12 +3443,18 @@ class _MatchScoringTabState extends State<MatchScoringTab> {
     
     if (!context.mounted) return;
     
+    final blockedPlayerIds = battingScore.batters
+        .where((b) => b.isPlaying || b.isOut)
+        .map((b) => b.playerId)
+        .toSet();
+
     final result = await showDialog<BatterStats>(
       context: context,
       barrierDismissible: false,
       builder: (ctx) => NextBatsmanDialog(
         availableBatters: availableBatters,
         teamName: teamName,
+        blockedPlayerIds: blockedPlayerIds,
       ),
     );
     
@@ -3427,24 +3467,29 @@ class _MatchScoringTabState extends State<MatchScoringTab> {
       final remainingPlayer = battingScore.batters.firstWhere((b) => b.isPlaying && !b.isOut && b.playerId != playerOutId);
       final newBatterIsOnStrike = !remainingPlayer.isOnStrike;
 
-      final newBatter = result.copyWith(isPlaying: true, isOnStrike: newBatterIsOnStrike);
+      final updatedBatters = [...battingScore.batters];
       
-      final updatedBatters = battingScore.batters.map((b) {
-        return b; // Keep existing striker/non-striker as they are (one is OUT, one is STILL PLAYING)
-      }).toList();
-      
-      // Add new batter if not already in list, else update
-      final index = updatedBatters.indexWhere((b) => b.playerId == newBatter.playerId);
+      // Add new batter if not already in list, else preserve existing entry and mark active
+      final index = updatedBatters.indexWhere((b) => b.playerId == result.playerId);
+      final BatterStats activeNewBatter;
       if (index >= 0) {
-        updatedBatters[index] = newBatter;
+        activeNewBatter = updatedBatters[index].copyWith(
+          isPlaying: true,
+          isOnStrike: newBatterIsOnStrike,
+        );
+        updatedBatters[index] = activeNewBatter;
       } else {
-        updatedBatters.add(newBatter);
+        activeNewBatter = result.copyWith(
+          isPlaying: true,
+          isOnStrike: newBatterIsOnStrike,
+        );
+        updatedBatters.add(activeNewBatter);
       }
       
       // Save to Firebase via ScoringProvider
       final updatedScore = battingScore.copyWith(batters: updatedBatters);
-      final newStrikerId = newBatterIsOnStrike ? newBatter.playerId : remainingPlayer.playerId;
-      final newNonStrikerId = newBatterIsOnStrike ? remainingPlayer.playerId : newBatter.playerId;
+      final newStrikerId = newBatterIsOnStrike ? activeNewBatter.playerId : remainingPlayer.playerId;
+      final newNonStrikerId = newBatterIsOnStrike ? remainingPlayer.playerId : activeNewBatter.playerId;
       await provider.persistPlayersAndScores(
         match,
         team1Score: isTeam1Batting ? updatedScore : null,
@@ -3453,10 +3498,13 @@ class _MatchScoringTabState extends State<MatchScoringTab> {
         nonStrikerId: newNonStrikerId,
       );
       
-      // Update provider
+      // Update provider and link registered/manual player ID to match
       provider.setCurrentPlayers(
-        strikerId: newBatterIsOnStrike ? newBatter.playerId : remainingPlayer.playerId,
-        nonStrikerId: newBatterIsOnStrike ? remainingPlayer.playerId : newBatter.playerId,
+        strikerId: newStrikerId,
+        strikerName: newBatterIsOnStrike ? activeNewBatter.playerName : remainingPlayer.playerName,
+        nonStrikerId: newNonStrikerId,
+        nonStrikerName: newBatterIsOnStrike ? remainingPlayer.playerName : activeNewBatter.playerName,
+        matchId: match.id,
       );
       
       if (context.mounted) {
