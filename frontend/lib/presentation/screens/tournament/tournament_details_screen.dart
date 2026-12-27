@@ -5469,21 +5469,23 @@ ${AppConstants.tournamentUrl(t.id)}
                             context: context,
                             builder: (dialogCtx) => AlertDialog(
                               title: const Text('Tournament Invite Link'),
-                              content: Column(
-                                mainAxisSize: MainAxisSize.min,
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  const Text('Link copied! Share it with team captains to register:'),
-                                  SizedBox(height: 10.h),
-                                  SelectableText(
-                                    link,
-                                    style: TextStyle(
-                                      fontSize: 12.sp,
-                                      color: AppTheme.primaryOrange,
-                                      fontWeight: FontWeight.w600,
+                              content: SingleChildScrollView(
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    const Text('Link copied! Share it with team captains to register:'),
+                                    SizedBox(height: 10.h),
+                                    SelectableText(
+                                      link,
+                                      style: TextStyle(
+                                        fontSize: 12.sp,
+                                        color: AppTheme.primaryOrange,
+                                        fontWeight: FontWeight.w600,
+                                      ),
                                     ),
-                                  ),
-                                ],
+                                  ],
+                                ),
                               ),
                               actions: [
                                 TextButton(
@@ -7225,6 +7227,7 @@ void _navigateToOrganizerProfile(String organizerId) async {
 
             try {
               final result = await PlayerSearchService.instance.searchPlayer(query);
+              if (!ctx.mounted) return;
               if (result.isSuccess && result.player != null) {
                 final user = result.player!;
                 nameController.text = user.name;
@@ -7233,20 +7236,28 @@ void _navigateToOrganizerProfile(String organizerId) async {
                 if (['Batsman', 'Bowler', 'All-rounder', 'Wicket Keeper'].contains(user.role)) {
                   selectedRole = user.role;
                 }
-                ScaffoldMessenger.of(parentContext).showSnackBar(
-                  SnackBar(content: Text('✅ Found: ${user.name} (${user.spPId})'), backgroundColor: Colors.green),
-                );
+                if (parentContext.mounted) {
+                  ScaffoldMessenger.of(parentContext).showSnackBar(
+                    SnackBar(content: Text('✅ Found: ${user.name} (${user.spPId})'), backgroundColor: Colors.green),
+                  );
+                }
               } else {
-                ScaffoldMessenger.of(parentContext).showSnackBar(
-                  SnackBar(content: Text('❌ ${result.errorMessage ?? "No registered player found"}'), backgroundColor: Colors.orange),
-                );
+                if (parentContext.mounted) {
+                  ScaffoldMessenger.of(parentContext).showSnackBar(
+                    SnackBar(content: Text('❌ ${result.errorMessage ?? "No registered player found"}'), backgroundColor: Colors.orange),
+                  );
+                }
               }
             } catch (e) {
-              ScaffoldMessenger.of(parentContext).showSnackBar(
-                SnackBar(content: Text('Error: $e'), backgroundColor: Colors.red),
-              );
+              if (parentContext.mounted) {
+                ScaffoldMessenger.of(parentContext).showSnackBar(
+                  SnackBar(content: Text('Error: $e'), backgroundColor: Colors.red),
+                );
+              }
             } finally {
-              setDialogState(() => isLookingUp = false);
+              if (ctx.mounted) {
+                setDialogState(() => isLookingUp = false);
+              }
             }
           }
 

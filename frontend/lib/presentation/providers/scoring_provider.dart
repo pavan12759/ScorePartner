@@ -18,6 +18,19 @@ class ScoringProvider extends ChangeNotifier {
   final CommentaryService _commentaryService = CommentaryService();
   final SocketService _socketService = SocketService();
   late final StatsService _statsService = StatsService();
+
+  final Future<String?> Function(String matchId, String playerId, String playerName)?
+      _resolveAndLinkOverride;
+  final Future<void> Function(String matchId, Map<String, dynamic> data)?
+      _updateMatchOverride;
+
+  ScoringProvider({
+    Future<String?> Function(String matchId, String playerId, String playerName)?
+        resolveAndLinkOverride,
+    Future<void> Function(String matchId, Map<String, dynamic> data)?
+        updateMatchOverride,
+  })  : _resolveAndLinkOverride = resolveAndLinkOverride,
+        _updateMatchOverride = updateMatchOverride;
   
   bool _isLoading = false;
   String? _errorMessage;
@@ -124,20 +137,10 @@ class ScoringProvider extends ChangeNotifier {
 
     try {
       // Use provided IDs or fallback to tracked IDs
-      final actualStrikerId = strikerId ?? _currentStrikerId ?? match.currentStrikerId ?? 'striker_placeholder';
-      final actualNonStrikerId = nonStrikerId ?? _currentNonStrikerId ?? match.currentNonStrikerId ?? 'non_striker_placeholder';
-      final actualBowlerId = bowlerId ?? _currentBowlerId ?? match.currentBowlerId ?? 'bowler_placeholder';
+      String actualStrikerId = strikerId ?? _currentStrikerId ?? match.currentStrikerId ?? 'striker_placeholder';
+      String actualNonStrikerId = nonStrikerId ?? _currentNonStrikerId ?? match.currentNonStrikerId ?? 'non_striker_placeholder';
+      String actualBowlerId = bowlerId ?? _currentBowlerId ?? match.currentBowlerId ?? 'bowler_placeholder';
 
-      if (_currentStrikerId == null && actualStrikerId != 'striker_placeholder') {
-        _currentStrikerId = actualStrikerId;
-      }
-      if (_currentNonStrikerId == null && actualNonStrikerId != 'non_striker_placeholder') {
-        _currentNonStrikerId = actualNonStrikerId;
-      }
-      if (_currentBowlerId == null && actualBowlerId != 'bowler_placeholder') {
-        _currentBowlerId = actualBowlerId;
-      }
-      
       // Calculate total runs for this ball
       int totalRuns = runs + extraRuns;
       int bowlerRuns = _runsChargedToBowler(runs, extraType, extraRuns);
@@ -150,6 +153,41 @@ class ScoringProvider extends ChangeNotifier {
       bool isTeam1Batting = match.currentBattingTeam == 'team1';
       TeamScore currentScore = isTeam1Batting ? match.team1Score : match.team2Score;
       TeamScore bowlingScore = isTeam1Batting ? match.team2Score : match.team1Score;
+
+      // Reconcile active IDs with scorecard rows so async player resolution never orphans ball stats
+      if (strikerId == null) {
+        actualStrikerId = _resolveActiveBatterId(
+          currentScore.batters,
+          actualStrikerId,
+          expectOnStrike: true,
+        );
+      }
+      if (nonStrikerId == null) {
+        actualNonStrikerId = _resolveActiveBatterId(
+          currentScore.batters,
+          actualNonStrikerId,
+          expectOnStrike: false,
+        );
+      }
+      if (bowlerId == null) {
+        actualBowlerId = _resolveActiveBowlerId(
+          bowlingScore.bowlers,
+          actualBowlerId,
+        );
+      }
+
+      if (actualStrikerId != 'striker_placeholder' &&
+          (_currentStrikerId == null || (strikerId == null && _currentStrikerId != actualStrikerId))) {
+        _currentStrikerId = actualStrikerId;
+      }
+      if (actualNonStrikerId != 'non_striker_placeholder' &&
+          (_currentNonStrikerId == null || (nonStrikerId == null && _currentNonStrikerId != actualNonStrikerId))) {
+        _currentNonStrikerId = actualNonStrikerId;
+      }
+      if (actualBowlerId != 'bowler_placeholder' &&
+          (_currentBowlerId == null || (bowlerId == null && _currentBowlerId != actualBowlerId))) {
+        _currentBowlerId = actualBowlerId;
+      }
 
       // Save state for undo
       _saveStateForUndo(match, currentScore, bowlingScore);
@@ -490,7 +528,7 @@ class ScoringProvider extends ChangeNotifier {
       }
       
       // Update Firebase with both batting and bowling team scores
-      await _dataService.updateMatch(match.id, updateData);
+      await _updateMatch(match.id, updateData);
       
       // Emit to socket for real-time sync
       _socketService.emitBallEvent(match.id, ballEvent);
@@ -1796,7 +1834,7 @@ class ScoringProvider extends ChangeNotifier {
         payload['team2FirstInningsScore'] = synced.team2FirstInningsScore?.toMap();
       }
 
-      await _dataService.updateMatch(match.id, payload);
+      await _updateMatch(match.id, payload);
       return true;
     } catch (e) {
       _errorMessage = e.toString();
@@ -2037,17 +2075,46 @@ class ScoringProvider extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Internal helper to resolve and link a player without blocking the UI
+  Future<void> _updateMatch(String matchId, Map<String, dynamic> data) {
+    final override = _updateMatchOverride;
+    if (override != null) {
+      return override(matchId, data);
+    }
+    return _dataService.updateMatch(matchId, data);
+  }
+
+  String _resolveActiveBatterId(
+    List<BatterStats> batters,
+    String candidateId, {
+    required bool expectOnStrike,
+  }) {
+    if (batters.any((b) => b.playerId == candidateId)) {
+      return candidateId;
+    }
+    final fallback = batters
+        .where((b) => b.isPlaying && !b.isOut && b.isOnStrike == expectOnStrike)
+        .firstOrNull;
+    return fallback?.playerId ?? candidateId;
+  }
+
+  String _resolveActiveBowlerId(
+    List<BowlerStats> bowlers,
+    String candidateId,
+  ) {
+    if (bowlers.any((b) => b.playerId == candidateId)) {
+      return candidateId;
+    }
+    final fallback = bowlers.where((b) => b.isBowling).firstOrNull;
+    return fallback?.playerId ?? candidateId;
+  }
+
+  /// Internal helper to link a resolved registered user UID to match.playerIds
+  /// without mutating the active scorecard row ID in memory.
   void _resolveAndLink(String matchId, String playerId, String playerName) {
     try {
-      _dataService.resolveAndLinkPlayerToMatch(matchId, playerId, playerName).then((resolvedId) {
-        if (resolvedId != null && resolvedId != playerId) {
-          if (_currentStrikerId == playerId) _currentStrikerId = resolvedId;
-          if (_currentNonStrikerId == playerId) _currentNonStrikerId = resolvedId;
-          if (_currentBowlerId == playerId) _currentBowlerId = resolvedId;
-          notifyListeners();
-        }
-      });
+      final linker =
+          _resolveAndLinkOverride ?? _dataService.resolveAndLinkPlayerToMatch;
+      unawaited(linker(matchId, playerId, playerName).catchError((_) => null));
     } catch (_) {
       // Safe fallback when called in isolated widget tests without initialized Firebase
     }

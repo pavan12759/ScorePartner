@@ -612,13 +612,13 @@ class NextBatsmanDialog extends StatelessWidget {
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16.r)),
       child: Container(
         constraints: BoxConstraints(
-          maxHeight: MediaQuery.of(context).size.height * 0.75,
+          maxHeight: MediaQuery.of(context).size.height * 0.85,
         ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             Container(
-              padding: EdgeInsets.symmetric(horizontal: 16.w, vertical: 12.h),
+              padding: EdgeInsets.symmetric(horizontal: 16.w, vertical: 10.h),
               decoration: BoxDecoration(
                 color: AppTheme.primaryOrange,
                 borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
@@ -626,19 +626,25 @@ class NextBatsmanDialog extends StatelessWidget {
               width: double.infinity,
               child: Column(
                 children: [
-                  Icon(Icons.person_add, color: Colors.white, size: 28.sp),
-                  SizedBox(height: 6.h),
+                  Icon(Icons.person_add, color: Colors.white, size: 26.sp),
+                  SizedBox(height: 4.h),
                   Text(
                     'Select Next Batsman',
+                    textAlign: TextAlign.center,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       color: Colors.white,
-                      fontSize: 18.sp,
+                      fontSize: 17.sp,
                       fontWeight: FontWeight.bold,
                     ),
                   ),
                   Text(
                     teamName,
-                    style: TextStyle(color: Colors.white.withOpacity(0.8)),
+                    textAlign: TextAlign.center,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(color: Colors.white.withValues(alpha: 0.85)),
                   ),
                 ],
               ),
@@ -837,6 +843,9 @@ class EndOfOverBowlerDialog extends StatelessWidget {
                   SizedBox(height: 8.h),
                   Text(
                     'Over Complete!',
+                    textAlign: TextAlign.center,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       color: Colors.white,
                       fontSize: 18.sp,
@@ -845,6 +854,9 @@ class EndOfOverBowlerDialog extends StatelessWidget {
                   ),
                   Text(
                     'Select next bowler',
+                    textAlign: TextAlign.center,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                     style: TextStyle(color: Colors.white70),
                   ),
                 ],

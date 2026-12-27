@@ -180,7 +180,7 @@ class _CreateMatchScreenState extends State<CreateMatchScreen> {
   void _onTournamentTeamSelected(int teamNumber, String? teamId) {
     if (teamId == null) return;
     
-    final teamData = widget.tournamentTeams?.firstWhere((t) => t.id == teamId);
+    final teamData = widget.tournamentTeams?.where((t) => t.id == teamId).firstOrNull;
     if (teamData != null) {
       setState(() {
         if (teamNumber == 1) _selectedTeam1Id = teamId;

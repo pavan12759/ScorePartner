@@ -326,6 +326,7 @@ class _TeamDetailsScreenState extends State<TeamDetailsScreen> {
             
             try {
               final result = await PlayerSearchService.instance.searchPlayer(query);
+              if (!context.mounted) return;
               
               if (result.isSuccess && result.player != null) {
                 final user = result.player!;
@@ -347,11 +348,14 @@ class _TeamDetailsScreenState extends State<TeamDetailsScreen> {
                 );
               }
             } catch (e) {
-               ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(content: Text('Error: $e'), backgroundColor: Colors.red),
-                );
+              if (!context.mounted) return;
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(content: Text('Error: $e'), backgroundColor: Colors.red),
+              );
             } finally {
-               setDialogState(() => isLookingUp = false);
+              if (context.mounted) {
+                setDialogState(() => isLookingUp = false);
+              }
             }
           }
 
@@ -909,11 +913,12 @@ class _TeamDetailsScreenState extends State<TeamDetailsScreen> {
                       SizedBox(height: 12.h),
 
                       // Captain & Vice-Captain Info
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
+                      Wrap(
+                        alignment: WrapAlignment.center,
+                        spacing: 10.w,
+                        runSpacing: 8.h,
                         children: [
                           _buildRoleBadge('Captain', team.captainName, Colors.amber, playerId: team.captainId),
-                          SizedBox(width: 12.w),
                           if (team.viceCaptainName.isNotEmpty)
                             _buildRoleBadge('Vice-Captain', team.viceCaptainName, Colors.blue, playerId: team.viceCaptainId),
                         ],
@@ -1003,11 +1008,15 @@ class _TeamDetailsScreenState extends State<TeamDetailsScreen> {
                                 children: [
                                   Row(
                                     children: [
-                                      Text(
-                                        'Team Squad Poster',
-                                        style: TextStyle(
-                                          fontSize: 15.sp,
-                                          fontWeight: FontWeight.bold,
+                                      Flexible(
+                                        child: Text(
+                                          'Team Squad Poster',
+                                          style: TextStyle(
+                                            fontSize: 15.sp,
+                                            fontWeight: FontWeight.bold,
+                                          ),
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
                                         ),
                                       ),
                                       SizedBox(width: 6.w),
@@ -1056,15 +1065,20 @@ class _TeamDetailsScreenState extends State<TeamDetailsScreen> {
               // Players Header
               SliverToBoxAdapter(
                 child: Padding(
-                  padding: EdgeInsets.fromLTRB(20, 20, 20, 10),
+                  padding: EdgeInsets.fromLTRB(20.w, 20.h, 16.w, 10.h),
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Text(
-                        'Team Members (${team.players.length})',
-                        style: TextStyle(fontSize: 18.sp, fontWeight: FontWeight.bold),
+                      Expanded(
+                        child: Text(
+                          'Team Members (${team.players.length})',
+                          style: TextStyle(fontSize: 18.sp, fontWeight: FontWeight.bold),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
                       ),
                       Row(
+                        mainAxisSize: MainAxisSize.min,
                         children: [
                           TextButton.icon(
                             onPressed: () {
@@ -1086,7 +1100,7 @@ class _TeamDetailsScreenState extends State<TeamDetailsScreen> {
                             ),
                           ),
                           if (canManage) ...[
-                            SizedBox(width: 4.w),
+                            SizedBox(width: 2.w),
                             TextButton.icon(
                               onPressed: _showAddPlayerDialog,
                               icon: Icon(Icons.add, size: 18.sp),
@@ -1504,18 +1518,23 @@ class _TeamDetailsScreenState extends State<TeamDetailsScreen> {
               ),
               SizedBox(width: 6.w),
             ],
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  label,
-                  style: TextStyle(fontSize: 10.sp, color: color, fontWeight: FontWeight.bold),
-                ),
-                Text(
-                  name,
-                  style: TextStyle(fontSize: 12.5.sp, fontWeight: FontWeight.w700),
-                ),
-              ],
+            Flexible(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    label,
+                    style: TextStyle(fontSize: 10.sp, color: color, fontWeight: FontWeight.bold),
+                  ),
+                  Text(
+                    name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 12.5.sp, fontWeight: FontWeight.w700),
+                  ),
+                ],
+              ),
             ),
           ],
         ),

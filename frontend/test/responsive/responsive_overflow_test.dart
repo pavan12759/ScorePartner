@@ -1,18 +1,27 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:scorepatner/core/theme/app_theme.dart';
 import 'package:scorepatner/data/models/match_model.dart';
+import 'package:scorepatner/data/models/team_model.dart';
+import 'package:scorepatner/data/services/playoff_calculator_engine.dart';
+import 'package:scorepatner/presentation/providers/scoring_provider.dart';
 import 'package:scorepatner/presentation/screens/main/leaderboard_screen.dart';
 import 'package:scorepatner/presentation/screens/matches/tabs/live_tab.dart';
+import 'package:scorepatner/presentation/screens/matches/tabs/match_scoring_tab.dart';
 import 'package:scorepatner/presentation/screens/matches/tabs/scorecard_tab.dart';
 import 'package:scorepatner/presentation/screens/settings/about_screen.dart';
 import 'package:scorepatner/presentation/widgets/dls_calculator_widget.dart';
 import 'package:scorepatner/presentation/widgets/match/match_card.dart';
 import 'package:scorepatner/presentation/widgets/match/profile_match_card.dart';
 import 'package:scorepatner/presentation/widgets/match_config_dialog.dart';
+import 'package:scorepatner/presentation/widgets/match_initialization_dialog.dart';
 import 'package:scorepatner/presentation/widgets/mvp_calculator_widget.dart';
 import 'package:scorepatner/presentation/widgets/navigation/floating_bottom_nav_bar.dart';
+import 'package:scorepatner/presentation/widgets/quick_add_player_dialog.dart';
+import 'package:scorepatner/presentation/widgets/tournament/tournament_points_table.dart';
 
 void main() {
   const viewports = <Size>[
@@ -459,6 +468,124 @@ void main() {
               ),
             ),
           );
+        },
+      );
+    }
+
+    for (final c in const [(Size(320, 568), 2.0), (Size(360, 800), 1.5)]) {
+      final viewport = c.$1;
+      final scale = c.$2;
+
+      testWidgets(
+        'MatchScoringTab, TournamentPointsTable, and Scoring Dialogs at ${viewport.width.toInt()}x${viewport.height.toInt()} @ ${scale}x',
+        (tester) async {
+          SharedPreferences.setMockInitialValues({});
+          final scoringProvider = ScoringProvider()
+            ..setCurrentPlayers(
+              strikerId: 'p1',
+              nonStrikerId: 'p2',
+              bowlerId: 'p5',
+            );
+
+          await pumpResponsiveWidget(
+            tester,
+            viewport: viewport,
+            textScale: scale,
+            child: ChangeNotifierProvider<ScoringProvider>.value(
+              value: scoringProvider,
+              child: Scaffold(body: MatchScoringTab(match: longMatch)),
+            ),
+          );
+
+          final teamA = TeamModel(
+            id: 'ta',
+            name: 'Royal Challengers Bangalore Super Striker XI',
+            captainId: 'u1',
+            captainName: 'Captain Long',
+            players: const [],
+            createdAt: DateTime(2026, 1, 1),
+          );
+          final teamB = TeamModel(
+            id: 'tb',
+            name: 'Chennai Super Kings Champions Cricket Club',
+            captainId: 'u2',
+            captainName: 'Captain Two',
+            players: const [],
+            createdAt: DateTime(2026, 1, 1),
+          );
+          final pointsData = <TeamPoints>[
+            TeamPoints(
+              teamId: 'ta',
+              teamName: teamA.name,
+              played: 5,
+              won: 4,
+              lost: 1,
+              tied: 0,
+              noResult: 0,
+              points: 8,
+              runsFor: 850,
+              ballsFor: 600,
+              runsAgainst: 720,
+              ballsAgainst: 600,
+              nrr: 1.300,
+            ),
+            TeamPoints(
+              teamId: 'tb',
+              teamName: teamB.name,
+              played: 5,
+              won: 3,
+              lost: 2,
+              tied: 0,
+              noResult: 0,
+              points: 6,
+              runsFor: 790,
+              ballsFor: 600,
+              runsAgainst: 780,
+              ballsAgainst: 600,
+              nrr: 0.100,
+            ),
+          ];
+
+          await pumpResponsiveWidget(
+            tester,
+            viewport: viewport,
+            textScale: scale,
+            child: Scaffold(
+              body: SingleChildScrollView(
+                child: TournamentPointsTable(
+                  pointsData: pointsData,
+                  teamsMap: {'ta': teamA, 'tb': teamB},
+                  availableGroups: const ['Group A', 'Group B'],
+                  selectedGroupFilter: 'All',
+                  qualificationCutoff: 1,
+                  expandedTeamId: null,
+                  onGroupSelected: (_) {},
+                  onToggleTeamExpand: (_) {},
+                  onOpenTeamProfile: (_) {},
+                  recentFormForTeam: (_) => const ['W', 'L', 'W'],
+                ),
+              ),
+            ),
+          );
+
+          for (final dialog in <Widget>[
+            const QuickAddPlayerDialog(title: 'Add Batsman'),
+            NextBatsmanDialog(
+              availableBatters: const [],
+              teamName: longMatch.team1Name,
+            ),
+            EndOfOverBowlerDialog(
+              bowlers: longMatch.team2Score.bowlers,
+              lastBowlerId: 'other',
+            ),
+          ]) {
+            await pumpResponsiveWidget(
+              tester,
+              viewport: viewport,
+              textScale: scale,
+              child: Scaffold(body: Center(child: dialog)),
+            );
+          }
         },
       );
     }

@@ -1060,16 +1060,25 @@ class _MatchScoringTabState extends State<MatchScoringTab> {
                     Expanded(
                       child: Column(
                         children: [
-                          Text(battingTeamName, style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14.sp, color: st.cardTextPrimary)),
+                          Text(
+                            battingTeamName,
+                            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14.sp, color: st.cardTextPrimary),
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            textAlign: TextAlign.center,
+                          ),
                           SizedBox(height: 8.h),
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            crossAxisAlignment: CrossAxisAlignment.baseline,
-                            textBaseline: TextBaseline.alphabetic,
-                            children: [
-                              Text('${score.runs}', style: TextStyle(color: st.scoreRunsColor, fontSize: 44.sp, fontWeight: FontWeight.bold, height: 1.1)),
-                              Text('/${score.wickets}${score.isDeclared ? 'd' : ''}', style: TextStyle(color: st.cardTextPrimary, fontSize: 24.sp, fontWeight: FontWeight.bold)),
-                            ],
+                          FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              crossAxisAlignment: CrossAxisAlignment.baseline,
+                              textBaseline: TextBaseline.alphabetic,
+                              children: [
+                                Text('${score.runs}', style: TextStyle(color: st.scoreRunsColor, fontSize: 44.sp, fontWeight: FontWeight.bold, height: 1.1)),
+                                Text('/${score.wickets}${score.isDeclared ? 'd' : ''}', style: TextStyle(color: st.cardTextPrimary, fontSize: 24.sp, fontWeight: FontWeight.bold)),
+                              ],
+                            ),
                           ),
                           Text('${score.oversDisplay} Overs', style: TextStyle(color: st.scoreRunsColor, fontWeight: FontWeight.bold, fontSize: 12.sp)),
                           SizedBox(height: 6.h),
@@ -1111,7 +1120,13 @@ class _MatchScoringTabState extends State<MatchScoringTab> {
                     Expanded(
                       child: Column(
                         children: [
-                          Text(bowlingTeamName, style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14.sp, color: st.cardTextPrimary)),
+                          Text(
+                            bowlingTeamName,
+                            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14.sp, color: st.cardTextPrimary),
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            textAlign: TextAlign.center,
+                          ),
                           SizedBox(height: 8.h),
                           if (match.matchFormat == 'Test') ...[
                             Builder(builder: (_) {
@@ -1152,14 +1167,17 @@ class _MatchScoringTabState extends State<MatchScoringTab> {
                             SizedBox(height: 8.h),
                             Text('RRR -', style: TextStyle(color: st.cardTextSecondary, fontSize: 11.sp, fontWeight: FontWeight.w600)),
                           ] else ...[
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              crossAxisAlignment: CrossAxisAlignment.baseline,
-                              textBaseline: TextBaseline.alphabetic,
-                              children: [
-                                Text('${match.currentBattingTeam == 'team1' ? match.team2Score.runs : match.team1Score.runs}', style: TextStyle(color: st.cardTextPrimary, fontSize: 36.sp, fontWeight: FontWeight.bold, height: 1.1)),
-                                Text('/${match.currentBattingTeam == 'team1' ? match.team2Score.wickets : match.team1Score.wickets}', style: TextStyle(color: st.cardTextPrimary, fontSize: 16.sp, fontWeight: FontWeight.bold)),
-                              ],
+                            FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Row(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                crossAxisAlignment: CrossAxisAlignment.baseline,
+                                textBaseline: TextBaseline.alphabetic,
+                                children: [
+                                  Text('${match.currentBattingTeam == 'team1' ? match.team2Score.runs : match.team1Score.runs}', style: TextStyle(color: st.cardTextPrimary, fontSize: 36.sp, fontWeight: FontWeight.bold, height: 1.1)),
+                                  Text('/${match.currentBattingTeam == 'team1' ? match.team2Score.wickets : match.team1Score.wickets}', style: TextStyle(color: st.cardTextPrimary, fontSize: 16.sp, fontWeight: FontWeight.bold)),
+                                ],
+                              ),
                             ),
                             Text('${match.currentBattingTeam == 'team1' ? match.team2Score.oversDisplay : match.team1Score.oversDisplay} Overs', style: TextStyle(color: st.cardTextSecondary, fontWeight: FontWeight.bold, fontSize: 12.sp)),
                             SizedBox(height: 8.h),
@@ -1846,13 +1864,17 @@ class _MatchScoringTabState extends State<MatchScoringTab> {
                         color: st.sectionAccent,
                       ),
                       SizedBox(width: 6.w),
-                      Text(
-                        'BATSMEN',
-                        style: TextStyle(
-                          color: st.sectionAccent,
-                          fontSize: 11.sp,
-                          fontWeight: FontWeight.bold,
-                          letterSpacing: 1,
+                      Flexible(
+                        child: Text(
+                          'BATSMEN',
+                          style: TextStyle(
+                            color: st.sectionAccent,
+                            fontSize: 11.sp,
+                            fontWeight: FontWeight.bold,
+                            letterSpacing: 1,
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                         ),
                       ),
                     ],
@@ -1881,13 +1903,17 @@ class _MatchScoringTabState extends State<MatchScoringTab> {
                         color: st.sectionAccent,
                       ),
                       SizedBox(width: 6.w),
-                      Text(
-                        'BOWLER',
-                        style: TextStyle(
-                          color: st.sectionAccent,
-                          fontSize: 11.sp,
-                          fontWeight: FontWeight.bold,
-                          letterSpacing: 1,
+                      Flexible(
+                        child: Text(
+                          'BOWLER',
+                          style: TextStyle(
+                            color: st.sectionAccent,
+                            fontSize: 11.sp,
+                            fontWeight: FontWeight.bold,
+                            letterSpacing: 1,
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                         ),
                       ),
                     ],
@@ -1899,7 +1925,17 @@ class _MatchScoringTabState extends State<MatchScoringTab> {
                   // This Over inline
                   Row(
                     children: [
-                      Text('This Over:', style: TextStyle(color: st.cardTextSecondary, fontSize: 10.sp, fontWeight: FontWeight.w600)),
+                      ConstrainedBox(
+                        constraints: BoxConstraints(maxWidth: 68.w),
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment.centerLeft,
+                          child: Text(
+                            'This Over:',
+                            style: TextStyle(color: st.cardTextSecondary, fontSize: 10.sp, fontWeight: FontWeight.w600),
+                          ),
+                        ),
+                      ),
                       SizedBox(width: 4.w),
                       Expanded(
                         child: SingleChildScrollView(
@@ -1937,6 +1973,7 @@ class _MatchScoringTabState extends State<MatchScoringTab> {
           else
             SizedBox(width: 20.w),
           Expanded(
+            flex: 3,
             child: Text(
               batter.playerName,
               style: TextStyle(
@@ -1947,19 +1984,27 @@ class _MatchScoringTabState extends State<MatchScoringTab> {
               overflow: TextOverflow.ellipsis,
             ),
           ),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.baseline,
-            textBaseline: TextBaseline.alphabetic,
-            children: [
-              Text(
-                '${batter.runs}',
-                style: TextStyle(color: st.cardTextPrimary, fontSize: 14.sp, fontWeight: FontWeight.bold),
+          SizedBox(width: 4.w),
+          Flexible(
+            flex: 2,
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerRight,
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.baseline,
+                textBaseline: TextBaseline.alphabetic,
+                children: [
+                  Text(
+                    '${batter.runs}',
+                    style: TextStyle(color: st.cardTextPrimary, fontSize: 14.sp, fontWeight: FontWeight.bold),
+                  ),
+                  Text(
+                    ' (${batter.balls})',
+                    style: TextStyle(color: st.cardTextSecondary, fontSize: 10.sp, fontWeight: FontWeight.w600),
+                  ),
+                ],
               ),
-              Text(
-                ' (${batter.balls})',
-                style: TextStyle(color: st.cardTextSecondary, fontSize: 10.sp, fontWeight: FontWeight.w600),
-              ),
-            ],
+            ),
           ),
         ],
       ),
@@ -1975,15 +2020,24 @@ class _MatchScoringTabState extends State<MatchScoringTab> {
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
           Expanded(
+            flex: 3,
             child: Text(
               bowler.playerName,
               style: TextStyle(color: st.cardTextPrimary, fontSize: 13.sp, fontWeight: FontWeight.bold),
               overflow: TextOverflow.ellipsis,
             ),
           ),
-          Text(
-            '${bowler.oversDisplay}-${bowler.maidens}-${bowler.runs}-${bowler.wickets}',
-            style: TextStyle(color: st.bowlerFigureColor, fontSize: 12.sp, fontWeight: FontWeight.bold),
+          SizedBox(width: 4.w),
+          Flexible(
+            flex: 2,
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerRight,
+              child: Text(
+                '${bowler.oversDisplay}-${bowler.maidens}-${bowler.runs}-${bowler.wickets}',
+                style: TextStyle(color: st.bowlerFigureColor, fontSize: 12.sp, fontWeight: FontWeight.bold),
+              ),
+            ),
           ),
         ],
       ),
@@ -2171,6 +2225,8 @@ class _MatchScoringTabState extends State<MatchScoringTab> {
       }
     }
     
+    if (!context.mounted) return;
+
     final result = await showDialog<Map<String, dynamic>>(
       context: context,
       builder: (ctx) => PlayerSelectionDialog(
@@ -2245,6 +2301,8 @@ class _MatchScoringTabState extends State<MatchScoringTab> {
       }
     }
     
+    if (!context.mounted) return;
+
     final result = await showDialog<Map<String, dynamic>>(
       context: context,
       builder: (ctx) => PlayerSelectionDialog(
@@ -3464,8 +3522,10 @@ class _MatchScoringTabState extends State<MatchScoringTab> {
       // The provider already handled 'crossed' swap, so we just need to see who is currently 'isOnStrike'
       // in the latest match data for the remaining player.
       
-      final remainingPlayer = battingScore.batters.firstWhere((b) => b.isPlaying && !b.isOut && b.playerId != playerOutId);
-      final newBatterIsOnStrike = !remainingPlayer.isOnStrike;
+      final remainingPlayer = battingScore.batters
+          .where((b) => b.isPlaying && !b.isOut && b.playerId != playerOutId)
+          .firstOrNull;
+      final newBatterIsOnStrike = remainingPlayer != null ? !remainingPlayer.isOnStrike : true;
 
       final updatedBatters = [...battingScore.batters];
       
@@ -3488,8 +3548,12 @@ class _MatchScoringTabState extends State<MatchScoringTab> {
       
       // Save to Firebase via ScoringProvider
       final updatedScore = battingScore.copyWith(batters: updatedBatters);
-      final newStrikerId = newBatterIsOnStrike ? activeNewBatter.playerId : remainingPlayer.playerId;
-      final newNonStrikerId = newBatterIsOnStrike ? remainingPlayer.playerId : activeNewBatter.playerId;
+      final String? newStrikerId = remainingPlayer != null
+          ? (newBatterIsOnStrike ? activeNewBatter.playerId : remainingPlayer.playerId)
+          : activeNewBatter.playerId;
+      final String? newNonStrikerId = remainingPlayer != null
+          ? (newBatterIsOnStrike ? remainingPlayer.playerId : activeNewBatter.playerId)
+          : null;
       await provider.persistPlayersAndScores(
         match,
         team1Score: isTeam1Batting ? updatedScore : null,
@@ -3501,9 +3565,11 @@ class _MatchScoringTabState extends State<MatchScoringTab> {
       // Update provider and link registered/manual player ID to match
       provider.setCurrentPlayers(
         strikerId: newStrikerId,
-        strikerName: newBatterIsOnStrike ? activeNewBatter.playerName : remainingPlayer.playerName,
+        strikerName: newStrikerId == activeNewBatter.playerId ? activeNewBatter.playerName : remainingPlayer?.playerName,
         nonStrikerId: newNonStrikerId,
-        nonStrikerName: newBatterIsOnStrike ? remainingPlayer.playerName : activeNewBatter.playerName,
+        nonStrikerName: newNonStrikerId != null
+            ? (newNonStrikerId == activeNewBatter.playerId ? activeNewBatter.playerName : remainingPlayer?.playerName)
+            : null,
         matchId: match.id,
       );
       
