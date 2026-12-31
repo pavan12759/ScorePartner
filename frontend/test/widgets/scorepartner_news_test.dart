@@ -196,4 +196,25 @@ void main() {
       FlutterError.onError = previousOnError;
     }
   });
+
+  testWidgets(
+      'NewsArticleImage uses WebHtmlElementStrategy.prefer to avoid web CORS XHR errors',
+      (tester) async {
+    await tester.pumpWidget(
+      _wrapWithApp(
+        child: const Scaffold(
+          body: NewsArticleImage(
+            imageUrl: 'https://i.dailymail.com/example.jpg',
+            width: 120,
+            height: 80,
+          ),
+        ),
+      ),
+    );
+
+    final image = tester.widget<Image>(find.byType(Image));
+    final provider = image.image as NetworkImage;
+    expect(provider.webHtmlElementStrategy, WebHtmlElementStrategy.prefer);
+    expect(provider.url, 'https://i.dailymail.com/example.jpg');
+  });
 }

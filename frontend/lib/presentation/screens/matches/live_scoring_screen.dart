@@ -2,7 +2,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:provider/provider.dart';
-import 'package:share_plus/share_plus.dart';
 import '../../../data/models/match_model.dart';
 import '../../../data/services/firebase_data_service.dart';
 import '../../providers/scoring_provider.dart';
@@ -13,8 +12,8 @@ import 'tabs/scoring_theme.dart';
 import '../../widgets/state/scorepartner_skeleton.dart';
 import '../../widgets/state/scorepartner_empty_state.dart';
 import '../../widgets/state/scorepartner_error_state.dart';
-import 'package:scorepatner/core/constants/app_constants.dart';
 import 'package:scorepatner/core/theme/app_theme.dart';
+import 'package:scorepatner/core/utils/match_share_utils.dart';
 
 class LiveScoringScreen extends StatelessWidget {
   final String matchId;
@@ -112,8 +111,6 @@ class LiveScoringScreen extends StatelessWidget {
                       if (!snapshot.hasData) return const SizedBox.shrink();
                       final match = snapshot.data!;
                       final currentUser = FirebaseAuth.instance.currentUser;
-                      final shareText =
-                          'Check out this live match on ScorePartner: ${match.team1Name} vs ${match.team2Name}!\n\nLive Score: ${AppConstants.matchUrl(match.id)}';
 
                       if (currentUser != null &&
                           (match.createdBy == currentUser.uid ||
@@ -141,7 +138,7 @@ class LiveScoringScreen extends StatelessWidget {
                                 color: scoringTheme.appBarIconColor,
                               ),
                               tooltip: 'Share Match',
-                              onPressed: () => Share.share(shareText),
+                              onPressed: () => shareMatchLive(match),
                             ),
                           ],
                         );
@@ -153,7 +150,7 @@ class LiveScoringScreen extends StatelessWidget {
                           color: scoringTheme.appBarIconColor,
                         ),
                         tooltip: 'Share Match',
-                        onPressed: () => Share.share(shareText),
+                        onPressed: () => shareMatchLive(match),
                       );
                     },
                   ),

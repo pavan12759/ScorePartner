@@ -11,8 +11,8 @@ import 'package:scorepatner/data/services/firebase_data_service.dart';
 import 'package:scorepatner/data/services/live_commentary_engine.dart';
 import 'package:scorepatner/data/services/test_match_engine.dart';
 import 'package:scorepatner/data/services/tts_commentary_service.dart';
-import 'package:scorepatner/core/constants/app_constants.dart';
 import 'package:scorepatner/core/theme/app_theme.dart';
+import 'package:scorepatner/core/utils/match_share_utils.dart';
 import 'package:scorepatner/presentation/screens/matches/tabs/live_tab.dart';
 import 'package:scorepatner/presentation/screens/matches/tabs/scorecard_tab.dart';
 import 'package:scorepatner/presentation/screens/matches/tabs/info_tab.dart';
@@ -29,7 +29,6 @@ import '../../widgets/dialogs/manage_access_dialog.dart';
 import 'package:scorepatner/data/models/team_model.dart';
 import 'package:scorepatner/presentation/screens/tournament/tournament_details_screen.dart';
 import '../ground/ground_profile_screen.dart';
-import 'package:share_plus/share_plus.dart';
 import '../../widgets/live_audience_island.dart';
 import '../../../data/services/viewer_service.dart';
 import '../../widgets/match/pin_live_score_button.dart';
@@ -179,6 +178,30 @@ class _MatchDetailScreenState extends State<MatchDetailScreen>
                       floating: false,
                       pinned: true,
                       backgroundColor: ThemeHelper.of(context).appBarBg,
+                      titleSpacing: 0,
+                      title: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.sports_cricket_rounded,
+                            size: 18,
+                            color: AppTheme.primaryOrange,
+                          ),
+                          const SizedBox(width: 6),
+                          Flexible(
+                            child: Text(
+                              'ScorePartner',
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: ThemeHelper.of(context).textPrimary,
+                                fontSize: 15,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: 0.2,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
                       leading: IconButton(
                         icon: Icon(Icons.arrow_back, color: ThemeHelper.of(context).textPrimary),
                         onPressed: () => Navigator.maybePop(context),
@@ -324,11 +347,8 @@ class _MatchDetailScreenState extends State<MatchDetailScreen>
                         ),
                         IconButton(
                           icon: Icon(Icons.share, color: ThemeHelper.of(context).textPrimary, size: 22),
-                          onPressed: () {
-                            final String shareText =
-                                'Check out this match on ScorePartner: ${match.team1Name} vs ${match.team2Name}!\n\nLive Score: ${AppConstants.matchUrl(match.id)}';
-                            Share.share(shareText);
-                          },
+                          tooltip: 'Share live score',
+                          onPressed: () => shareMatchLive(match),
                         ),
                         // Admin overflow menu
                         if (isAdmin)
@@ -787,6 +807,28 @@ class _MatchDetailScreenState extends State<MatchDetailScreen>
                                       ),
                                     );
                                   },
+                                )
+                              else
+                                Container(
+                                  padding: EdgeInsets.symmetric(horizontal: 9.w, vertical: 4.h),
+                                  decoration: BoxDecoration(
+                                    color: match.status.toLowerCase() == 'abandoned'
+                                        ? Colors.red.withValues(alpha: 0.14)
+                                        : AppTheme.primaryOrange.withValues(alpha: 0.14),
+                                    borderRadius: BorderRadius.circular(10.r),
+                                  ),
+                                  child: Text(
+                                    match.status.trim().isEmpty
+                                        ? 'SCHEDULED'
+                                        : match.status.trim().toUpperCase(),
+                                    style: TextStyle(
+                                      color: match.status.toLowerCase() == 'abandoned'
+                                          ? Colors.red
+                                          : AppTheme.primaryOrange,
+                                      fontSize: 9.sp,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
                                 ),
                             ],
                           ),
@@ -1073,21 +1115,40 @@ class _MatchDetailScreenState extends State<MatchDetailScreen>
                                   
                                   SizedBox(width: 20.w),
                                   
-                                  // Refresh Button
-                                  OutlinedButton.icon(
-                                    onPressed: () {
-                                      ScaffoldMessenger.of(context).showSnackBar(
-                                        SnackBar(content: Text('Refreshing...'), duration: Duration(seconds: 1)),
-                                      );
-                                    },
-                                    icon: Icon(Icons.refresh_rounded, size: 14.sp, color: AppTheme.primaryOrange),
-                                    label: Text('Refresh', style: TextStyle(fontSize: 11.sp, color: AppTheme.primaryOrange, fontWeight: FontWeight.w600)),
-                                    style: OutlinedButton.styleFrom(
-                                      padding: EdgeInsets.symmetric(horizontal: 12.w, vertical: 6.h),
-                                      side: BorderSide(color: AppTheme.primaryOrange.withOpacity(0.5)),
-                                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6.r)),
-                                      minimumSize: Size.zero,
-                                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                  // Live auto-update status indicator (Firestore stream updates automatically)
+                                  Container(
+                                    padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 5.h),
+                                    decoration: BoxDecoration(
+                                      color: const Color(0xFF10B981).withValues(alpha: 0.12),
+                                      borderRadius: BorderRadius.circular(20.r),
+                                      border: Border.all(
+                                        color: const Color(0xFF10B981).withValues(alpha: 0.35),
+                                      ),
+                                    ),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        ScaleTransition(
+                                          scale: _pulseAnimation,
+                                          child: Container(
+                                            width: 6.w,
+                                            height: 6.w,
+                                            decoration: const BoxDecoration(
+                                              shape: BoxShape.circle,
+                                              color: Color(0xFF10B981),
+                                            ),
+                                          ),
+                                        ),
+                                        SizedBox(width: 5.w),
+                                        Text(
+                                          'Auto-updating',
+                                          style: TextStyle(
+                                            fontSize: 10.5.sp,
+                                            color: const Color(0xFF059669),
+                                            fontWeight: FontWeight.w700,
+                                          ),
+                                        ),
+                                      ],
                                     ),
                                   ),
                                 ],

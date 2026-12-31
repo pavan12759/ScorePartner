@@ -26,6 +26,8 @@ import '../../../data/services/firebase_data_service.dart';
 import '../../../data/services/player_search_service.dart';
 import '../../../data/services/test_match_engine.dart';
 import '../../../data/services/tournament_fixture_engine.dart';
+import '../../../data/services/tournament_summary_engine.dart';
+import '../../widgets/tournament/tournament_summary_sheet.dart';
 import '../../providers/auth_provider.dart';
 import '../matches/live_scoring_screen.dart';
 import '../matches/match_detail_screen.dart';
@@ -1522,6 +1524,13 @@ ${AppConstants.tournamentUrl(t.id)}
                               case 'manage_admins':
                                 _showManageAdmins();
                                 break;
+                              case 'summary_sheet':
+                                showTournamentSummarySheet(
+                                  context,
+                                  tournament: _tournament,
+                                  teamsMap: _teamsMap,
+                                );
+                                break;
                               case 'view_join_requests':
                                 Navigator.push(
                                   context,
@@ -1578,6 +1587,23 @@ ${AppConstants.tournamentUrl(t.id)}
                                     color: AppTheme.primaryOrange,
                                   ),
                                   title: Text('Manage Admins'),
+                                  dense: true,
+                                  contentPadding: EdgeInsets.zero,
+                                ),
+                              ),
+                            if (canManage &&
+                                TournamentSummaryEngine.isFinalMatchCompleted(
+                                  _tournament,
+                                  const [],
+                                ))
+                              const PopupMenuItem(
+                                value: 'summary_sheet',
+                                child: ListTile(
+                                  leading: Icon(
+                                    Icons.summarize_rounded,
+                                    color: AppTheme.primaryOrange,
+                                  ),
+                                  title: Text('Summary Sheet'),
                                   dense: true,
                                   contentPadding: EdgeInsets.zero,
                                 ),
@@ -5180,6 +5206,9 @@ ${AppConstants.tournamentUrl(t.id)}
       expandedTeamId: _expandedTeamPointsId,
       fixtures: _tournament.fixtures,
       oversPerMatch: _tournament.overs > 0 ? _tournament.overs : 20,
+      tournamentName: _tournament.name,
+      tournamentLocation: _tournament.location,
+      tournamentId: _tournament.id,
       onGroupSelected: (group) {
         setState(() {
           _selectedGroupFilter = group;
@@ -5993,6 +6022,50 @@ ${AppConstants.tournamentUrl(t.id)}
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          // Owner/Admin Tournament Summary Sheet button (only after Final completes)
+          Consumer<AuthProvider>(
+            builder: (context, auth, _) {
+              final uid = auth.user?.uid;
+              final canManage = uid != null &&
+                  (uid == _tournament.organizerId ||
+                      _tournament.adminIds.contains(uid));
+              if (!canManage) return const SizedBox.shrink();
+              return StreamBuilder<List<MatchModel>>(
+                stream: FirebaseDataService.instance
+                    .streamTournamentMatches(_tournament.id),
+                builder: (context, matchSnap) {
+                  final matches = matchSnap.data ?? const <MatchModel>[];
+                  if (!TournamentSummaryEngine.isFinalMatchCompleted(
+                    _tournament,
+                    matches,
+                  )) {
+                    return const SizedBox.shrink();
+                  }
+                  return Padding(
+                    padding: EdgeInsets.only(bottom: 14.h),
+                    child: ElevatedButton.icon(
+                      onPressed: () => showTournamentSummarySheet(
+                        context,
+                        tournament: _tournament,
+                        teamsMap: _teamsMap,
+                        initialMatches: matches,
+                      ),
+                      icon: const Icon(Icons.summarize_rounded, size: 18),
+                      label: const Text('Generate Summary Sheet (PNG / PDF)'),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: AppTheme.primaryOrange,
+                        foregroundColor: Colors.white,
+                        padding: EdgeInsets.symmetric(vertical: 12.h),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(14.r),
+                        ),
+                      ),
+                    ),
+                  );
+                },
+              );
+            },
+          ),
           // ── HERO MVP PODIUM CARD ──
           Container(
             width: double.infinity,

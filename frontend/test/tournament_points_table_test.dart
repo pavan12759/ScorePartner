@@ -206,4 +206,40 @@ void main() {
       expect(find.text('Royal Challengers Bangalore'), findsOneWidget);
     }
   });
+
+  testWidgets('Download and Share open the official ScorePartner points table export sheet', (
+    tester,
+  ) async {
+    await _pumpPointsTable(
+      tester,
+      viewport: const Size(390, 844),
+      child: TournamentPointsTable(
+        pointsData: samplePoints,
+        teamsMap: teamsMap,
+        availableGroups: const ['All', 'Group A'],
+        selectedGroupFilter: 'All',
+        qualificationCutoff: 2,
+        expandedTeamId: null,
+        tournamentName: 'Champions Cup',
+        tournamentLocation: 'Hyderabad',
+        tournamentId: 'tour_1',
+        onGroupSelected: (_) {},
+        onToggleTeamExpand: (_) {},
+        onOpenTeamProfile: (_) {},
+        recentFormForTeam: (_) => const [],
+      ),
+    );
+
+    expect(find.text('Download'), findsOneWidget);
+    expect(find.text('Share'), findsOneWidget);
+
+    await tester.tap(find.text('Share'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Points Table Sheet'), findsOneWidget);
+    expect(find.text('SCOREPARTNER'), findsOneWidget);
+    expect(find.text('Champions Cup'), findsOneWidget);
+    expect(find.text('OFFICIAL STANDINGS'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 }

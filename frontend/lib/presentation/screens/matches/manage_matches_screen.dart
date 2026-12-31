@@ -7,12 +7,11 @@ import 'package:scorepatner/data/models/team_model.dart';
 import 'package:scorepatner/data/services/api_service.dart';
 import 'package:scorepatner/data/services/firebase_data_service.dart';
 import 'package:scorepatner/data/services/test_match_engine.dart';
-import 'package:scorepatner/core/constants/app_constants.dart';
 import 'package:scorepatner/core/theme/app_theme.dart';
+import 'package:scorepatner/core/utils/match_share_utils.dart';
 import 'package:scorepatner/presentation/screens/matches/create_match_screen.dart';
 import 'package:scorepatner/presentation/screens/matches/live_scoring_screen.dart';
 import 'package:scorepatner/presentation/screens/matches/match_detail_screen.dart';
-import 'package:share_plus/share_plus.dart';
 import 'package:scorepatner/presentation/widgets/state/scorepartner_skeleton.dart';
 import 'package:scorepatner/presentation/widgets/state/scorepartner_empty_state.dart';
 import 'package:scorepatner/presentation/widgets/team_logo_widget.dart';
@@ -697,9 +696,7 @@ class _ManageMatchesScreenState extends State<ManageMatchesScreen> {
                         if (value == 'delete') {
                           await _confirmAndDeleteMatch(match);
                         } else if (value == 'share') {
-                          Share.share(
-                            'Check out this match on ScorePartner: ${match.team1Name} vs ${match.team2Name}!\n\nMatch Link: ${AppConstants.matchUrl(match.id)}',
-                          );
+                          await shareMatchLive(match);
                         }
                       },
                       itemBuilder: (BuildContext context) => <PopupMenuEntry<String>>[

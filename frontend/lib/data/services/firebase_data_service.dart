@@ -2333,7 +2333,9 @@ class FirebaseDataService {
       
       final completedMatches = matchesSnapshot.docs
           .map((d) => MatchModel.fromMap({...d.data(), 'id': d.id}))
-          .where((m) => tournamentMatchIds.contains(m.id))
+          .where((m) =>
+              tournamentMatchIds.contains(m.id) ||
+              m.tournamentId == tournamentId)
           .toList();
           
       debugPrint('📊 Found ${completedMatches.length} completed matches for tournament');
@@ -2365,8 +2367,10 @@ class FirebaseDataService {
         updatedS2 = updatedS2.copyWith(played: updatedS2.played + 1);
         
         // Determine winner
-        // Use result map if available or check status
-        final winnerName = match.result?.winner;
+        // Use result map if available, falling back to winnerTeam
+        final winnerName = (match.result?.winner.trim().isNotEmpty ?? false)
+            ? match.result!.winner.trim()
+            : match.winnerTeam?.trim();
         
         bool isTie = false;
         bool isDraw = false;

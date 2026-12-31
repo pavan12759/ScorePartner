@@ -5,6 +5,7 @@ import '../../../data/models/team_model.dart';
 import '../../../data/services/playoff_calculator_engine.dart';
 import '../team_logo_widget.dart';
 import 'playoff_calculator_panel.dart';
+import 'tournament_points_table_export.dart';
 
 /// Uniform, scannable tournament points table with interactive Playoff Calculator.
 class TournamentPointsTable extends StatefulWidget {
@@ -20,6 +21,9 @@ class TournamentPointsTable extends StatefulWidget {
   final List<String> Function(String teamId) recentFormForTeam;
   final List<TournamentFixture> fixtures;
   final int oversPerMatch;
+  final String tournamentName;
+  final String tournamentLocation;
+  final String tournamentId;
 
   const TournamentPointsTable({
     super.key,
@@ -35,6 +39,9 @@ class TournamentPointsTable extends StatefulWidget {
     required this.recentFormForTeam,
     this.fixtures = const [],
     this.oversPerMatch = 20,
+    this.tournamentName = '',
+    this.tournamentLocation = '',
+    this.tournamentId = '',
   });
 
   @override
@@ -183,6 +190,87 @@ class _TournamentPointsTableState extends State<TournamentPointsTable> {
                     ),
                   );
                 }).toList(),
+              ),
+            ),
+          ],
+
+          // Download & Share Official Standings (always uses latest non-simulated data)
+          if (widget.pointsData.isNotEmpty) ...[
+            SizedBox(height: 10.h),
+            Align(
+              alignment: Alignment.centerRight,
+              child: Wrap(
+                spacing: 8.w,
+                runSpacing: 6.h,
+                children: [
+                  OutlinedButton.icon(
+                    onPressed: () => showTournamentPointsTableExportSheet(
+                      context,
+                      pointsData: widget.pointsData,
+                      teamsMap: widget.teamsMap,
+                      tournamentName: widget.tournamentName,
+                      tournamentLocation: widget.tournamentLocation,
+                      tournamentId: widget.tournamentId,
+                      groupLabel: widget.selectedGroupFilter,
+                      qualificationCutoff: widget.qualificationCutoff,
+                    ),
+                    icon: Icon(Icons.download_rounded, size: 15.sp),
+                    label: Text(
+                      'Download',
+                      style: TextStyle(
+                        fontSize: 11.5.sp,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: AppTheme.primaryOrange,
+                      side: BorderSide(
+                        color: AppTheme.primaryOrange.withValues(alpha: 0.55),
+                      ),
+                      visualDensity: VisualDensity.compact,
+                      padding: EdgeInsets.symmetric(
+                        horizontal: 10.w,
+                        vertical: 6.h,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(100.r),
+                      ),
+                    ),
+                  ),
+                  ElevatedButton.icon(
+                    onPressed: () => showTournamentPointsTableExportSheet(
+                      context,
+                      pointsData: widget.pointsData,
+                      teamsMap: widget.teamsMap,
+                      tournamentName: widget.tournamentName,
+                      tournamentLocation: widget.tournamentLocation,
+                      tournamentId: widget.tournamentId,
+                      groupLabel: widget.selectedGroupFilter,
+                      qualificationCutoff: widget.qualificationCutoff,
+                    ),
+                    icon: Icon(Icons.share_rounded, size: 15.sp),
+                    label: Text(
+                      'Share',
+                      style: TextStyle(
+                        fontSize: 11.5.sp,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppTheme.primaryOrange,
+                      foregroundColor: Colors.white,
+                      elevation: 0,
+                      visualDensity: VisualDensity.compact,
+                      padding: EdgeInsets.symmetric(
+                        horizontal: 10.w,
+                        vertical: 6.h,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(100.r),
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ),
           ],

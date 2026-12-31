@@ -65,6 +65,7 @@ dependencies:
   image_cropper: ^12.2.1
   geolocator: ^14.0.2
   gal: ^2.3.3
+  pdf: ^3.14.0
 
 dev_dependencies:
   flutter_test:

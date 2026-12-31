@@ -1306,6 +1306,16 @@ class ScoringProvider extends ChangeNotifier {
       // Re-process stats on backend if match is already completed
       if (recalculatedMatch.status == 'completed') {
         await _statsService.processMatchCompletion(recalculatedMatch, recalculate: true);
+        if (recalculatedMatch.tournamentId != null &&
+            recalculatedMatch.tournamentId!.isNotEmpty) {
+          try {
+            await _dataService.updateTournamentStandings(
+              recalculatedMatch.tournamentId!,
+            );
+          } catch (e) {
+            debugPrint('⚠️ Failed to refresh tournament standings: $e');
+          }
+        }
       }
 
       _commentaryService.speakEvent('Ball history updated', 0);
@@ -1363,6 +1373,16 @@ class ScoringProvider extends ChangeNotifier {
       await _dataService.updateMatch(match.id, updateData);
       if (recalculatedMatch.status == 'completed') {
         await _statsService.processMatchCompletion(recalculatedMatch, recalculate: true);
+        if (recalculatedMatch.tournamentId != null &&
+            recalculatedMatch.tournamentId!.isNotEmpty) {
+          try {
+            await _dataService.updateTournamentStandings(
+              recalculatedMatch.tournamentId!,
+            );
+          } catch (e) {
+            debugPrint('⚠️ Failed to refresh tournament standings: $e');
+          }
+        }
       }
       _commentaryService.speakEvent('Scores synced with history', 0);
     } catch (e) {

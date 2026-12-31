@@ -130,8 +130,10 @@ class NewsArticleImage extends StatelessWidget {
         width: width,
         height: height,
         fit: BoxFit.cover,
-        loadingBuilder: (context, child, progress) {
-          if (progress == null) return child;
+        // Use HTML <img> on web: third-party news hosts rarely send CORS headers for XHR.
+        webHtmlElementStrategy: WebHtmlElementStrategy.prefer,
+        frameBuilder: (context, child, frame, wasSynchronouslyLoaded) {
+          if (wasSynchronouslyLoaded || frame != null) return child;
           return Container(
             width: width,
             height: height,
