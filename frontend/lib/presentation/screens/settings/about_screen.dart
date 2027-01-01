@@ -69,6 +69,14 @@ class AboutScreen extends StatelessWidget {
                 ),
                 SizedBox(height: 60.h),
                 Text(
+                  'Founded by Pasula Pavan',
+                  style: TextStyle(
+                    fontSize: 13.sp,
+                    color: th.textSecondary,
+                  ),
+                ),
+                SizedBox(height: 8.h),
+                Text(
                   '© 2026 ScorePartner. All rights reserved.',
                   style: TextStyle(
                     fontSize: 12.sp,

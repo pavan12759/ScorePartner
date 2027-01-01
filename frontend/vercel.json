@@ -9,10 +9,11 @@
     }
   ],
   "rewrites": [
+    { "source": "/about", "destination": "/about.html" },
     { "source": "/privacy-policy", "destination": "/privacy-policy.html" },
     { "source": "/delete-account", "destination": "/delete-account.html" },
     {
-      "source": "/((?!assets/|canvaskit/|icons/|\\.well-known/|privacy-policy|delete-account|[^/]+\\.[^/]+$).*)",
+      "source": "/((?!assets/|canvaskit/|icons/|\\.well-known/|about|privacy-policy|delete-account|[^/]+\\.[^/]+$).*)",
       "destination": "/index.html"
     }
   ]
