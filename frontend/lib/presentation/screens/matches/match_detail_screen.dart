@@ -56,6 +56,23 @@ class _MatchDetailScreenState extends State<MatchDetailScreen>
   late AnimationController _pulseController;
   late Animation<double> _pulseAnimation;
   late Stream<MatchModel?> _matchStream;
+  Future<TournamentModel?>? _tournamentFuture;
+  String? _tournamentFutureId;
+  String? _cachedTournamentName;
+  int? _cachedLiveViewers;
+  int? _cachedTotalViews;
+
+  Future<TournamentModel?> _getTournamentFuture(String tournamentId) {
+    if (_tournamentFuture == null || _tournamentFutureId != tournamentId) {
+      _tournamentFutureId = tournamentId;
+      _tournamentFuture = _dataService.getTournamentById(tournamentId).then((t) {
+        final name = t?.name.trim() ?? '';
+        if (name.isNotEmpty) _cachedTournamentName = name;
+        return t;
+      });
+    }
+    return _tournamentFuture!;
+  }
 
   // Tabs configuration
   List<String> get _tabs => [
@@ -74,7 +91,7 @@ class _MatchDetailScreenState extends State<MatchDetailScreen>
   @override
   void initState() {
     super.initState();
-    _matchStream = _dataService.streamMatch(widget.matchId);
+    _matchStream = _dataService.streamMatchForViewer(widget.matchId);
     _voiceGender = _ttsService.voiceGender;
     unawaited(
       _ttsService.init().then((_) {
@@ -110,7 +127,12 @@ class _MatchDetailScreenState extends State<MatchDetailScreen>
     super.didUpdateWidget(oldWidget);
     if (oldWidget.matchId != widget.matchId) {
       _lastAnnouncedBallCount = -1;
-      _matchStream = _dataService.streamMatch(widget.matchId);
+      _tournamentFuture = null;
+      _tournamentFutureId = null;
+      _cachedTournamentName = null;
+      _cachedLiveViewers = null;
+      _cachedTotalViews = null;
+      _matchStream = _dataService.streamMatchForViewer(widget.matchId);
     }
   }
 
@@ -348,7 +370,12 @@ class _MatchDetailScreenState extends State<MatchDetailScreen>
                         IconButton(
                           icon: Icon(Icons.share, color: ThemeHelper.of(context).textPrimary, size: 22),
                           tooltip: 'Share live score',
-                          onPressed: () => shareMatchLive(match),
+                          onPressed: () => shareMatchLive(
+                            match,
+                            tournamentName: _cachedTournamentName,
+                            liveViewers: _cachedLiveViewers,
+                            totalViews: _cachedTotalViews,
+                          ),
                         ),
                         // Admin overflow menu
                         if (isAdmin)
@@ -627,7 +654,7 @@ class _MatchDetailScreenState extends State<MatchDetailScreen>
                           );
                         }
                         return FutureBuilder<TournamentModel?>(
-                          future: _dataService.getTournamentById(match.tournamentId!),
+                          future: _getTournamentFuture(match.tournamentId!),
                           builder: (context, tSnap) {
                             final fetchedName = tSnap.data?.name.trim() ?? '';
                             if (fetchedName.isEmpty) return const SizedBox.shrink();
@@ -729,6 +756,10 @@ class _MatchDetailScreenState extends State<MatchDetailScreen>
                                     final stats = viewerSnap.data ?? {'liveViewers': 0, 'totalViews': 0};
                                     final liveViewers = stats['liveViewers'] ?? 0;
                                     final totalViews = stats['totalViews'] ?? 0;
+                                    if (viewerSnap.hasData) {
+                                      _cachedLiveViewers = liveViewers;
+                                      _cachedTotalViews = totalViews;
+                                    }
                                     
                                     String formatCount(int n) {
                                       final str = n.toString();
