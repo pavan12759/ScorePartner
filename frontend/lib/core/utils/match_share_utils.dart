@@ -8,9 +8,9 @@ import 'package:screenshot/screenshot.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../../data/models/match_model.dart';
-import '../../data/services/api_service.dart';
 import '../../data/services/firebase_data_service.dart';
 import '../../data/services/test_match_engine.dart';
+import '../../data/services/viewer_service.dart';
 import '../../presentation/widgets/match/match_live_share_card.dart';
 import '../constants/app_constants.dart';
 
@@ -198,11 +198,12 @@ Future<({String? tournamentName, int? liveViewers, int? totalViews})>
   if (showViewers && (resolvedLive == null || resolvedTotal == null)) {
     tasks.add(() async {
       try {
-        final res = await ApiService.instance
-            .getMatchViewers(match.id)
+        final stats = await ViewerService.instance
+            .streamViewerStats(match.id)
+            .first
             .timeout(const Duration(milliseconds: 600));
-        resolvedLive ??= (res['liveViewers'] as num?)?.toInt();
-        resolvedTotal ??= (res['totalViews'] as num?)?.toInt();
+        resolvedLive ??= stats['liveViewers'];
+        resolvedTotal ??= stats['totalViews'];
       } catch (_) {}
     }());
   }

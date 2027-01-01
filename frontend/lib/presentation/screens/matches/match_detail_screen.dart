@@ -91,7 +91,7 @@ class _MatchDetailScreenState extends State<MatchDetailScreen>
   @override
   void initState() {
     super.initState();
-    _matchStream = _dataService.streamMatchForViewer(widget.matchId);
+    _matchStream = _dataService.streamMatch(widget.matchId);
     _voiceGender = _ttsService.voiceGender;
     unawaited(
       _ttsService.init().then((_) {
@@ -132,7 +132,7 @@ class _MatchDetailScreenState extends State<MatchDetailScreen>
       _cachedTournamentName = null;
       _cachedLiveViewers = null;
       _cachedTotalViews = null;
-      _matchStream = _dataService.streamMatchForViewer(widget.matchId);
+      _matchStream = _dataService.streamMatch(widget.matchId);
     }
   }
 
