@@ -1,7 +1,109 @@
 const express = require('express');
+const NodeCache = require('node-cache');
 const { db } = require('../config/firebase');
 const { auth, optionalAuth } = require('../middleware/auth');
 const { body, validationResult } = require('express-validator');
+
+const matchReadCache = new NodeCache({ stdTTL: 10, checkperiod: 15, maxKeys: 300 });
+const matchInFlightLoads = new Map();
+let cacheGeneration = 0;
+
+async function loadWithMatchCache(cacheKey, ttlSeconds, loader) {
+    const cached = matchReadCache.get(cacheKey);
+    if (cached !== undefined) {
+        return cached;
+    }
+
+    const existing = matchInFlightLoads.get(cacheKey);
+    if (existing) {
+        return existing;
+    }
+
+    const startGen = cacheGeneration;
+    const promise = Promise.resolve()
+        .then(loader)
+        .then((value) => {
+            if (cacheGeneration === startGen && value !== null && value !== undefined) {
+                matchReadCache.set(cacheKey, value, ttlSeconds);
+            }
+            return value;
+        })
+        .finally(() => {
+            if (matchInFlightLoads.get(cacheKey) === promise) {
+                matchInFlightLoads.delete(cacheKey);
+            }
+        });
+
+    matchInFlightLoads.set(cacheKey, promise);
+    return promise;
+}
+
+function serializeFirestoreValue(value) {
+    if (value === null || value === undefined) return value;
+    if (value instanceof Date) return value.toISOString();
+    if (typeof value === 'object') {
+        if (typeof value.toDate === 'function') {
+            return value.toDate().toISOString();
+        }
+        const sec =
+            typeof value._seconds === 'number'
+                ? value._seconds
+                : typeof value.seconds === 'number'
+                    ? value.seconds
+                    : null;
+        const nano =
+            typeof value._nanoseconds === 'number'
+                ? value._nanoseconds
+                : typeof value.nanoseconds === 'number'
+                    ? value.nanoseconds
+                    : null;
+        if (sec !== null && nano !== null && Object.keys(value).length <= 2) {
+            return new Date(sec * 1000 + Math.round(nano / 1e6)).toISOString();
+        }
+        if (Array.isArray(value)) {
+            return value.map(serializeFirestoreValue);
+        }
+        const out = {};
+        for (const [k, v] of Object.entries(value)) {
+            if (v !== undefined) {
+                out[k] = serializeFirestoreValue(v);
+            }
+        }
+        return out;
+    }
+    return value;
+}
+
+function serializeMatchDoc(doc) {
+    return serializeFirestoreValue({ id: doc.id, ...(doc.data() || {}) });
+}
+
+function sortMatchesByUpdatedAtDesc(matches) {
+    return matches.sort((a, b) => {
+        const ta = Date.parse(a?.updatedAt || a?.createdAt || '') || 0;
+        const tb = Date.parse(b?.updatedAt || b?.createdAt || '') || 0;
+        return tb - ta;
+    });
+}
+
+function invalidateMatchCaches(matchId) {
+    cacheGeneration += 1;
+    matchReadCache.del(['live_matches', 'past_matches']);
+    matchInFlightLoads.delete('live_matches');
+    matchInFlightLoads.delete('past_matches');
+    if (matchId) {
+        const matchKey = `match_${matchId}`;
+        matchReadCache.del(matchKey);
+        matchInFlightLoads.delete(matchKey);
+    }
+}
+
+function flushLeaderboardCacheSafe() {
+    try {
+        const lb = require('./leaderboard');
+        lb._helpers?.leaderboardCache?.flushAll();
+    } catch (_) {}
+}
 
 const {
     extractMatchPlayerStats,
@@ -61,7 +163,9 @@ router.get('/', async (req, res) => {
             query = db.collection('matches').where('status', '==', status).orderBy('matchDate', 'desc');
         }
 
-        const snapshot = await query.limit(parseInt(limit)).get();
+        const parsedLimit = parseInt(limit, 10);
+        const safeLimit = Number.isFinite(parsedLimit) ? Math.min(Math.max(parsedLimit, 1), 100) : 20;
+        const snapshot = await query.limit(safeLimit).get();
 
         let matches = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
 
@@ -77,18 +181,56 @@ router.get('/', async (req, res) => {
 });
 
 // @route   GET /api/matches/live
-// @desc    Get live matches
+// @desc    Get live matches (cached briefly so 1,000+ fans do not hammer Firestore)
 // @access  Public
 router.get('/live', async (req, res) => {
     try {
-        const snapshot = await db.collection('matches')
-            .where('status', '==', 'live')
-            .get();
+        const matches = await loadWithMatchCache('live_matches', 8, async () => {
+            const snapshot = await db.collection('matches')
+                .where('status', '==', 'live')
+                .limit(50)
+                .get();
 
-        const matches = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+            return sortMatchesByUpdatedAtDesc(
+                snapshot.docs.map(serializeMatchDoc)
+            ).slice(0, 20);
+        });
+
         res.json({ matches });
     } catch (error) {
         console.error('Get live matches error:', error);
+        res.status(500).json({ error: 'Server error' });
+    }
+});
+
+// @route   GET /api/matches/past
+// @desc    Get recent completed matches (cached briefly for Home feed)
+// @access  Public
+router.get('/past', async (req, res) => {
+    try {
+        const matches = await loadWithMatchCache('past_matches', 15, async () => {
+            let snapshot;
+            try {
+                snapshot = await db.collection('matches')
+                    .where('status', '==', 'completed')
+                    .orderBy('updatedAt', 'desc')
+                    .limit(20)
+                    .get();
+            } catch (_) {
+                snapshot = await db.collection('matches')
+                    .where('status', '==', 'completed')
+                    .limit(60)
+                    .get();
+            }
+
+            return sortMatchesByUpdatedAtDesc(
+                snapshot.docs.map(serializeMatchDoc)
+            ).slice(0, 20);
+        });
+
+        res.json({ matches });
+    } catch (error) {
+        console.error('Get past matches error:', error);
         res.status(500).json({ error: 'Server error' });
     }
 });
@@ -120,6 +262,7 @@ router.get('/user/:userId', async (req, res) => {
         const snapshot = await db.collection('matches')
             .where('createdBy', '==', req.params.userId)
             .orderBy('matchDate', 'desc')
+            .limit(50)
             .get();
 
         const matches = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
@@ -143,18 +286,36 @@ router.post('/recalculate-my-stats', auth, async (req, res) => {
     }
 });
 
+// @route   GET /api/matches/:id/viewers
+// @desc    Get live in-memory viewer counts for a match (0 Firestore reads)
+// @access  Public
+router.get('/:id/viewers', (req, res) => {
+    const getter = req.app.get('getMatchViewerStats');
+    if (typeof getter === 'function') {
+        return res.json(getter(req.params.id));
+    }
+    return res.json({ liveViewers: 0, totalViews: 0, peakViewers: 0 });
+});
+
 // @route   GET /api/matches/:id
-// @desc    Get match by ID
+// @desc    Get match by ID (short cache to protect Firestore under heavy fan load)
 // @access  Public
 router.get('/:id', async (req, res) => {
     try {
-        const matchDoc = await db.collection('matches').doc(req.params.id).get();
+        const cacheKey = `match_${req.params.id}`;
+        const match = await loadWithMatchCache(cacheKey, 8, async () => {
+            const matchDoc = await db.collection('matches').doc(req.params.id).get();
+            if (!matchDoc.exists) {
+                return null;
+            }
+            return serializeMatchDoc(matchDoc);
+        });
 
-        if (!matchDoc.exists) {
+        if (!match) {
             return res.status(404).json({ error: 'Match not found' });
         }
 
-        res.json({ match: { id: matchDoc.id, ...matchDoc.data() } });
+        res.json({ match });
     } catch (error) {
         console.error('Get match error:', error);
         res.status(500).json({ error: 'Server error' });
@@ -180,6 +341,7 @@ router.post('/', auth, async (req, res) => {
         };
 
         const docRef = await db.collection('matches').add(matchData);
+        invalidateMatchCaches(docRef.id);
 
         console.log(`✅ Match created: ${matchData.team1Name} vs ${matchData.team2Name}`);
 
@@ -217,9 +379,11 @@ router.put('/:id', auth, async (req, res) => {
         });
 
         await matchRef.update(updates);
+        invalidateMatchCaches(req.params.id);
 
         const updatedDoc = await matchRef.get();
-        const match = { id: updatedDoc.id, ...updatedDoc.data() };
+        const match = serializeMatchDoc(updatedDoc);
+        matchReadCache.set(`match_${req.params.id}`, match, 8);
 
         // Emit real-time update
         const io = req.app.get('io');
@@ -272,8 +436,10 @@ router.post('/:id/ball', auth, ballValidation, validate, async (req, res) => {
       });
     });
 
+    invalidateMatchCaches(req.params.id);
     const updatedDoc = await matchRef.get();
-    const match = { id: updatedDoc.id, ...updatedDoc.data() };
+    const match = serializeMatchDoc(updatedDoc);
+    matchReadCache.set(`match_${req.params.id}`, match, 8);
 
     const io = req.app.get('io');
     io.to(`match-${req.params.id}`).emit('ball-event', { match, ballEvent });
@@ -371,8 +537,11 @@ router.put('/:id/complete', auth, async (req, res) => {
             { recalculate: Boolean(recalculate) }
         );
 
+        invalidateMatchCaches(req.params.id);
+        flushLeaderboardCacheSafe();
         const updatedDoc = await matchRef.get();
-        const match = { id: updatedDoc.id, ...updatedDoc.data() };
+        const match = serializeMatchDoc(updatedDoc);
+        matchReadCache.set(`match_${req.params.id}`, match, 15);
 
         const io = req.app.get('io');
         if (io) {
@@ -406,6 +575,8 @@ router.post('/:id/rollback-stats', auth, async (req, res) => {
         }
 
         const rolledBackPlayerIds = await rollbackMatchStats(req.params.id, matchData);
+        invalidateMatchCaches(req.params.id);
+        flushLeaderboardCacheSafe();
         res.json({ message: 'Match stats rolled back', rolledBackPlayerIds });
     } catch (error) {
         console.error('Rollback stats error:', error);
@@ -497,6 +668,7 @@ router.post(
                 review,
             );
             await batch.commit();
+            invalidateMatchCaches(req.params.id);
 
             res.json({
                 message: 'Umpire review saved',
@@ -532,6 +704,7 @@ router.delete('/:id', auth, async (req, res) => {
         }
 
         await matchRef.delete();
+        invalidateMatchCaches(req.params.id);
 
         // Clean up viewers subcollection via Admin SDK (best-effort) so viewer security rules never block deletion.
         try {
@@ -541,6 +714,7 @@ router.delete('/:id', auth, async (req, res) => {
                 const batch = db.batch();
                 viewersSnap.docs.forEach((doc) => batch.delete(doc.ref));
                 await batch.commit();
+            invalidateMatchCaches(req.params.id);
             }
         } catch (cleanupErr) {
             console.warn('Match viewers subcollection cleanup warning:', cleanupErr.message);
@@ -552,5 +726,12 @@ router.delete('/:id', auth, async (req, res) => {
         res.status(500).json({ error: 'Server error' });
     }
 });
+
+router._helpers = {
+    serializeFirestoreValue,
+    invalidateMatchCaches,
+    loadWithMatchCache,
+    matchReadCache,
+};
 
 module.exports = router;

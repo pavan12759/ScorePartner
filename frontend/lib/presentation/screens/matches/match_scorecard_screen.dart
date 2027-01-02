@@ -38,8 +38,8 @@ class _MatchScorecardScreenState extends State<MatchScorecardScreen>
   late final ScrollController _scrollController2;
 
   Future<void> _fetchTeams() async {
-    // Need to get match first to get team IDs
-    final match = await _dataService.getMatchById(widget.matchId);
+    // Prefer backend cached match read before fetching team docs
+    final match = await _dataService.getMatchByIdCached(widget.matchId);
     if (match != null) {
       final team1 = await _dataService.getTeamById(match.team1Id);
       final team2 = await _dataService.getTeamById(match.team2Id);
@@ -71,7 +71,7 @@ class _MatchScorecardScreenState extends State<MatchScorecardScreen>
   @override
   Widget build(BuildContext context) {
     return StreamBuilder<MatchModel?>(
-      stream: _dataService.streamMatch(widget.matchId),
+      stream: _dataService.streamMatchForViewer(widget.matchId),
       builder: (context, snapshot) {
         if (!snapshot.hasData) {
           return Scaffold(

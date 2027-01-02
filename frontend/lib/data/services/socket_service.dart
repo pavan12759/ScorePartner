@@ -20,11 +20,13 @@ class SocketService {
   // Stream controllers for different events
   final _matchUpdateController = StreamController<MatchModel>.broadcast();
   final _ballEventController = StreamController<BallEvent>.broadcast();
+  final _viewerCountController = StreamController<Map<String, dynamic>>.broadcast();
   final _connectionStatusController = StreamController<bool>.broadcast();
   
   // Getters for streams
   Stream<MatchModel> get matchUpdates => _matchUpdateController.stream;
   Stream<BallEvent> get ballEvents => _ballEventController.stream;
+  Stream<Map<String, dynamic>> get viewerCountUpdates => _viewerCountController.stream;
   Stream<bool> get connectionStatus => _connectionStatusController.stream;
   bool get isConnected => _isConnected;
   
@@ -142,17 +144,34 @@ class SocketService {
         print('Error parsing innings change: $e');
       }
     });
+
+    // Listen for real-time viewer count updates
+    _socket!.on('viewer-count', (data) {
+      try {
+        if (data is Map) {
+          _viewerCountController.add(Map<String, dynamic>.from(data));
+        }
+      } catch (e) {
+        print('Error parsing viewer count: $e');
+      }
+    });
   }
   
   /// Join a match room to receive live updates
   void joinMatch(String matchId) {
-    if (_socket == null || !_isConnected) {
-      print('⚠️ Socket not connected, cannot join match');
-      _currentMatchId = matchId; // Store for later when connected
+    if (_socket == null) {
+      _currentMatchId = matchId;
+      connect();
       return;
     }
-    
-    // Leave previous match if any
+    if (!_isConnected) {
+      print('⚠️ Socket not connected yet, queueing room join for $matchId');
+      _currentMatchId = matchId;
+      return;
+    }
+    if (_currentMatchId == matchId) {
+      return;
+    }
     if (_currentMatchId != null && _currentMatchId != matchId) {
       leaveMatch(_currentMatchId!);
     }
@@ -187,6 +206,12 @@ class SocketService {
     });
   }
   
+  /// Emit match sync request so server refreshes cache & notifies watchers
+  void emitMatchSync(String matchId) {
+    if (_socket == null || !_isConnected || matchId.isEmpty) return;
+    _socket!.emit('sync-match', {'matchId': matchId});
+  }
+
   /// Emit innings change
   void emitInningsChange(String matchId, int newInnings, int target) {
     if (_socket == null || !_isConnected) return;

@@ -26,11 +26,39 @@ const registerLimiter = rateLimit({
 
 const otpLimiter = rateLimit({
     windowMs: 10 * 60 * 1000, // 10 minutes
-    max: 10, // Max 10 OTP requests per 10 minutes per IP
+    max: 15, // Allow multiple people on shared mobile CGNAT/WiFi while per-phone limiter protects each number
     message: { error: 'Too many OTP attempts, please try again after a few minutes' },
     standardHeaders: true,
     legacyHeaders: false,
 });
+
+// Bounded per-phone OTP throttle (max 5 sends per phone per 10 min)
+const phoneOtpTracker = new Map();
+function checkPerPhoneOtpLimit(phoneNumber, limit = 5, windowMs = 10 * 60 * 1000) {
+    const key = formatPhoneE164(phoneNumber) || String(phoneNumber || '').trim();
+    if (!key) return true;
+    const now = Date.now();
+    if (phoneOtpTracker.size >= 2000) {
+        for (const [k, entry] of phoneOtpTracker.entries()) {
+            if (!entry || now > entry.resetAt) phoneOtpTracker.delete(k);
+        }
+        while (phoneOtpTracker.size >= 5000) {
+            const oldest = phoneOtpTracker.keys().next().value;
+            if (oldest === undefined) break;
+            phoneOtpTracker.delete(oldest);
+        }
+    }
+    const existing = phoneOtpTracker.get(key);
+    if (!existing || now > existing.resetAt) {
+        phoneOtpTracker.set(key, { count: 1, resetAt: now + windowMs });
+        return true;
+    }
+    if (existing.count >= limit) {
+        return false;
+    }
+    existing.count += 1;
+    return true;
+}
 
 const router = express.Router();
 
@@ -468,6 +496,9 @@ router.post('/otp/send', otpLimiter, async (req, res) => {
         if (!phoneNumber) {
             return res.status(400).json({ error: 'Please provide a valid phone number' });
         }
+        if (!checkPerPhoneOtpLimit(phoneNumber)) {
+            return res.status(429).json({ error: 'Too many OTP requests for this number. Please wait a few minutes.' });
+        }
 
         const result = await msg91Service.sendOtp(phoneNumber);
         res.json({
@@ -489,6 +520,9 @@ router.post('/otp/resend', otpLimiter, async (req, res) => {
         const { phoneNumber, retryType } = req.body;
         if (!phoneNumber) {
             return res.status(400).json({ error: 'Please provide a valid phone number' });
+        }
+        if (!checkPerPhoneOtpLimit(phoneNumber)) {
+            return res.status(429).json({ error: 'Too many OTP resend requests for this number. Please wait a few minutes.' });
         }
 
         const result = await msg91Service.resendOtp(phoneNumber, retryType || 'text');

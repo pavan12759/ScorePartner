@@ -1,7 +1,10 @@
 const express = require('express');
+const NodeCache = require('node-cache');
 const router = express.Router();
 const { db } = require('../config/firebase');
 const { _helpers: { sanitizePublicUser } } = require('./users');
+
+const leaderboardCache = new NodeCache({ stdTTL: 45, checkperiod: 60, maxKeys: 250 });
 
 const MIN_QUALIFIED_BALLS = 12;
 
@@ -301,6 +304,12 @@ router.get('/', async (req, res) => {
       : 'global';
     const region = (req.query.region || '').toString().trim();
 
+    const cacheKey = `${type}|${scope}|${locKey(region)}|${safeLimit}`;
+    const cached = leaderboardCache.get(cacheKey);
+    if (cached) {
+      return res.json(cached);
+    }
+
     const perQueryLimit = Math.max(safeLimit * 3, 100);
     const orderFields = [
       'tennisBallStats.runs',
@@ -333,6 +342,7 @@ router.get('/', async (req, res) => {
     }
 
     const leaderboard = rankLeaderboardUsers([...byUid.values()], type, safeLimit, { scope, region });
+    leaderboardCache.set(cacheKey, leaderboard);
     res.json(leaderboard);
   } catch (error) {
     console.error('Error fetching leaderboard:', error);
@@ -344,6 +354,7 @@ router._helpers = {
   combinePlayerStats,
   rankLeaderboardUsers,
   resolveLocationHierarchy,
+  leaderboardCache,
 };
 
 module.exports = router;

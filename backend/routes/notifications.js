@@ -4,6 +4,55 @@ const { db, messaging } = require('../config/firebase');
 const { auth } = require('../middleware/auth');
 const { rateLimit, ipKeyGenerator } = require('express-rate-limit');
 
+const FCM_MULTICAST_BATCH_SIZE = 500;
+const MAX_MATCH_START_PLAYERS = 60;
+const MAX_MATCH_START_TOKENS = 25000;
+
+function chunkArray(items, size) {
+    const chunks = [];
+    for (let i = 0; i < items.length; i += size) {
+        chunks.push(items.slice(i, i + size));
+    }
+    return chunks;
+}
+
+async function sendMulticastInChunks(tokens, { title, body, data }, messagingClient = messaging) {
+    const uniqueTokens = Array.from(
+        new Set(
+            (Array.isArray(tokens) ? tokens : []).filter(
+                (t) => typeof t === 'string' && t.trim().length > 0
+            )
+        )
+    );
+    if (uniqueTokens.length === 0) {
+        return { successCount: 0, failureCount: 0, responses: [] };
+    }
+
+    const tokenChunks = chunkArray(uniqueTokens, FCM_MULTICAST_BATCH_SIZE);
+    let successCount = 0;
+    let failureCount = 0;
+    const responses = [];
+
+    for (const group of chunkArray(tokenChunks, 5)) {
+        const results = await Promise.all(
+            group.map((chunk) =>
+                messagingClient.sendEachForMulticast(
+                    buildMulticastPayload({ title, body, data, tokens: chunk })
+                )
+            )
+        );
+        for (const res of results) {
+            successCount += res.successCount || 0;
+            failureCount += res.failureCount || 0;
+            if (Array.isArray(res.responses)) {
+                responses.push(...res.responses);
+            }
+        }
+    }
+
+    return { successCount, failureCount, responses };
+}
+
 // Key rate limiter by authenticated user ID (with IPv6-safe IP fallback)
 const notificationLimiter = rateLimit({
     windowMs: 60 * 1000,
@@ -77,28 +126,20 @@ router.post('/send', auth, notificationLimiter, async (req, res) => {
 
         const uniqueTokens = Array.from(
             new Set(tokens.filter((t) => typeof t === 'string' && t.trim().length > 0))
-        ).slice(0, 200);
+        ).slice(0, 500);
         if (uniqueTokens.length === 0) {
             return res.status(400).json({ error: 'No valid FCM tokens provided' });
         }
 
-        const payload = buildMulticastPayload({
+        const response = await sendMulticastInChunks(uniqueTokens, {
             title,
             body,
             data,
-            tokens: uniqueTokens,
         });
-
-        const response = await messaging.sendEachForMulticast(payload);
 
         console.log(`Successfully sent ${response.successCount} messages`);
         if (response.failureCount > 0) {
             console.log(`Failed to send ${response.failureCount} messages`);
-            response.responses.forEach((resp, idx) => {
-                if (!resp.success) {
-                    console.error(`Token [${uniqueTokens[idx]}] failed:`, resp.error);
-                }
-            });
         }
 
         res.status(200).json({
@@ -132,44 +173,62 @@ router.post('/match-start', auth, notificationLimiter, async (req, res) => {
             return res.status(403).json({ error: 'Not authorized to send notifications for this match' });
         }
 
-        const tokens = new Set(); // Use Set to avoid duplicate notifications to same device
+        const uniquePlayerIds = Array.from(
+            new Set(
+                playerIds
+                    .filter((id) => typeof id === 'string' && id.trim().length > 0)
+                    .map((id) => id.trim())
+            )
+        ).slice(0, MAX_MATCH_START_PLAYERS);
 
-        // For each player, find their followers
-        for (const playerId of playerIds) {
-            // 1. Get follower IDs for this player
-            const followersSnapshot = await db.collection('users').doc(playerId).collection('followers').get();
-            const followerIds = followersSnapshot.docs.map(doc => doc.id);
-
-            // 2. For each follower, get their FCM tokens
-            for (const followerId of followerIds) {
-                const tokenSnapshot = await db.collection('users').doc(followerId).collection('fcmTokens').get();
-                tokenSnapshot.docs.forEach(doc => {
-                    if (doc.data().token) {
-                        tokens.add(doc.data().token);
-                    }
-                });
+        // Fetch followers in parallel batches and deduplicate follower IDs globally across the match
+        const followerIds = new Set();
+        for (const playerBatch of chunkArray(uniquePlayerIds, 10)) {
+            const snaps = await Promise.all(
+                playerBatch.map((playerId) =>
+                    db.collection('users').doc(playerId).collection('followers').get()
+                )
+            );
+            for (const snap of snaps) {
+                for (const doc of snap.docs) {
+                    followerIds.add(doc.id);
+                }
             }
         }
 
-        // Convert Set to Array
-        const tokensArray = Array.from(tokens);
+        // Fetch each unique follower's FCM tokens once in parallel batches
+        const tokens = new Set();
+        for (const followerBatch of chunkArray(Array.from(followerIds), 25)) {
+            if (tokens.size >= MAX_MATCH_START_TOKENS) break;
+            const tokenSnaps = await Promise.all(
+                followerBatch.map((followerId) =>
+                    db.collection('users').doc(followerId).collection('fcmTokens').get()
+                )
+            );
+            for (const snap of tokenSnaps) {
+                for (const doc of snap.docs) {
+                    const token = doc.data()?.token;
+                    if (typeof token === 'string' && token.trim().length > 0) {
+                        tokens.add(token.trim());
+                    }
+                }
+            }
+        }
+
+        const tokensArray = Array.from(tokens).slice(0, MAX_MATCH_START_TOKENS);
 
         if (tokensArray.length === 0) {
             return res.status(200).json({ message: 'No followers to notify or no FCM tokens found', successCount: 0 });
         }
 
-        // Send the push notification
-        const payload = buildMulticastPayload({
+        const response = await sendMulticastInChunks(tokensArray, {
             title: 'Match Started! 🏏',
-            body: `A player you follow is playing now: ${team1Name} vs ${team2Name}`,
+            body: `A player you follow is playing now: ${team1Name || 'Team 1'} vs ${team2Name || 'Team 2'}`,
             data: {
                 type: 'matchStart',
                 matchId: matchId,
             },
-            tokens: tokensArray,
         });
-
-        const response = await messaging.sendEachForMulticast(payload);
 
         console.log(`Match start notifications sent. Success: ${response.successCount}, Failed: ${response.failureCount}`);
 
@@ -185,6 +244,6 @@ router.post('/match-start', auth, notificationLimiter, async (req, res) => {
     }
 });
 
-router._helpers = { authorizeNotificationRequest, isMatchAuthorized };
+router._helpers = { authorizeNotificationRequest, isMatchAuthorized, sendMulticastInChunks };
 
 module.exports = router;

@@ -781,8 +781,17 @@ class ScoringProvider extends ChangeNotifier {
       
     } catch (e) {
       _errorMessage = e.toString();
-      // Re-align stacks if scoring failed before the ball event was pushed.
+      // Re-align stacks if scoring failed after pushing state/ball.
+      while (_undoStack.length > _undoStateStack.length) {
+        _undoStack.removeLast();
+      }
       while (_undoStateStack.length > _undoStack.length) {
+        _undoStateStack.removeLast();
+      }
+      if (_undoStack.isNotEmpty &&
+          _undoStateStack.length == _undoStack.length &&
+          e.toString().contains('Failed to save match update')) {
+        _undoStack.removeLast();
         _undoStateStack.removeLast();
       }
     } finally {
@@ -1038,7 +1047,7 @@ class ScoringProvider extends ChangeNotifier {
         },
       };
 
-      await _dataService.updateMatch(match.id, updateData);
+      await _updateMatch(match.id, updateData);
 
       // Process stats
       final finalMatch = syncedMatch.copyWith(
@@ -1301,7 +1310,7 @@ class ScoringProvider extends ChangeNotifier {
       };
 
       // Push to Firebase
-      await _dataService.updateMatch(match.id, updateData);
+      await _updateMatch(match.id, updateData);
       
       // Re-process stats on backend if match is already completed
       if (recalculatedMatch.status == 'completed') {
@@ -1370,7 +1379,7 @@ class ScoringProvider extends ChangeNotifier {
         },
       };
 
-      await _dataService.updateMatch(match.id, updateData);
+      await _updateMatch(match.id, updateData);
       if (recalculatedMatch.status == 'completed') {
         await _statsService.processMatchCompletion(recalculatedMatch, recalculate: true);
         if (recalculatedMatch.tournamentId != null &&
@@ -1485,7 +1494,7 @@ class ScoringProvider extends ChangeNotifier {
           updateData['target'] = targetRuns;
         }
 
-        await _dataService.updateMatch(match.id, updateData);
+        await _updateMatch(match.id, updateData);
         final teamName = newBattingTeam == 'team1' ? match.team1Name : match.team2Name;
         _commentaryService.speakEvent('Innings change. $teamName to bat.', 0);
       } else {
@@ -2095,12 +2104,16 @@ class ScoringProvider extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> _updateMatch(String matchId, Map<String, dynamic> data) {
+  Future<void> _updateMatch(String matchId, Map<String, dynamic> data) async {
     final override = _updateMatchOverride;
     if (override != null) {
-      return override(matchId, data);
+      await override(matchId, data);
+      return;
     }
-    return _dataService.updateMatch(matchId, data);
+    final ok = await _dataService.updateMatch(matchId, data);
+    if (!ok) {
+      throw Exception('Failed to save match update');
+    }
   }
 
   String _resolveActiveBatterId(
@@ -2465,7 +2478,8 @@ class ScoringProvider extends ChangeNotifier {
 
   @override
   void dispose() {
-    _socketService.dispose();
+    // Do not dispose SocketService here because it is an app-wide singleton
+    // shared with MatchDetailScreen and ViewerService.
     super.dispose();
   }
 }

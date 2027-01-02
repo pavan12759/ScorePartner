@@ -34,8 +34,37 @@ class Msg91Service {
     this.templateId = process.env.MSG91_TEMPLATE_ID;
     this.otpLength = parseInt(process.env.MSG91_OTP_LENGTH || '6', 10);
     this.otpExpiry = parseInt(process.env.MSG91_OTP_EXPIRY || '10', 10); // in minutes
-    // Cache to hold reqId mapped to phone number for Widget API flow
+    // Cache to hold reqId mapped to phone number (bounded with 15 min TTL)
     this.pendingWidgetRequests = new Map();
+  }
+
+  _storePendingWidgetReqId(mobile, reqId) {
+    if (!mobile || !reqId) return;
+    const now = Date.now();
+    const ttlMs = 15 * 60 * 1000;
+    if (this.pendingWidgetRequests.size >= 1000) {
+      for (const [key, entry] of this.pendingWidgetRequests.entries()) {
+        if (!entry || now - entry.createdAt > ttlMs) {
+          this.pendingWidgetRequests.delete(key);
+        }
+      }
+      while (this.pendingWidgetRequests.size >= 5000) {
+        const oldestKey = this.pendingWidgetRequests.keys().next().value;
+        if (oldestKey === undefined) break;
+        this.pendingWidgetRequests.delete(oldestKey);
+      }
+    }
+    this.pendingWidgetRequests.set(mobile, { reqId, createdAt: now });
+  }
+
+  _consumePendingWidgetReqId(mobile) {
+    const entry = this.pendingWidgetRequests.get(mobile);
+    if (!entry) return undefined;
+    if (Date.now() - entry.createdAt > 15 * 60 * 1000) {
+      this.pendingWidgetRequests.delete(mobile);
+      return undefined;
+    }
+    return typeof entry === 'string' ? entry : entry.reqId;
   }
 
   /**
@@ -142,7 +171,7 @@ class Msg91Service {
         // Widget API returns reqId in data.message
         const reqId = typeof data.message === 'string' ? data.message : data.reqId || '';
         if (reqId) {
-          this.pendingWidgetRequests.set(mobile, reqId);
+          this._storePendingWidgetReqId(mobile, reqId);
         }
 
         console.log(`✅ [MSG91 Widget] OTP sent successfully to ${mobile} (ReqId: ${reqId})`);
@@ -221,7 +250,7 @@ class Msg91Service {
 
       // ── Method B: MSG91 Widget Verify API ──
       if (widgetId) {
-        const reqId = customReqId || this.pendingWidgetRequests.get(mobile);
+        const reqId = customReqId || this._consumePendingWidgetReqId(mobile);
         const url = 'https://api.msg91.com/api/v5/widget/verifyOtp';
 
         const payload = {
@@ -321,7 +350,7 @@ class Msg91Service {
 
       // ── Method B: MSG91 Widget Retry API ──
       if (widgetId) {
-        const reqId = this.pendingWidgetRequests.get(mobile);
+        const reqId = this._consumePendingWidgetReqId(mobile);
         const url = 'https://api.msg91.com/api/v5/widget/retryOtp';
 
         const response = await fetch(url, {

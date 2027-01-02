@@ -58,6 +58,7 @@ class _TournamentDetailsScreenState extends State<TournamentDetailsScreen>
     with SingleTickerProviderStateMixin {
   late TabController _tabController;
   Map<String, TeamModel> _teamsMap = {};
+  final Map<String, Future<MatchModel?>> _fixtureMatchFutures = {};
   bool _isLoadingTeams = true;
   late TournamentModel _tournament;
   
@@ -113,6 +114,7 @@ class _TournamentDetailsScreenState extends State<TournamentDetailsScreen>
     final updatedTournament = await FirebaseDataService.instance.getTournamentById(widget.tournament.id);
     if (updatedTournament != null && mounted) {
       setState(() {
+        _fixtureMatchFutures.clear();
         _tournament = updatedTournament;
       });
     }
@@ -2815,8 +2817,21 @@ ${AppConstants.tournamentUrl(t.id)}
     }
 
     if (fixture.matchId != null && fixture.matchId!.isNotEmpty) {
+      final status = fixture.status.toLowerCase();
+      if (status == 'completed' || status == 'finished') {
+        final cachedFuture = _fixtureMatchFutures.putIfAbsent(
+          fixture.matchId!,
+          () => FirebaseDataService.instance.getMatchByIdCached(fixture.matchId!),
+        );
+        return FutureBuilder<MatchModel?>(
+          future: cachedFuture,
+          builder: (context, snapshot) {
+            return _buildFixtureCardContent(fixture, match: snapshot.data);
+          },
+        );
+      }
       return StreamBuilder<MatchModel?>(
-        stream: FirebaseDataService.instance.streamMatch(fixture.matchId!),
+        stream: FirebaseDataService.instance.streamMatchForViewer(fixture.matchId!),
         builder: (context, snapshot) {
           return _buildFixtureCardContent(fixture, match: snapshot.data);
         },

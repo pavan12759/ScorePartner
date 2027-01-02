@@ -1,170 +1,96 @@
 import 'dart:async';
-import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart';
+import 'api_service.dart';
+import 'socket_service.dart';
 
-/// Real-time viewer tracking for live matches.
+/// Real-time viewer tracking backed by Socket.IO rooms + backend REST stats.
 ///
-/// Firestore schema:
-/// - `matches/{matchId}/viewers/{userId}` — one doc per live viewer
-/// - `matches/{matchId}.viewerStats` — aggregate counters:
-///   - `liveViewers` (int) — current count
-///   - `totalViews` (int) — cumulative unique views
-///   - `peakViewers` (int) — highest concurrent
+/// Uses zero Firestore reads and zero Firestore writes so large crowds (1,000–50,000
+/// fans) watching a match together never exhaust Firebase Spark quotas or cause
+/// document write contention.
 class ViewerService {
   static ViewerService? _instance;
   static ViewerService get instance => _instance ??= ViewerService._();
   ViewerService._();
 
-  final FirebaseFirestore _db = FirebaseFirestore.instance;
+  final SocketService _socketService = SocketService();
 
   // ── Stream viewer stats ──────────────────────────────────────────
 
-  /// Returns a stream of viewer stats for [matchId].
-  /// Emits `{liveViewers, totalViews, peakViewers}` or zeros.
+  /// Returns a stream of viewer stats (`{liveViewers, totalViews, peakViewers}`)
+  /// for [matchId] from Socket.IO live room counts and backend memory stats.
   Stream<Map<String, int>> streamViewerStats(String matchId) {
-    return _db.collection('matches').doc(matchId).snapshots().map((doc) {
-      if (!doc.exists) return {'liveViewers': 0, 'totalViews': 0, 'peakViewers': 0};
-      final data = doc.data();
-      if (data == null) return {'liveViewers': 0, 'totalViews': 0, 'peakViewers': 0};
-      return {
-        'liveViewers': (data['liveViewers'] as num? ?? 0).toInt(),
-        'totalViews': (data['totalViews'] as num? ?? 0).toInt(),
-        'peakViewers': (data['peakViewers'] as num? ?? 0).toInt(),
-      };
-    });
+    final controller = StreamController<Map<String, int>>();
+    StreamSubscription<Map<String, dynamic>>? sub;
+
+    Future<void> loadInitial() async {
+      try {
+        final res = await ApiService.instance
+            .getMatchViewers(matchId)
+            .timeout(const Duration(seconds: 6));
+        if (!controller.isClosed) {
+          controller.add({
+            'liveViewers': (res['liveViewers'] as num? ?? 0).toInt(),
+            'totalViews': (res['totalViews'] as num? ?? 0).toInt(),
+            'peakViewers': (res['peakViewers'] as num? ?? 0).toInt(),
+          });
+        }
+      } catch (e) {
+        debugPrint('⚠️ Initial viewer stats unavailable: $e');
+        if (!controller.isClosed) {
+          controller.add({'liveViewers': 0, 'totalViews': 0, 'peakViewers': 0});
+        }
+      }
+    }
+
+    controller.onListen = () {
+      _socketService.joinMatch(matchId);
+      sub = _socketService.viewerCountUpdates.listen((event) {
+        if (controller.isClosed) return;
+        if (event['matchId']?.toString() != matchId) return;
+        controller.add({
+          'liveViewers': (event['liveViewers'] as num? ?? 0).toInt(),
+          'totalViews': (event['totalViews'] as num? ?? 0).toInt(),
+          'peakViewers': (event['peakViewers'] as num? ?? 0).toInt(),
+        });
+      });
+      loadInitial();
+    };
+
+    controller.onCancel = () {
+      sub?.cancel();
+      sub = null;
+    };
+
+    return controller.stream;
   }
 
   // ── Join / Leave ─────────────────────────────────────────────────
 
-  /// Call when user opens the match detail screen.
-  /// Creates a viewer doc and increments counters atomically.
+  /// Join the Socket.IO room for [matchId] when opening match details.
   Future<void> joinMatch(String matchId) async {
-    final uid = FirebaseAuth.instance.currentUser?.uid;
-    if (uid == null) return; // anonymous users don't track
-
-    final matchRef = _db.collection('matches').doc(matchId);
-    final viewerRef = matchRef.collection('viewers').doc(uid);
-
     try {
-      // Check if viewer doc already exists (re-joining after tab switch)
-      final existing = await viewerRef.get();
-      if (existing.exists) {
-        // Just touch the timestamp
-        await viewerRef.update({'lastSeen': FieldValue.serverTimestamp()});
-        return;
-      }
-
-      // Atomic batch: create viewer doc + update counters
-      final matchSnap = await matchRef.get();
-      final data = matchSnap.data() ?? {};
-
-      final currentLive = (data['liveViewers'] as num? ?? 0).toInt();
-      final currentPeak = (data['peakViewers'] as num? ?? 0).toInt();
-      final newLive = currentLive + 1;
-      final newPeak = newLive > currentPeak ? newLive : currentPeak;
-
-      final batch = _db.batch();
-      batch.set(viewerRef, {
-        'joinedAt': FieldValue.serverTimestamp(),
-        'lastSeen': FieldValue.serverTimestamp(),
-      });
-
-      batch.update(matchRef, {
-        'liveViewers': FieldValue.increment(1),
-        'peakViewers': newPeak,
-        'totalViews': FieldValue.increment(1),
-        'updatedAt': FieldValue.serverTimestamp(),
-      });
-
-      await batch.commit();
-
-      debugPrint('👁️ Viewer joined match $matchId');
-    } on MissingPluginException {
-      // Ignored: happens during hot reload or platform detach
+      _socketService.joinMatch(matchId);
     } catch (e) {
-      debugPrint('❌ Error joining match viewers: $e');
+      debugPrint('⚠️ Error joining match socket room: $e');
     }
   }
 
-  /// Call when user leaves the match detail screen (dispose / pop).
+  /// Leave the Socket.IO room for [matchId] when closing match details.
   Future<void> leaveMatch(String matchId) async {
-    final uid = FirebaseAuth.instance.currentUser?.uid;
-    if (uid == null) return;
-
-    final matchRef = _db.collection('matches').doc(matchId);
-    final viewerRef = matchRef.collection('viewers').doc(uid);
-
     try {
-      final existing = await viewerRef.get();
-      if (!existing.exists) return;
-
-      final matchSnap = await matchRef.get();
-      final data = matchSnap.data() ?? {};
-      final currentLive = (data['liveViewers'] as num? ?? 0).toInt();
-
-      final batch = _db.batch();
-      batch.delete(viewerRef);
-
-      if (currentLive > 0) {
-        batch.update(matchRef, {
-          'liveViewers': FieldValue.increment(-1),
-          'updatedAt': FieldValue.serverTimestamp(),
-        });
-      }
-
-      await batch.commit();
-
-      debugPrint('👁️ Viewer left match $matchId');
-    } on MissingPluginException {
-      // Ignored: happens during hot reload or platform detach
+      _socketService.leaveMatch(matchId);
     } catch (e) {
-      debugPrint('❌ Error leaving match viewers: $e');
+      debugPrint('⚠️ Error leaving match socket room: $e');
     }
   }
 
-  // ── Cleanup stale viewers ────────────────────────────────────────
+  // ── Cleanup stale viewers (no-op for in-memory Socket.IO tracking) ──
 
-  /// Remove viewers whose lastSeen is older than [threshold].
-  /// Call periodically or on match start.
-  Future<void> cleanupStaleViewers(String matchId, {Duration threshold = const Duration(minutes: 5)}) async {
-    try {
-      final cutoff = DateTime.now().subtract(threshold);
-      final staleSnap = await _db
-          .collection('matches')
-          .doc(matchId)
-          .collection('viewers')
-          .where('lastSeen', isLessThan: Timestamp.fromDate(cutoff))
-          .get();
-
-      if (staleSnap.docs.isEmpty) return;
-
-      final batch = _db.batch();
-      for (final doc in staleSnap.docs) {
-        batch.delete(doc.reference);
-      }
-
-      // Also fix liveViewers count
-      final matchRef = _db.collection('matches').doc(matchId);
-      final matchSnap = await matchRef.get();
-      if (matchSnap.exists) {
-        final correctCount = (await _db
-            .collection('matches')
-            .doc(matchId)
-            .collection('viewers')
-            .count()
-            .get()).count ?? 0;
-        batch.update(matchRef, {
-          'liveViewers': correctCount,
-          'updatedAt': FieldValue.serverTimestamp(),
-        });
-      }
-
-      await batch.commit();
-      debugPrint('🧹 Cleaned up ${staleSnap.docs.length} stale viewers for match $matchId');
-    } catch (e) {
-      debugPrint('❌ Error cleaning up stale viewers: $e');
-    }
+  Future<void> cleanupStaleViewers(
+    String matchId, {
+    Duration threshold = const Duration(minutes: 5),
+  }) async {
+    // Socket.IO disconnects automatically remove viewers from room state.
   }
 }

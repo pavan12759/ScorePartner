@@ -1,4 +1,3 @@
-import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -242,17 +241,23 @@ class _MatchHighlightsGeneratorScreenState extends State<MatchHighlightsGenerato
 
       for (final milestone in _milestones) {
         final desc = _customDescriptions[milestone.key] ?? milestone.description;
-        
-        String? base64Photo;
-        if (kIsWeb && _selectedImageBytes.containsKey(milestone.key)) {
-           base64Photo = 'data:image/png;base64,' + base64Encode(_selectedImageBytes[milestone.key]!);
-        } else if (!kIsWeb && _selectedImages.containsKey(milestone.key)) {
-           final bytes = await _selectedImages[milestone.key]!.readAsBytes();
-           base64Photo = 'data:image/png;base64,' + base64Encode(bytes);
-        }
-
         final highlightId = const Uuid().v4();
-        final dataUrl = base64Photo ?? '';
+
+        String dataUrl = '';
+        if (kIsWeb && _selectedImageBytes.containsKey(milestone.key)) {
+          dataUrl = await _dataService.uploadMatchHighlightImageBytes(
+            _match!.id,
+            highlightId,
+            _selectedImageBytes[milestone.key]!,
+          );
+        } else if (!kIsWeb && _selectedImages.containsKey(milestone.key)) {
+          final bytes = await _selectedImages[milestone.key]!.readAsBytes();
+          dataUrl = await _dataService.uploadMatchHighlightImageBytes(
+            _match!.id,
+            highlightId,
+            bytes,
+          );
+        }
 
         final newHighlight = MatchHighlight(
           id: highlightId,

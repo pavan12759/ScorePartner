@@ -94,6 +94,32 @@ class TeamModel {
     );
   }
 
+  static bool _isTemporaryMemberId(String id) =>
+      id.isEmpty ||
+      id.startsWith('p_') ||
+      id.startsWith('temp_') ||
+      id.startsWith('manual_') ||
+      id.startsWith('player_');
+
+  List<String> buildMemberIds() {
+    final ids = <String>{};
+    void addId(String id) {
+      final trimmed = id.trim();
+      if (!_isTemporaryMemberId(trimmed)) ids.add(trimmed);
+    }
+
+    addId(createdBy);
+    addId(captainId);
+    addId(viceCaptainId);
+    for (final id in adminIds) {
+      addId(id);
+    }
+    for (final p in players) {
+      addId(p.userId);
+    }
+    return ids.toList();
+  }
+
   Map<String, dynamic> toMap() {
     return {
       'id': id,
@@ -108,6 +134,7 @@ class TeamModel {
 
       'logoUrl': logoUrl,
       'players': players.map((p) => p.toMap()).toList(),
+      'memberIds': buildMemberIds(),
       'createdAt': createdAt,
       'matchesPlayed': matchesPlayed,
       'matchesWon': matchesWon,

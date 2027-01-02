@@ -962,7 +962,20 @@ async function rollbackMatchStats(matchId, matchData) {
   return Array.from(new Set(rolledBackPlayerIds));
 }
 
+const recalcLocks = new Map();
+
 async function recalculateStatsForUser(uid) {
+  if (recalcLocks.has(uid)) {
+    return recalcLocks.get(uid);
+  }
+  const job = _runRecalculateStatsForUser(uid).finally(() => {
+    recalcLocks.delete(uid);
+  });
+  recalcLocks.set(uid, job);
+  return job;
+}
+
+async function _runRecalculateStatsForUser(uid) {
   const userRef = db.collection('users').doc(uid);
   const userSnap = await userRef.get();
   if (!userSnap.exists) {
@@ -983,9 +996,14 @@ async function recalculateStatsForUser(uid) {
     lastActiveAt: new Date(),
   });
 
-  const processedSnap = await userRef.collection('processed_matches').get();
-  for (const doc of processedSnap.docs) {
-    await doc.ref.delete();
+  while (true) {
+    const processedSnap = await userRef.collection('processed_matches').limit(400).get();
+    if (processedSnap.empty) break;
+    const deleteBatch = db.batch();
+    for (const doc of processedSnap.docs) {
+      deleteBatch.delete(doc.ref);
+    }
+    await deleteBatch.commit();
   }
 
   const completedSnap = await db.collection('matches').where('status', '==', 'completed').get();

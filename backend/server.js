@@ -49,8 +49,11 @@ function createOriginValidator(envValue) {
   };
 }
 
-// Initialize Socket.io
+// Initialize Socket.io with bounded buffer and tuned heartbeats for mobile networks
 const io = new Server(server, {
+  pingTimeout: 20000,
+  pingInterval: 25000,
+  maxHttpBufferSize: 1e6,
   cors: {
     origin: createOriginValidator(process.env.SOCKET_CORS_ORIGINS),
     methods: ['GET', 'POST', 'PUT', 'DELETE']
@@ -59,7 +62,7 @@ const io = new Server(server, {
 
 // Middleware
 const helmet = require('helmet');
-const rateLimit = require('express-rate-limit');
+const { rateLimit, ipKeyGenerator } = require('express-rate-limit');
 app.use(helmet({
   crossOriginResourcePolicy: { policy: 'cross-origin' },
   crossOriginOpenerPolicy: false,
@@ -71,13 +74,55 @@ app.use(cors({
   credentials: true
 }));
 
-// Rate limiting (tuned for shared stadium WiFi / mobile carrier CGNAT)
-app.use(rateLimit({ windowMs: 15 * 60 * 1000, max: 600 })); // Global: 600 req/15min per IP
+// Rate limiting:
+// - Public cached read routes get a CGNAT/stadium-WiFi-safe ceiling (thousands of village fans sharing few carrier IPs).
+// - Mutating / search / non-cached routes retain a tighter per-IP budget.
+function isPublicCachedReadRequest(req) {
+  if (req.method !== 'GET') return false;
+  const p = (req.path || '').replace(/\/+$/, '');
+  if (p === '/api/health' || p === '/api/leaderboard') return true;
+  if (p === '/api/matches/live' || p === '/api/matches/past') return true;
+  if (/^\/api\/matches\/[^/]+(\/viewers)?$/.test(p)) {
+    return p !== '/api/matches/upcoming';
+  }
+  return false;
+}
+
+const publicReadLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 30000,
+  skip: (req) => !isPublicCachedReadRequest(req),
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
+const generalApiLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 1500,
+  skip: (req) => isPublicCachedReadRequest(req),
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
+app.use(publicReadLimiter);
+app.use(generalApiLimiter);
 
 // Stricter limits on sensitive endpoints
-const strictLimiter = rateLimit({ windowMs: 60 * 1000, max: 30 });
-app.use('/api/auth', strictLimiter);
-app.use('/api/matches/:id/ball', strictLimiter);
+const authLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 60,
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+const ballScoringLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 90,
+  keyGenerator: (req) => req.user?.uid || ipKeyGenerator(req.ip || ''),
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+app.use('/api/auth', authLimiter);
+app.use('/api/matches/:id/ball', ballScoringLimiter);
 
 
 // Limit request size to 1MB to prevent payload attacks
@@ -89,14 +134,59 @@ app.set('io', io);
 app.set('db', db);
 
 // Routes
+const matchesRouter = require('./routes/matches');
+const matchCacheHelpers = matchesRouter._helpers;
 app.use('/api/auth', require('./routes/auth'));
 app.use('/api/users', require('./routes/users'));
-app.use('/api/matches', require('./routes/matches'));
+app.use('/api/matches', matchesRouter);
 app.use('/api/teams', require('./routes/teams'));
 app.use('/api/tournaments', require('./routes/tournaments'));
 app.use('/api/leaderboard', require('./routes/leaderboard'));
 app.use('/api/notifications', require('./routes/notifications'));
 app.use('/api/ai', require('./routes/ai'));
+
+// In-memory live viewer tracking backed by Socket.IO rooms (0 Firestore reads/writes)
+const viewerTracker = new Map();
+
+function getOrCreateViewerEntry(matchId) {
+  if (!viewerTracker.has(matchId)) {
+    if (viewerTracker.size >= 1000) {
+      const oldestKey = viewerTracker.keys().next().value;
+      if (oldestKey !== undefined) {
+        const old = viewerTracker.get(oldestKey);
+        if (old?.timer) clearTimeout(old.timer);
+        viewerTracker.delete(oldestKey);
+      }
+    }
+    viewerTracker.set(matchId, { totalViews: 0, peakViewers: 0, timer: null });
+  }
+  return viewerTracker.get(matchId);
+}
+
+function getMatchViewerStats(matchId) {
+  if (!matchId) return { liveViewers: 0, totalViews: 0, peakViewers: 0 };
+  const room = io.sockets.adapter.rooms.get(`match-${matchId}`);
+  const liveViewers = room ? room.size : 0;
+  const entry = viewerTracker.get(matchId);
+  const peakViewers = Math.max(entry?.peakViewers || 0, liveViewers);
+  const totalViews = Math.max(entry?.totalViews || 0, liveViewers);
+  return { liveViewers, totalViews, peakViewers };
+}
+
+function scheduleViewerBroadcast(matchId) {
+  if (!matchId) return;
+  const entry = getOrCreateViewerEntry(matchId);
+  const current = getMatchViewerStats(matchId);
+  entry.peakViewers = Math.max(entry.peakViewers, current.liveViewers);
+  if (entry.timer) return;
+  entry.timer = setTimeout(() => {
+    entry.timer = null;
+    const stats = getMatchViewerStats(matchId);
+    io.to(`match-${matchId}`).emit('viewer-count', { matchId, ...stats });
+  }, 1500);
+}
+
+app.set('getMatchViewerStats', getMatchViewerStats);
 
 // Health check
 app.get('/api/health', (req, res) => {
@@ -233,18 +323,32 @@ io.use(async (socket, next) => {
 // Socket.io connection handling (authenticated, or anonymous read-only)
 io.on('connection', (socket) => {
   console.log(`🔌 Client connected: ${socket.id} (user: ${socket.user ? socket.user.uid : 'anonymous'})`);
+  socket.joinedMatches = new Set();
+  socket.countedMatches = new Set();
 
   // Join a match room for live updates
   socket.on('join-match', (matchId) => {
     if (!matchId || typeof matchId !== 'string') return;
     socket.join(`match-${matchId}`);
-    console.log(`📺 Client ${socket.id} joined match-${matchId}`);
+    socket.joinedMatches.add(matchId);
+    const entry = getOrCreateViewerEntry(matchId);
+    if (!socket.countedMatches.has(matchId)) {
+      socket.countedMatches.add(matchId);
+      entry.totalViews += 1;
+    }
+    const stats = getMatchViewerStats(matchId);
+    entry.peakViewers = Math.max(entry.peakViewers, stats.liveViewers);
+    socket.emit('viewer-count', { matchId, ...stats });
+    scheduleViewerBroadcast(matchId);
+    console.log(`📺 Client ${socket.id} joined match-${matchId} (${stats.liveViewers} watching)`);
   });
 
   // Leave a match room
   socket.on('leave-match', (matchId) => {
     if (!matchId || typeof matchId !== 'string') return;
     socket.leave(`match-${matchId}`);
+    socket.joinedMatches.delete(matchId);
+    scheduleViewerBroadcast(matchId);
     console.log(`👋 Client ${socket.id} left match-${matchId}`);
   });
 
@@ -261,17 +365,45 @@ io.on('connection', (socket) => {
 
       console.log(`🏏 Ball scored in match-${matchId} by user ${socket.user.uid}`);
 
-      // Broadcast to all clients watching this match
+      matchCacheHelpers.invalidateMatchCaches(matchId);
+      const serializedMatch = matchCacheHelpers.serializeFirestoreValue({
+        id: matchId,
+        ...authMatch.matchData,
+      });
+      matchCacheHelpers.matchReadCache.set(`match_${matchId}`, serializedMatch, 8);
+
+      // Broadcast latest match snapshot to all clients watching this match
       io.to(`match-${matchId}`).emit('ball-event', {
         matchId,
         ballEvent,
-        match: { id: matchId, ...authMatch.matchData }
+        match: serializedMatch,
       });
 
       console.log(`✅ Ball event broadcasted to match-${matchId}`);
     } catch (error) {
       console.error('Error processing ball event:', error);
       socket.emit('error', { message: 'Failed to process ball event' });
+    }
+  });
+
+  // Handle generic match sync (undo, ball edits, strike swap, etc.)
+  socket.on('sync-match', async (data) => {
+    const { matchId } = data || {};
+    if (!matchId || typeof matchId !== 'string') return;
+
+    try {
+      const authMatch = await authorizeMatchSocket(socket, matchId, 'Not authorized to sync this match');
+      if (!authMatch) return;
+
+      matchCacheHelpers.invalidateMatchCaches(matchId);
+      const serializedMatch = matchCacheHelpers.serializeFirestoreValue({
+        id: matchId,
+        ...authMatch.matchData,
+      });
+      matchCacheHelpers.matchReadCache.set(`match_${matchId}`, serializedMatch, 8);
+      io.to(`match-${matchId}`).emit('match-update', serializedMatch);
+    } catch (error) {
+      console.error('Error syncing match:', error);
     }
   });
 
@@ -304,7 +436,12 @@ io.on('connection', (socket) => {
       });
 
       const updatedDoc = await matchRef.get();
-      const updatedMatch = { id: matchId, ...updatedDoc.data() };
+      matchCacheHelpers.invalidateMatchCaches(matchId);
+      const updatedMatch = matchCacheHelpers.serializeFirestoreValue({
+        id: matchId,
+        ...(updatedDoc.data() || {}),
+      });
+      matchCacheHelpers.matchReadCache.set(`match_${matchId}`, updatedMatch, 8);
 
       // Broadcast innings change
       io.to(`match-${matchId}`).emit('innings-change', updatedMatch);
@@ -336,7 +473,15 @@ io.on('connection', (socket) => {
       });
 
       const updatedDoc = await authMatch.matchRef.get();
-      const updatedMatch = { id: matchId, ...updatedDoc.data() };
+      matchCacheHelpers.invalidateMatchCaches(matchId);
+      try {
+        require('./routes/leaderboard')._helpers?.leaderboardCache?.flushAll();
+      } catch (_) {}
+      const updatedMatch = matchCacheHelpers.serializeFirestoreValue({
+        id: matchId,
+        ...(updatedDoc.data() || {}),
+      });
+      matchCacheHelpers.matchReadCache.set(`match_${matchId}`, updatedMatch, 15);
 
       // Broadcast match completion
       io.to(`match-${matchId}`).emit('match-completed', updatedMatch);
@@ -367,12 +512,27 @@ io.on('connection', (socket) => {
       await authMatch.matchRef.update(updates);
 
       const updatedDoc = await authMatch.matchRef.get();
-      const updatedMatch = { id: matchId, ...updatedDoc.data() };
+      matchCacheHelpers.invalidateMatchCaches(matchId);
+      const updatedMatch = matchCacheHelpers.serializeFirestoreValue({
+        id: matchId,
+        ...(updatedDoc.data() || {}),
+      });
+      matchCacheHelpers.matchReadCache.set(`match_${matchId}`, updatedMatch, 8);
 
       // Broadcast player update
       io.to(`match-${matchId}`).emit('match-update', updatedMatch);
     } catch (error) {
       console.error('Error updating players:', error);
+    }
+  });
+
+  socket.on('disconnecting', () => {
+    if (socket.joinedMatches && socket.joinedMatches.size > 0) {
+      for (const mId of socket.joinedMatches) {
+        // Schedule after socket leaves rooms on disconnect
+        setTimeout(() => scheduleViewerBroadcast(mId), 50);
+      }
+      socket.joinedMatches.clear();
     }
   });
 
@@ -403,6 +563,16 @@ if (require.main === module) {
     console.log(`📡 API available at http://localhost:${PORT}/api`);
     console.log(`🔥 Connected to Firebase Firestore`);
   });
+
+  const gracefulShutdown = (signal) => {
+    console.log(`⚠️ Received ${signal}, shutting down cleanly...`);
+    io.close(() => {
+      server.close(() => process.exit(0));
+    });
+    setTimeout(() => process.exit(1), 10000).unref();
+  };
+  process.on('SIGTERM', () => gracefulShutdown('SIGTERM'));
+  process.on('SIGINT', () => gracefulShutdown('SIGINT'));
 }
 
-module.exports = { app, server, io, authorizeMatchSocket, canUserScoreMatch };
+module.exports = { app, server, io, authorizeMatchSocket, canUserScoreMatch, isPublicCachedReadRequest };

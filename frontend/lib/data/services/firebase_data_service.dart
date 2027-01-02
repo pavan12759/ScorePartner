@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
@@ -17,6 +18,7 @@ import '../models/join_request_model.dart';
 import '../models/tournament_join_request_model.dart';
 import 'star_calculator.dart';
 import 'api_service.dart';
+import 'socket_service.dart';
 import 'notification_service.dart';
 import 'match_stats_calculator.dart';
 import 'test_match_engine.dart';
@@ -413,13 +415,13 @@ class FirebaseDataService {
         }
       }
 
-      // If we still have few results, do a broader client-side search
+      // If we still have few results, do a bounded client-side prefix/substring fallback
       if (results.length < 5) {
         final lowerQuery = queryTrimmed.toLowerCase();
         final fallbackSnapshot = await _db
             .collection(usersCollection)
             .orderBy('name')
-            .limit(200)
+            .limit(40)
             .get();
 
         for (final doc in fallbackSnapshot.docs) {
@@ -1119,6 +1121,42 @@ class FirebaseDataService {
     }
   }
 
+  static bool _isTempTeamMemberId(String id) =>
+      id.isEmpty ||
+      id.startsWith('p_') ||
+      id.startsWith('temp_') ||
+      id.startsWith('manual_') ||
+      id.startsWith('player_');
+
+  static List<String> extractTeamMemberIds(Map<String, dynamic> teamData) {
+    final ids = <String>{};
+    void addId(dynamic raw) {
+      if (raw == null) return;
+      final trimmed = raw.toString().trim();
+      if (!_isTempTeamMemberId(trimmed)) ids.add(trimmed);
+    }
+
+    addId(teamData['createdBy']);
+    addId(teamData['creatorId']);
+    addId(teamData['captainId']);
+    addId(teamData['viceCaptainId']);
+    final adminIds = teamData['adminIds'];
+    if (adminIds is List) {
+      for (final id in adminIds) {
+        addId(id);
+      }
+    }
+    final players = teamData['players'];
+    if (players is List) {
+      for (final p in players) {
+        if (p is Map) {
+          addId(p['userId'] ?? p['uid']);
+        }
+      }
+    }
+    return ids.toList();
+  }
+
   /// Create a new team
   Future<TeamModel?> createTeam(TeamModel team, String creatorId) async {
     try {
@@ -1127,6 +1165,7 @@ class FirebaseDataService {
         'createdBy': creatorId,
         'createdAt': FieldValue.serverTimestamp(),
       };
+      teamData['memberIds'] = extractTeamMemberIds(teamData);
       teamData.remove('id'); // Let Firestore generate ID
 
       final docRef = await _db.collection(teamsCollection).add(teamData);
@@ -1167,33 +1206,64 @@ class FirebaseDataService {
     }
   }
 
-  /// Get teams where user is a player (member)
+  Future<QuerySnapshot<Map<String, dynamic>>?> _safeGetQuery(
+    Query<Map<String, dynamic>> query,
+  ) async {
+    try {
+      return await query.get();
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Get teams where user is a player, vice-captain, or admin.
+  /// Queries indexed top-level `memberIds` / leadership fields so teams remain
+  /// discoverable at 50k+ scale, while merging recent teams for legacy data.
   Future<List<TeamModel>> getTeamsWhereUserIsPlayer(String userId, String? spPId) async {
     try {
       debugPrint('🔍 Fetching teams where user $userId is a player');
-      
-      // Firestore can't query nested arrays directly, so we fetch all teams and filter client-side
-      // For better performance, we limit to recent teams
-      final snapshot = await _db
-          .collection(teamsCollection)
-          .orderBy('createdAt', descending: true)
-          .limit(100)
-          .get();
 
-      final allTeams = snapshot.docs
-          .map((doc) => TeamModel.fromMap({...doc.data(), 'id': doc.id}))
-          .toList();
-      
-      // Filter teams where user is in the players list
-      final playerTeams = allTeams.where((team) {
-        return team.players.any((player) => 
-          player.userId == userId || 
-          (spPId != null && spPId.isNotEmpty && player.spPId == spPId)
-        );
-      }).toList();
+      final snapshots = await Future.wait([
+        _safeGetQuery(
+          _db.collection(teamsCollection).where('memberIds', arrayContains: userId).limit(50),
+        ),
+        _safeGetQuery(
+          _db.collection(teamsCollection).where('viceCaptainId', isEqualTo: userId).limit(30),
+        ),
+        _safeGetQuery(
+          _db.collection(teamsCollection).where('adminIds', arrayContains: userId).limit(30),
+        ),
+        _safeGetQuery(
+          _db.collection(teamsCollection).orderBy('createdAt', descending: true).limit(100),
+        ),
+      ]);
 
-      debugPrint('📊 Found ${playerTeams.length} teams where user is a player');
-      return playerTeams;
+      final Map<String, TeamModel> matched = {};
+      for (int i = 0; i < snapshots.length; i++) {
+        final snap = snapshots[i];
+        if (snap == null) continue;
+        for (final doc in snap.docs) {
+          final team = TeamModel.fromMap({...doc.data(), 'id': doc.id});
+          if (i < 3) {
+            matched.putIfAbsent(team.id, () => team);
+          } else {
+            final isMember = team.captainId == userId ||
+                team.viceCaptainId == userId ||
+                team.adminIds.contains(userId) ||
+                team.players.any((player) =>
+                    player.userId == userId ||
+                    (spPId != null && spPId.isNotEmpty && player.spPId == spPId));
+            if (isMember) {
+              matched.putIfAbsent(team.id, () => team);
+            }
+          }
+        }
+      }
+
+      final result = matched.values.toList()
+        ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+      debugPrint('📊 Found ${result.length} teams where user is a player');
+      return result;
     } catch (e) {
       debugPrint('❌ Error getting player teams: $e');
       return [];
@@ -1235,25 +1305,30 @@ class FirebaseDataService {
   /// Add player to team
   Future<bool> addPlayerToTeam(String teamId, TeamPlayer player) async {
     try {
-      // Check for duplicate player before adding
-      final teamDoc = await _db.collection(teamsCollection).doc(teamId).get();
-      if (teamDoc.exists) {
-        final existingPlayers = (teamDoc.data()?['players'] as List<dynamic>? ?? []);
-        final isDuplicate = existingPlayers.any((p) {
-          if (p is Map<String, dynamic>) {
-            if (player.userId.isNotEmpty && !player.userId.startsWith('manual_') && p['userId'] == player.userId) return true;
-            if (player.spPId.isNotEmpty && p['spPId']?.toString().toUpperCase() == player.spPId.toUpperCase()) return true;
-          }
-          return false;
-        });
-        if (isDuplicate) {
-          debugPrint('⚠️ Player already exists in team $teamId');
-          return false;
+      final teamRef = _db.collection(teamsCollection).doc(teamId);
+      final teamDoc = await teamRef.get();
+      if (!teamDoc.exists) return false;
+
+      final data = teamDoc.data() ?? {};
+      final existingPlayers = List<dynamic>.from(data['players'] as List<dynamic>? ?? []);
+      final isDuplicate = existingPlayers.any((p) {
+        if (p is Map<String, dynamic>) {
+          if (player.userId.isNotEmpty && !player.userId.startsWith('manual_') && p['userId'] == player.userId) return true;
+          if (player.spPId.isNotEmpty && p['spPId']?.toString().toUpperCase() == player.spPId.toUpperCase()) return true;
         }
+        return false;
+      });
+      if (isDuplicate) {
+        debugPrint('⚠️ Player already exists in team $teamId');
+        return false;
       }
 
-      await _db.collection(teamsCollection).doc(teamId).update({
+      final updatedPlayers = [...existingPlayers, player.toMap()];
+      final memberIds = extractTeamMemberIds({...data, 'players': updatedPlayers});
+
+      await teamRef.update({
         'players': FieldValue.arrayUnion([player.toMap()]),
+        'memberIds': memberIds,
       });
       debugPrint('✅ Player ${player.name} added to team $teamId');
       return true;
@@ -1266,8 +1341,26 @@ class FirebaseDataService {
   /// Remove player from team
   Future<bool> removePlayerFromTeam(String teamId, TeamPlayer player) async {
     try {
-      await _db.collection(teamsCollection).doc(teamId).update({
-        'players': FieldValue.arrayRemove([player.toMap()]),
+      final teamRef = _db.collection(teamsCollection).doc(teamId);
+      final teamDoc = await teamRef.get();
+      if (!teamDoc.exists) return false;
+
+      final data = teamDoc.data() ?? {};
+      final updatedPlayers = (data['players'] as List<dynamic>? ?? [])
+          .where((p) {
+            if (p is! Map) return true;
+            if (player.userId.isNotEmpty && (p['userId'] ?? p['uid']) == player.userId) return false;
+            if (player.spPId.isNotEmpty &&
+                p['spPId']?.toString().toUpperCase() == player.spPId.toUpperCase() &&
+                p['name'] == player.name) return false;
+            return true;
+          })
+          .toList();
+      final memberIds = extractTeamMemberIds({...data, 'players': updatedPlayers});
+
+      await teamRef.update({
+        'players': updatedPlayers,
+        'memberIds': memberIds,
       });
       debugPrint('✅ Player ${player.name} removed from team $teamId');
       return true;
@@ -1314,7 +1407,21 @@ class FirebaseDataService {
         }
       }
 
-      await _db.collection(teamsCollection).doc(teamId).update(data);
+      final payload = Map<String, dynamic>.from(data);
+      if (payload.containsKey('players') ||
+          payload.containsKey('captainId') ||
+          payload.containsKey('viceCaptainId') ||
+          payload.containsKey('adminIds')) {
+        final currentDoc = await _db.collection(teamsCollection).doc(teamId).get();
+        if (currentDoc.exists) {
+          payload['memberIds'] = extractTeamMemberIds({
+            ...?currentDoc.data(),
+            ...payload,
+          });
+        }
+      }
+
+      await _db.collection(teamsCollection).doc(teamId).update(payload);
       debugPrint('✅ Team updated: $teamId');
 
       if (data.containsKey('name')) {
@@ -1428,10 +1535,17 @@ class FirebaseDataService {
         }
       }
 
+      final memberIds = extractTeamMemberIds({
+        ...data,
+        'captainId': newCaptainId,
+        'players': players,
+      });
+
       await _db.collection(teamsCollection).doc(teamId).update({
         'captainId': newCaptainId,
         'captainName': newCaptainName,
         'players': players,
+        'memberIds': memberIds,
       });
 
       debugPrint('✅ Captain changed to $newCaptainName for team $teamId');
@@ -1464,10 +1578,17 @@ class FirebaseDataService {
         }
       }
 
+      final memberIds = extractTeamMemberIds({
+        ...data,
+        'viceCaptainId': newVcId,
+        'players': players,
+      });
+
       await _db.collection(teamsCollection).doc(teamId).update({
         'viceCaptainId': newVcId,
         'viceCaptainName': newVcName,
         'players': players,
+        'memberIds': memberIds,
       });
 
       debugPrint('✅ Vice-Captain changed to $newVcName for team $teamId');
@@ -1611,7 +1732,25 @@ class FirebaseDataService {
     }
   }
 
-  /// Get match by ID
+  /// Get match by ID (prefers backend cached API, falls back to Firestore)
+  Future<MatchModel?> getMatchByIdCached(String matchId) async {
+    try {
+      final response = await ApiService.instance
+          .getMatch(matchId)
+          .timeout(const Duration(seconds: 6));
+      final rawMatch = response['match'];
+      if (rawMatch is Map) {
+        final matchMap = Map<String, dynamic>.from(rawMatch);
+        matchMap.putIfAbsent('id', () => matchId);
+        return MatchModel.fromMap(matchMap);
+      }
+    } catch (e) {
+      debugPrint('⚠️ Backend match cache miss for $matchId, using Firestore: $e');
+    }
+    return getMatchById(matchId);
+  }
+
+  /// Get match by ID directly from Firestore
   Future<MatchModel?> getMatchById(String matchId) async {
     try {
       final doc = await _db.collection(matchesCollection).doc(matchId).get();
@@ -1625,40 +1764,161 @@ class FirebaseDataService {
     }
   }
 
-  /// Get live matches
-  Future<List<MatchModel>> getLiveMatches({int limit = 20}) async {
+  Future<List<MatchModel>?> _tryFetchMatchesFromBackend(
+    String status,
+    int limit,
+  ) async {
+    if (status != 'live' && status != 'completed') return null;
     try {
-      final snapshot = await _db
-          .collection(matchesCollection)
-          .where('status', isEqualTo: 'live')
-          .get();
+      final response = status == 'live'
+          ? await ApiService.instance
+              .getLiveMatches()
+              .timeout(const Duration(seconds: 6))
+          : await ApiService.instance
+              .getPastMatches()
+              .timeout(const Duration(seconds: 6));
+      final rawMatches = response['matches'];
+      if (rawMatches is! List) return null;
+      final matches = rawMatches
+          .whereType<Map>()
+          .map((m) => MatchModel.fromMap(Map<String, dynamic>.from(m)))
+          .toList();
+      matches.sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+      return matches.take(limit).toList();
+    } catch (e) {
+      debugPrint('⚠️ Backend $status matches unavailable, using Firestore: $e');
+      return null;
+    }
+  }
+
+  Future<List<MatchModel>> _fetchMatchesByStatus(String status, {int limit = 20}) async {
+    final cached = await _tryFetchMatchesFromBackend(status, limit);
+    if (cached != null) return cached;
+
+    try {
+      QuerySnapshot<Map<String, dynamic>> snapshot;
+      try {
+        snapshot = await _db
+            .collection(matchesCollection)
+            .where('status', isEqualTo: status)
+            .orderBy('updatedAt', descending: true)
+            .limit(limit)
+            .get();
+      } on FirebaseException catch (e) {
+        if (e.code != 'failed-precondition') rethrow;
+        // Fallback when composite index (status, updatedAt) is still building
+        snapshot = await _db
+            .collection(matchesCollection)
+            .where('status', isEqualTo: status)
+            .limit(limit * 3)
+            .get();
+      }
 
       final matches = snapshot.docs
           .map((doc) => MatchModel.fromMap({...doc.data(), 'id': doc.id}))
           .toList();
-
       matches.sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
       return matches.take(limit).toList();
     } catch (e) {
-      debugPrint('❌ Error getting live matches: $e');
+      debugPrint('❌ Error getting $status matches: $e');
       return [];
     }
   }
 
-  /// Stream live matches in real-time, newest activity first
-  Stream<List<MatchModel>> streamLiveMatches({int limit = 20}) {
-    return _db
-        .collection(matchesCollection)
-        .where('status', isEqualTo: 'live')
-        .snapshots()
-        .map((snapshot) {
-      final matches = snapshot.docs
-          .map((doc) => MatchModel.fromMap({...doc.data(), 'id': doc.id}))
-          .toList();
-      matches.sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
-      return matches.take(limit).toList();
-    });
+  Stream<List<MatchModel>> _streamMatchesByStatus(String status, {int limit = 20}) {
+    // Live and past feeds poll the backend short-TTL cache instead of holding
+    // permanent Firestore snapshot listeners open on every Home screen.
+    if (status == 'live' || status == 'completed') {
+      final controller = StreamController<List<MatchModel>>();
+      Timer? pollTimer;
+      bool isFetching = false;
+
+      Future<void> poll() async {
+        if (isFetching || controller.isClosed) return;
+        isFetching = true;
+        try {
+          final matches = await _fetchMatchesByStatus(status, limit: limit);
+          if (!controller.isClosed) {
+            controller.add(matches);
+          }
+        } catch (err, st) {
+          if (!controller.isClosed) controller.addError(err, st);
+        } finally {
+          isFetching = false;
+        }
+      }
+
+      controller.onListen = () {
+        poll();
+        pollTimer = Timer.periodic(
+          const Duration(seconds: 15),
+          (_) => poll(),
+        );
+      };
+      controller.onCancel = () {
+        pollTimer?.cancel();
+        pollTimer = null;
+      };
+
+      return controller.stream;
+    }
+
+    final controller = StreamController<List<MatchModel>>();
+    StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? sub;
+    bool usingFallback = false;
+
+    void listen({required bool fallback}) {
+      sub?.cancel();
+      usingFallback = fallback;
+      final query = fallback
+          ? _db
+              .collection(matchesCollection)
+              .where('status', isEqualTo: status)
+              .limit(limit * 3)
+          : _db
+              .collection(matchesCollection)
+              .where('status', isEqualTo: status)
+              .orderBy('updatedAt', descending: true)
+              .limit(limit);
+
+      sub = query.snapshots().listen(
+        (snapshot) {
+          if (controller.isClosed) return;
+          final matches = snapshot.docs
+              .map((doc) => MatchModel.fromMap({...doc.data(), 'id': doc.id}))
+              .toList();
+          matches.sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+          controller.add(matches.take(limit).toList());
+        },
+        onError: (Object err, StackTrace st) {
+          if (!usingFallback &&
+              err is FirebaseException &&
+              err.code == 'failed-precondition') {
+            debugPrint('⚠️ Falling back to bounded unindexed $status stream while index builds');
+            listen(fallback: true);
+            return;
+          }
+          if (!controller.isClosed) controller.addError(err, st);
+        },
+      );
+    }
+
+    controller.onListen = () => listen(fallback: false);
+    controller.onCancel = () {
+      sub?.cancel();
+      sub = null;
+    };
+
+    return controller.stream;
   }
+
+  /// Get live matches
+  Future<List<MatchModel>> getLiveMatches({int limit = 20}) =>
+      _fetchMatchesByStatus('live', limit: limit);
+
+  /// Stream live matches in real-time, newest activity first
+  Stream<List<MatchModel>> streamLiveMatches({int limit = 20}) =>
+      _streamMatchesByStatus('live', limit: limit);
 
   /// Get matches near the given coordinates (within radiusKm)
   Future<List<MatchModel>> getMatchesNearMe(double lat, double lng, {double radiusKm = 50.0}) async {
@@ -1716,48 +1976,22 @@ class FirebaseDataService {
   }
 
   /// Get past/completed matches (sorted by completion/update time desc before applying limit)
-  Future<List<MatchModel>> getPastMatches({int limit = 20}) async {
-    try {
-      final snapshot = await _db
-          .collection(matchesCollection)
-          .where('status', isEqualTo: 'completed')
-          .get();
-
-      final matches = snapshot.docs
-          .map((doc) => MatchModel.fromMap({...doc.data(), 'id': doc.id}))
-          .toList();
-
-      matches.sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
-      return matches.take(limit).toList();
-    } catch (e) {
-      debugPrint('❌ Error getting past matches: $e');
-      return [];
-    }
-  }
+  Future<List<MatchModel>> getPastMatches({int limit = 20}) =>
+      _fetchMatchesByStatus('completed', limit: limit);
 
   /// Stream past/completed matches in real-time so completed matches move immediately from Live to Past
-  Stream<List<MatchModel>> streamPastMatches({int limit = 20}) {
-    return _db
-        .collection(matchesCollection)
-        .where('status', isEqualTo: 'completed')
-        .snapshots()
-        .map((snapshot) {
-      final matches = snapshot.docs
-          .map((doc) => MatchModel.fromMap({...doc.data(), 'id': doc.id}))
-          .toList();
-      matches.sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
-      return matches.take(limit).toList();
-    });
-  }
+  Stream<List<MatchModel>> streamPastMatches({int limit = 20}) =>
+      _streamMatchesByStatus('completed', limit: limit);
 
   /// Get all matches at a specific ground/venue
-  Future<List<MatchModel>> getMatchesByGround(String groundName) async {
+  Future<List<MatchModel>> getMatchesByGround(String groundName, {int limit = 50}) async {
     try {
       if (groundName.trim().isEmpty) return [];
 
       final snapshot = await _db
           .collection(matchesCollection)
           .where('ground', isEqualTo: groundName)
+          .limit(limit)
           .get();
 
       final matches = snapshot.docs
@@ -1813,7 +2047,7 @@ class FirebaseDataService {
   }
 
   /// Get matches created by user
-  Future<List<MatchModel>> getUserMatches(String userId) async {
+  Future<List<MatchModel>> getUserMatches(String userId, {int limit = 100}) async {
     try {
       debugPrint('🔍 getUserMatches called for: $userId');
       
@@ -1821,18 +2055,21 @@ class FirebaseDataService {
       final createdQuery = _db
           .collection(matchesCollection)
           .where('createdBy', isEqualTo: userId)
+          .limit(limit)
           .get();
 
       // 2. Matches where user is admin
       final adminQuery = _db
           .collection(matchesCollection)
           .where('adminIds', arrayContains: userId)
+          .limit(limit)
           .get();
 
       // 3. Matches where user is scorer
       final scorerQuery = _db
           .collection(matchesCollection)
           .where('scorerIds', arrayContains: userId)
+          .limit(limit)
           .get();
 
       final results = await Future.wait([createdQuery, adminQuery, scorerQuery]);
@@ -1854,7 +2091,7 @@ class FirebaseDataService {
       // Sort locally by createdAt descending
       matches.sort((a, b) => b.createdAt.compareTo(a.createdAt));
       
-      return matches;
+      return matches.take(limit).toList();
     } catch (e) {
       debugPrint('❌ Error getting user matches: $e');
       return [];
@@ -1862,12 +2099,13 @@ class FirebaseDataService {
   }
 
   /// Get matches where the user played
-  Future<List<MatchModel>> getUserPlayedMatches(String userId) async {
+  Future<List<MatchModel>> getUserPlayedMatches(String userId, {int limit = 100}) async {
     try {
       debugPrint('🔍 getUserPlayedMatches called for: $userId');
       final snapshot = await _db
           .collection(matchesCollection)
           .where('playerIds', arrayContains: userId)
+          .limit(limit)
           .get();
 
       debugPrint('📊 Found ${snapshot.docs.length} played matches in Firestore');
@@ -1886,10 +2124,11 @@ class FirebaseDataService {
   }
 
   /// Stream matches where the user played in real-time
-  Stream<List<MatchModel>> streamUserPlayedMatches(String userId) {
+  Stream<List<MatchModel>> streamUserPlayedMatches(String userId, {int limit = 100}) {
     return _db
         .collection(matchesCollection)
         .where('playerIds', arrayContains: userId)
+        .limit(limit)
         .snapshots()
         .map((snapshot) {
       final matches = snapshot.docs
@@ -1980,7 +2219,8 @@ class FirebaseDataService {
         ...data,
         'updatedAt': FieldValue.serverTimestamp(),
       });
-    debugPrint('✅ Match updated: $matchId');
+      SocketService().emitMatchSync(matchId);
+      debugPrint('✅ Match updated: $matchId');
       return true;
     } catch (e) {
       debugPrint('❌ Error updating match: $e');
@@ -2320,23 +2560,45 @@ class FirebaseDataService {
       
       // Get fixtures from tournament doc
       final fixturesList = (tournamentDoc.data()?['fixtures'] as List<dynamic>?) ?? [];
-      // Get all completed matches that are part of this tournament
-      final matchesSnapshot = await _db.collection(matchesCollection)
-          .where('status', isEqualTo: 'completed')
-          .get();
-          
       final tournamentMatchIds = fixturesList
           .map((f) => f is Map ? f['matchId'] : null)
           .whereType<String>()
           .where((id) => id.isNotEmpty)
           .toSet();
-      
-      final completedMatches = matchesSnapshot.docs
-          .map((d) => MatchModel.fromMap({...d.data(), 'id': d.id}))
-          .where((m) =>
-              tournamentMatchIds.contains(m.id) ||
-              m.tournamentId == tournamentId)
-          .toList();
+
+      // Query only matches for this tournament (avoids scanning all matches globally)
+      final tournamentMatchesSnap = await _db
+          .collection(matchesCollection)
+          .where('tournamentId', isEqualTo: tournamentId)
+          .get();
+
+      final fetchedIds = <String>{};
+      final Map<String, MatchModel> completedById = {};
+      for (final d in tournamentMatchesSnap.docs) {
+        fetchedIds.add(d.id);
+        final m = MatchModel.fromMap({...d.data(), 'id': d.id});
+        if (m.status == 'completed') {
+          completedById[m.id] = m;
+        }
+      }
+
+      // Fetch any legacy fixture-linked matches missing a tournamentId field
+      final missingIds = tournamentMatchIds.where((id) => !fetchedIds.contains(id)).toList();
+      for (int i = 0; i < missingIds.length; i += 10) {
+        final chunk = missingIds.skip(i).take(10).toList();
+        final snap = await _db
+            .collection(matchesCollection)
+            .where(FieldPath.documentId, whereIn: chunk)
+            .get();
+        for (final d in snap.docs) {
+          final m = MatchModel.fromMap({...d.data(), 'id': d.id});
+          if (m.status == 'completed') {
+            completedById[m.id] = m;
+          }
+        }
+      }
+
+      final completedMatches = completedById.values.toList();
           
       debugPrint('📊 Found ${completedMatches.length} completed matches for tournament');
 
@@ -2522,7 +2784,7 @@ class FirebaseDataService {
     return (completedOvers * 6) + extraBalls;
   }
 
-  /// Stream match updates (for live scoring)
+  /// Stream match updates (authoritative Firestore stream for live scoring/editing)
   Stream<MatchModel?> streamMatch(String matchId) {
     return _db.collection(matchesCollection).doc(matchId).snapshots().map((doc) {
       if (doc.exists) {
@@ -2530,6 +2792,77 @@ class FirebaseDataService {
       }
       return null;
     });
+  }
+
+  /// Stream match updates for spectators via Socket.IO + cached backend REST fallback
+  /// so hundreds/thousands of viewers do not open per-user Firestore listeners.
+  Stream<MatchModel?> streamMatchForViewer(String matchId) {
+    final controller = StreamController<MatchModel?>();
+    final socketService = SocketService();
+    StreamSubscription<MatchModel>? socketSub;
+    Timer? fallbackTimer;
+    MatchModel? latestMatch;
+    DateTime? lastSocketUpdateAt;
+    bool isFetching = false;
+
+    Future<void> refreshFromCache({bool initial = false}) async {
+      if (isFetching || controller.isClosed) return;
+      if (!initial && latestMatch != null && latestMatch!.status != 'live') {
+        return;
+      }
+      isFetching = true;
+      try {
+        final fetched = await getMatchByIdCached(matchId);
+        if (controller.isClosed) return;
+        if (fetched == null) {
+          if (initial && latestMatch == null) {
+            controller.add(null);
+          }
+          return;
+        }
+        final recentSocket = lastSocketUpdateAt != null &&
+            DateTime.now().difference(lastSocketUpdateAt!).inSeconds < 10;
+        final isOlder =
+            latestMatch != null && fetched.updatedAt.isBefore(latestMatch!.updatedAt);
+        if (initial || (!recentSocket && !isOlder)) {
+          latestMatch = fetched;
+          controller.add(fetched);
+        }
+      } catch (e, st) {
+        if (initial && latestMatch == null && !controller.isClosed) {
+          controller.addError(e, st);
+        }
+      } finally {
+        isFetching = false;
+      }
+    }
+
+    controller.onListen = () {
+      socketService.joinMatch(matchId);
+      socketSub = socketService.matchUpdates
+          .where((m) => m.id == matchId)
+          .listen((match) {
+        if (controller.isClosed) return;
+        lastSocketUpdateAt = DateTime.now();
+        latestMatch = match;
+        controller.add(match);
+      });
+
+      refreshFromCache(initial: true);
+      fallbackTimer = Timer.periodic(
+        const Duration(seconds: 20),
+        (_) => refreshFromCache(),
+      );
+    };
+
+    controller.onCancel = () {
+      fallbackTimer?.cancel();
+      fallbackTimer = null;
+      socketSub?.cancel();
+      socketSub = null;
+    };
+
+    return controller.stream;
   }
 
   /// Stream all matches belonging to a specific tournament
@@ -3252,12 +3585,13 @@ class FirebaseDataService {
   }
 
   /// Get list of follower UIDs for a user
-  Future<List<String>> getFollowerIds(String userId) async {
+  Future<List<String>> getFollowerIds(String userId, {int limit = 2000}) async {
     try {
       final snapshot = await _db
           .collection(usersCollection)
           .doc(userId)
           .collection('followers')
+          .limit(limit)
           .get();
       return snapshot.docs.map((doc) => doc.id).toList();
     } catch (e) {
@@ -3544,12 +3878,13 @@ class FirebaseDataService {
   }
 
   /// Get messages stream for a chat
-  Stream<QuerySnapshot> getMessages(String chatId) {
+  Stream<QuerySnapshot> getMessages(String chatId, {int limit = 100}) {
     return _db
         .collection('chats')
         .doc(chatId)
         .collection('messages')
         .orderBy('timestamp', descending: true)
+        .limit(limit)
         .snapshots();
   }
 
@@ -3579,17 +3914,20 @@ class FirebaseDataService {
           .doc(chatId)
           .collection('messages')
           .where('isRead', isEqualTo: false)
-          .where('senderId', isNotEqualTo: userId) // Only mark others' messages as read
+          .limit(100)
           .get();
 
-      if (unreadMessages.docs.isEmpty) return;
+      final toUpdate = unreadMessages.docs
+          .where((doc) => (doc.data()['senderId'] ?? '') != userId)
+          .toList();
+      if (toUpdate.isEmpty) return;
 
       final batch = _db.batch();
-      for (var doc in unreadMessages.docs) {
+      for (final doc in toUpdate) {
         batch.update(doc.reference, {'isRead': true});
       }
 
-       await batch.commit();
+      await batch.commit();
       
       // Clear unread badge at the chat room level
       await _db.collection('chats').doc(chatId).update({
@@ -3864,6 +4202,45 @@ class FirebaseDataService {
 
   // ==================== MATCH HIGHLIGHTS ====================
 
+  /// Upload a match highlight image to Firebase Storage (falling back to a
+  /// resized inline PNG data URL within safe Firestore size bounds).
+  Future<String> uploadMatchHighlightImageBytes(
+    String matchId,
+    String highlightId,
+    Uint8List imageBytes,
+  ) async {
+    try {
+      final ref = FirebaseStorage.instance
+          .ref()
+          .child('matches/$matchId/highlights/$highlightId.png');
+      await ref
+          .putData(
+            imageBytes,
+            SettableMetadata(contentType: 'image/png'),
+          )
+          .timeout(const Duration(seconds: 15));
+      return await ref.getDownloadURL().timeout(const Duration(seconds: 10));
+    } catch (storageErr) {
+      debugPrint('⚠️ Highlight Storage upload failed, using compact inline fallback: $storageErr');
+      Uint8List compactBytes = imageBytes;
+      for (final targetWidth in [360, 240, 180]) {
+        try {
+          final codec = await ui.instantiateImageCodec(
+            imageBytes,
+            targetWidth: targetWidth,
+          );
+          final frame = await codec.getNextFrame();
+          final data = await frame.image.toByteData(format: ui.ImageByteFormat.png);
+          if (data != null) {
+            compactBytes = data.buffer.asUint8List();
+            if (compactBytes.length <= 120000) break;
+          }
+        } catch (_) {}
+      }
+      return 'data:image/png;base64,${base64Encode(compactBytes)}';
+    }
+  }
+
   Future<bool> saveMatchHighlight({
     required String matchId,
     required MatchHighlight highlight,
@@ -3872,12 +4249,15 @@ class FirebaseDataService {
     try {
       debugPrint('?? Match Highlight upload starting');
 
-      final base64Image = base64Encode(imageBytes);
-      final dataUrl = 'data:image/png;base64,' + base64Image;
+      final imageUrl = await uploadMatchHighlightImageBytes(
+        matchId,
+        highlight.id,
+        imageBytes,
+      );
       
       final finalHighlight = MatchHighlight(
         id: highlight.id,
-        imageUrl: dataUrl,
+        imageUrl: imageUrl,
         type: highlight.type,
         title: highlight.title,
         description: highlight.description,
@@ -3907,6 +4287,10 @@ class FirebaseDataService {
       debugPrint('?? Match Highlights batch upload starting');
       
       final highlightsData = highlights.map((h) => h.toMap()).toList();
+      if (jsonEncode(highlightsData).length > 350000) {
+        debugPrint('❌ Highlights payload exceeds safe Firestore match document budget');
+        return false;
+      }
 
       await _db.collection(matchesCollection).doc(matchId).update({
         'highlights': highlightsData,

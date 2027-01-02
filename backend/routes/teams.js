@@ -4,6 +4,33 @@ const { auth, optionalAuth } = require('../middleware/auth');
 
 const router = express.Router();
 
+function buildTeamMemberIds(teamData = {}) {
+    const ids = new Set();
+    const addId = (val) => {
+        if (typeof val !== 'string') return;
+        const trimmed = val.trim();
+        if (!trimmed || trimmed.startsWith('p_') || trimmed.startsWith('temp_') || trimmed.startsWith('manual_') || trimmed.startsWith('player_')) {
+            return;
+        }
+        ids.add(trimmed);
+    };
+    addId(teamData.createdBy);
+    addId(teamData.creatorId);
+    addId(teamData.captainId);
+    addId(teamData.viceCaptainId);
+    if (Array.isArray(teamData.adminIds)) {
+        teamData.adminIds.forEach(addId);
+    }
+    if (Array.isArray(teamData.players)) {
+        teamData.players.forEach((p) => {
+            if (p && typeof p === 'object') {
+                addId(p.userId || p.uid);
+            }
+        });
+    }
+    return Array.from(ids);
+}
+
 // Helper to generate a random 8-digit ID
 const generateRandomId = (prefix) => {
     const digits = Math.floor(10000000 + Math.random() * 90000000);
@@ -33,9 +60,12 @@ router.get('/', async (req, res) => {
     try {
         const { limit = 20 } = req.query;
 
+        const parsedLimit = parseInt(limit, 10);
+        const safeLimit = Number.isFinite(parsedLimit) ? Math.min(Math.max(parsedLimit, 1), 100) : 20;
+
         const snapshot = await db.collection('teams')
             .orderBy('createdAt', 'desc')
-            .limit(parseInt(limit))
+            .limit(safeLimit)
             .get();
 
         const teams = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
@@ -108,7 +138,7 @@ router.get('/:id', async (req, res) => {
 router.post('/', auth, async (req, res) => {
     try {
         const spTId = await generateUniqueSptId();
-        const teamData = {
+        const baseTeamData = {
             ...req.body,
             createdBy: req.user.uid,
             spTId,
@@ -116,6 +146,10 @@ router.post('/', auth, async (req, res) => {
             matchesPlayed: 0,
             matchesWon: 0,
             matchesLost: 0
+        };
+        const teamData = {
+            ...baseTeamData,
+            memberIds: buildTeamMemberIds(baseTeamData),
         };
 
         const docRef = await db.collection('teams').add(teamData);
@@ -170,6 +204,14 @@ router.put('/:id', auth, async (req, res) => {
             if (!isTeamManager && managerOnlyFields.includes(key)) return;
             filteredUpdates[key] = req.body[key];
         });
+        if (
+            Object.prototype.hasOwnProperty.call(filteredUpdates, 'players') ||
+            Object.prototype.hasOwnProperty.call(filteredUpdates, 'captainId') ||
+            Object.prototype.hasOwnProperty.call(filteredUpdates, 'viceCaptainId') ||
+            Object.prototype.hasOwnProperty.call(filteredUpdates, 'adminIds')
+        ) {
+            filteredUpdates.memberIds = buildTeamMemberIds({ ...teamData, ...filteredUpdates });
+        }
 
         await db.collection('teams').doc(req.params.id).update(filteredUpdates);
 
@@ -224,8 +266,9 @@ router.post('/:id/players', auth, async (req, res) => {
         }
 
         players.push(newPlayer);
+        const memberIds = buildTeamMemberIds({ ...teamData, players });
 
-        await db.collection('teams').doc(req.params.id).update({ players });
+        await db.collection('teams').doc(req.params.id).update({ players, memberIds });
 
         const updatedDoc = await db.collection('teams').doc(req.params.id).get();
 
@@ -262,8 +305,9 @@ router.delete('/:id/players/:playerId', auth, async (req, res) => {
         const players = (teamDoc.data().players || []).filter(
             p => p.userId !== req.params.playerId
         );
+        const memberIds = buildTeamMemberIds({ ...teamData, players });
 
-        await db.collection('teams').doc(req.params.id).update({ players });
+        await db.collection('teams').doc(req.params.id).update({ players, memberIds });
 
         const updatedDoc = await db.collection('teams').doc(req.params.id).get();
 

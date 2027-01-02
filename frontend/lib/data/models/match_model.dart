@@ -1107,8 +1107,18 @@ class MatchModel {
     if (value == null) return DateTime.now();
     if (value is DateTime) return value;
     
-    // Handle Firestore Timestamp dynamically
+    // Handle Firestore Timestamp dynamically or serialized JSON map
     try {
+      if (value is Map) {
+        final seconds = value['_seconds'] ?? value['seconds'];
+        final nanoseconds = value['_nanoseconds'] ?? value['nanoseconds'] ?? 0;
+        if (seconds is num) {
+          final ns = nanoseconds is num ? nanoseconds.toInt() : 0;
+          return DateTime.fromMillisecondsSinceEpoch(
+            seconds.toInt() * 1000 + (ns / 1000000).round(),
+          );
+        }
+      }
       if (value.runtimeType.toString() == 'Timestamp') {
         final int seconds = value.seconds as int;
         final int nanoseconds = value.nanoseconds as int;

@@ -7,8 +7,8 @@
 const NodeCache = require('node-cache');
 const https = require('https');
 
-// Cache news for 15 minutes
-const newsCache = new NodeCache({ stdTTL: 900, checkperiod: 120 });
+// Cache news for 15 minutes with bounded memory
+const newsCache = new NodeCache({ stdTTL: 900, checkperiod: 120, maxKeys: 100 });
 
 const WORLD_CRICKET_QUERY =
   'cricket AND (ICC OR IPL OR Test OR ODI OR T20 OR wicket OR innings OR BCCI OR Ashes OR PSL OR BBL OR "World Cup")';
@@ -267,19 +267,38 @@ async function getNews(query = 'cricket', limit = 5, deps = {}) {
   }
 }
 
-function httpGetText(url) {
+const MAX_NEWS_RESPONSE_BYTES = 2 * 1024 * 1024;
+
+function httpGetText(url, redirectsLeft = 3) {
   return new Promise((resolve, reject) => {
     const req = https.get(url, { timeout: 10000, headers: { 'User-Agent': 'ScorePartner/1.0' } }, (res) => {
       if (res.statusCode && res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
         res.resume();
-        return httpGetText(res.headers.location).then(resolve, reject);
+        if (redirectsLeft <= 0) {
+          return reject(new Error('Too many redirects'));
+        }
+        let nextUrl;
+        try {
+          nextUrl = new URL(res.headers.location, url).href;
+        } catch (_) {
+          return reject(new Error('Invalid redirect URL'));
+        }
+        return httpGetText(nextUrl, redirectsLeft - 1).then(resolve, reject);
       }
       if (res.statusCode && res.statusCode >= 400) {
         res.resume();
         return reject(new Error(`HTTP ${res.statusCode}`));
       }
       let data = '';
-      res.on('data', chunk => data += chunk);
+      let byteCount = 0;
+      res.on('data', chunk => {
+        byteCount += Buffer.byteLength(chunk);
+        if (byteCount > MAX_NEWS_RESPONSE_BYTES) {
+          req.destroy(new Error('News response exceeded size limit'));
+          return;
+        }
+        data += chunk;
+      });
       res.on('end', () => resolve(data));
     });
     req.on('error', reject);

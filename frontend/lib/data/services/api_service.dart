@@ -427,6 +427,16 @@ class ApiService {
     return get('/matches/live');
   }
 
+  /// Get recent completed matches (cached on backend)
+  Future<Map<String, dynamic>> getPastMatches() async {
+    return get('/matches/past');
+  }
+
+  /// Get live viewer counts for a match from backend Socket.IO room state
+  Future<Map<String, dynamic>> getMatchViewers(String matchId) async {
+    return get('/matches/$matchId/viewers');
+  }
+
   /// Get upcoming matches
   Future<Map<String, dynamic>> getUpcomingMatches() async {
     return get('/matches/upcoming');
