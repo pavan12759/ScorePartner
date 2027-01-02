@@ -296,4 +296,39 @@ void main() {
     );
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets(
+      'MatchCard and ProfileMatchCard do not throw clamp ArgumentError when scaled width drops below 40',
+      (tester) async {
+    // Simulates opening DevTools on a 1920px desktop window (125.w = 32.55 < 40).
+    tester.view.physicalSize = const Size(500, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    final match = _makeWorstCaseCompletedMatch();
+
+    await tester.pumpWidget(
+      ScreenUtilInit(
+        designSize: const Size(1920, 1080),
+        minTextAdapt: true,
+        splitScreenMode: true,
+        builder: (_, _) => MaterialApp(
+          theme: AppTheme.lightTheme,
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: Column(
+                children: [
+                  MatchCard(match: match, onTap: () {}),
+                  ProfileMatchCard(match: match, onTap: () {}),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    expect(tester.takeException(), isNull);
+  });
 }

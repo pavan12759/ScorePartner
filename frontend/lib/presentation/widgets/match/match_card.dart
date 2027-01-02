@@ -432,8 +432,10 @@ class MatchCard extends StatelessWidget {
           builder: (context, rowConstraints) {
             final availWidth =
                 (rowConstraints.maxWidth - 26.sp - 16.w).clamp(60.0, double.infinity);
+            final maxScoreWidth =
+                (isTest ? 165.w : 125.w).clamp(40.0, double.infinity);
             final scoreMaxWidth =
-                (availWidth * (isTest ? 0.52 : 0.45)).clamp(40.0, isTest ? 165.w : 125.w);
+                (availWidth * (isTest ? 0.52 : 0.45)).clamp(40.0, maxScoreWidth);
 
             return Row(
               children: [
