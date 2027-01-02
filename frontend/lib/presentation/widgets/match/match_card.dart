@@ -14,6 +14,7 @@ import '../../../../core/utils/app_responsive.dart';
 class MatchCard extends StatelessWidget {
   final MatchModel? match; // Nullable for skeleton/loading state
   final VoidCallback onTap;
+  final bool fullWidth;
 
   // In-memory cache of team lookup futures to deduplicate parallel and rebuild calls.
   static final Map<String, Future<TeamModel?>> _teamFutureCache = {};
@@ -22,6 +23,7 @@ class MatchCard extends StatelessWidget {
     super.key,
     this.match,
     required this.onTap,
+    this.fullWidth = false,
   });
 
   static Future<TeamModel?> _getTeam(String teamId) {
@@ -43,8 +45,10 @@ class MatchCard extends StatelessWidget {
 
     if (match == null) {
       return Container(
-        width: responsive.matchCardWidth,
-        margin: EdgeInsets.only(right: 14.w, bottom: 6.h),
+        width: fullWidth ? double.infinity : responsive.matchCardWidth,
+        margin: fullWidth
+            ? EdgeInsets.only(bottom: 12.h)
+            : EdgeInsets.only(right: 14.w, bottom: 6.h),
         decoration: BoxDecoration(
           color: th.cardBg,
           borderRadius: BorderRadius.circular(18.r),
@@ -113,8 +117,10 @@ class MatchCard extends StatelessWidget {
     return Align(
       alignment: Alignment.topLeft,
       child: Container(
-        width: responsive.matchCardWidth,
-        margin: EdgeInsets.only(right: 14.w, bottom: 4.h),
+        width: fullWidth ? double.infinity : responsive.matchCardWidth,
+        margin: fullWidth
+            ? EdgeInsets.only(bottom: 12.h)
+            : EdgeInsets.only(right: 14.w, bottom: 4.h),
       decoration: BoxDecoration(
         color: th.cardBg,
         borderRadius: BorderRadius.circular(18.r),

@@ -10,6 +10,7 @@ import 'package:scorepatner/data/models/match_model.dart';
 import 'package:scorepatner/data/services/api_service.dart';
 import 'package:scorepatner/data/services/firebase_data_service.dart';
 import 'package:scorepatner/data/services/stats_service.dart';
+import 'package:scorepatner/presentation/screens/matches/district_matches_screen.dart';
 import 'package:scorepatner/presentation/screens/matches/match_detail_screen.dart';
 import 'package:scorepatner/presentation/widgets/match/match_card.dart';
 import 'package:geolocator/geolocator.dart';
@@ -289,79 +290,31 @@ class _HomeScreenState extends State<HomeScreen> {
               // Matches Near You Section
               _MatchesNearYouSection(key: _nearYouKey, dataService: _dataService),
 
-            // Live Matches Section
-            _buildSectionHeader(context, 'Live Matches', showViewAll: false),
-              SizedBox(
-                height: responsive.matchListHeight,
-                child: StreamBuilder<List<MatchModel>>(
-                  stream: _liveMatchesStream,
-                  builder: (context, snapshot) {
-                    if (snapshot.connectionState == ConnectionState.waiting && !snapshot.hasData) {
-                      return _buildLoadingList(context);
-                    }
-                    if (snapshot.hasError) {
-                      return Padding(
-                        padding: EdgeInsets.symmetric(horizontal: 16.w),
-                        child: ScorePartnerErrorState(
-                          message: snapshot.error.toString(),
-                        ),
-                      );
-                    }
-                    if (!snapshot.hasData || snapshot.data!.isEmpty) {
-                      return _buildEmptyMatchState('NO LIVE MATCHES RIGHT NOW');
-                    }
-                    return ListView.builder(
-                      padding: EdgeInsets.symmetric(horizontal: 16.w),
-                      scrollDirection: Axis.horizontal,
-                      itemCount: snapshot.data!.length,
-                      itemBuilder: (context, index) {
-                        final match = snapshot.data![index];
-                        return MatchCard(
-                          match: match,
-                          onTap: () => _navigateToMatch(context, match),
-                        );
-                      },
-                    );
-                  },
-                ),
-              ),
+            // Live Matches Section (show up to 3 on Home + View All district-wise)
+            _buildSectionHeader(
+              context,
+              'Live Matches',
+              showViewAll: true,
+              onViewAll: () => _openDistrictMatches(context, isLive: true),
+            ),
+            _buildHorizontalMatchFeed(
+              context,
+              stream: _liveMatchesStream,
+              emptyMessage: 'NO LIVE MATCHES RIGHT NOW',
+            ),
 
-              // Past Matches Section  
-              _buildSectionHeader(context, 'Past Matches', showViewAll: false),
-              SizedBox(
-                height: responsive.matchListHeight,
-                child: StreamBuilder<List<MatchModel>>(
-                  stream: _pastMatchesStream,
-                  builder: (context, snapshot) {
-                    if (snapshot.connectionState == ConnectionState.waiting && !snapshot.hasData) {
-                      return _buildLoadingList(context);
-                    }
-                    if (snapshot.hasError) {
-                      return Padding(
-                        padding: EdgeInsets.symmetric(horizontal: 16.w),
-                        child: ScorePartnerErrorState(
-                          message: snapshot.error.toString(),
-                        ),
-                      );
-                    }
-                    if (!snapshot.hasData || snapshot.data!.isEmpty) {
-                      return _buildEmptyMatchState('NO PAST MATCHES');
-                    }
-                    return ListView.builder(
-                      padding: EdgeInsets.symmetric(horizontal: 16.w),
-                      scrollDirection: Axis.horizontal,
-                      itemCount: snapshot.data!.length,
-                      itemBuilder: (context, index) {
-                        final match = snapshot.data![index];
-                        return MatchCard(
-                          match: match,
-                          onTap: () => _navigateToMatch(context, match),
-                        );
-                      },
-                    );
-                  },
-                ),
-              ),
+            // Past Matches Section (show up to 3 on Home + View All district-wise)
+            _buildSectionHeader(
+              context,
+              'Past Matches',
+              showViewAll: true,
+              onViewAll: () => _openDistrictMatches(context, isLive: false),
+            ),
+            _buildHorizontalMatchFeed(
+              context,
+              stream: _pastMatchesStream,
+              emptyMessage: 'NO PAST MATCHES',
+            ),
   
               // ScorePartner News Section
               ScorePartnerNewsSection(key: _newsKey, newsFetcher: widget.newsFetcher),
@@ -1081,7 +1034,55 @@ class _HomeScreenState extends State<HomeScreen> {
     ));
   }
 
-  Widget _buildSectionHeader(BuildContext context, String title, {bool showViewAll = false}) {
+  Widget _buildHorizontalMatchFeed(
+    BuildContext context, {
+    required Stream<List<MatchModel>> stream,
+    required String emptyMessage,
+  }) {
+    final responsive = AppResponsive.of(context);
+    return SizedBox(
+      height: responsive.matchListHeight,
+      child: StreamBuilder<List<MatchModel>>(
+        stream: stream,
+        builder: (context, snapshot) {
+          if (snapshot.connectionState == ConnectionState.waiting && !snapshot.hasData) {
+            return _buildLoadingList(context);
+          }
+          if (snapshot.hasError) {
+            return Padding(
+              padding: EdgeInsets.symmetric(horizontal: 16.w),
+              child: ScorePartnerErrorState(
+                message: snapshot.error.toString(),
+              ),
+            );
+          }
+          final visibleMatches = (snapshot.data ?? const <MatchModel>[]).take(3).toList();
+          if (visibleMatches.isEmpty) {
+            return _buildEmptyMatchState(emptyMessage);
+          }
+          return ListView.builder(
+            padding: EdgeInsets.symmetric(horizontal: 16.w),
+            scrollDirection: Axis.horizontal,
+            itemCount: visibleMatches.length,
+            itemBuilder: (context, index) {
+              final match = visibleMatches[index];
+              return MatchCard(
+                match: match,
+                onTap: () => _navigateToMatch(context, match),
+              );
+            },
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _buildSectionHeader(
+    BuildContext context,
+    String title, {
+    bool showViewAll = false,
+    VoidCallback? onViewAll,
+  }) {
     return Padding(
       padding: EdgeInsets.fromLTRB(20, 24, 20, 12),
       child: Row(
@@ -1097,7 +1098,7 @@ class _HomeScreenState extends State<HomeScreen> {
           if (showViewAll) ...[
             SizedBox(width: 10.w),
             TextButton(
-              onPressed: () {},
+              onPressed: onViewAll ?? () {},
               child: Text('VIEW ALL', style: TextStyle(color: AppTheme.primaryOrange, fontWeight: FontWeight.bold, fontSize: 11.sp, letterSpacing: 0.5)),
             ),
           ],
@@ -1319,6 +1320,16 @@ class _HomeScreenState extends State<HomeScreen> {
     
     // Get tournament matches
     return dataService.getPlayerTournamentMatches(userId, allTeamIds);
+  }
+
+  /// Navigate to district-wise View All matches screen
+  void _openDistrictMatches(BuildContext context, {required bool isLive}) {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => DistrictMatchesScreen(isLive: isLive),
+      ),
+    );
   }
 
   /// Navigate to match detail screen
