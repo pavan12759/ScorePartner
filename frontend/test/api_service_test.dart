@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:scorepatner/core/constants/app_constants.dart';
 import 'package:scorepatner/data/services/api_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -113,10 +114,11 @@ void main() {
   });
 
   test('falls back to production URL when local candidates fail', () async {
+    final prodHost = Uri.parse(AppConstants.prodApiBaseUrl).host;
     final requestedUrls = <String>[];
     final client = MockClient((request) async {
       requestedUrls.add(request.url.toString());
-      if (request.url.host == 'scorepartner.onrender.com' &&
+      if (request.url.host == prodHost &&
           request.url.path.endsWith('/auth/otp/send')) {
         return http.Response(
           jsonEncode({'success': true, 'message': 'OTP sent successfully'}),
@@ -135,7 +137,7 @@ void main() {
 
     expect(
       requestedUrls,
-      contains('https://scorepartner.onrender.com/api/auth/otp/send'),
+      contains('${AppConstants.prodApiBaseUrl}/auth/otp/send'),
     );
     expect(ApiService.instance.isUsingProdBackend, isTrue);
   });

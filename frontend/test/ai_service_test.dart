@@ -47,7 +47,10 @@ void main() {
       expect(articles.first.title, 'India wins series');
     }, () => client);
 
-    expect(requestedChatOrNewsHosts, ['scorepartner.onrender.com']);
+    expect(
+      requestedChatOrNewsHosts,
+      [Uri.parse(AppConstants.prodApiBaseUrl).host],
+    );
   });
 
   test('rediscovers production API when cached localhost subsequently fails', () async {

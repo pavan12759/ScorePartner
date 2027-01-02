@@ -6,10 +6,10 @@ class AppConstants {
   static const String appVersion = '1.0.0';
 
   static const String _defaultProdApiBaseUrl =
-      'https://scorepartner.onrender.com/api';
+      'https://api.scorepartner.in/api';
   static const String prodApiBaseUrl = _defaultProdApiBaseUrl;
   static const String _defaultProdSocketUrl =
-      'https://scorepartner.onrender.com';
+      'https://api.scorepartner.in';
   static const String prodSocketUrl = _defaultProdSocketUrl;
 
   static bool get _isLocalHostWeb {
